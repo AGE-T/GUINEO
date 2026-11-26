@@ -44,8 +44,54 @@ import os
 import shutil
 import sys
 import tempfile
+import types
 
 _tests_since_gc = 0
+
+
+# ---------------------------------------------------------------------------
+# P3.46.0 — ONE canonical torch/transformers fake for the whole session
+# ---------------------------------------------------------------------------
+# ROOT CAUSE (audit 2026-11-26): 33 test modules each ran
+# ``sys.modules.setdefault("torch", <their own fake>)`` at import time, and
+# test_p3_43 installed a BARE stub when torch was missing. Whichever module
+# pytest imported FIRST therefore decided ``torch`` for every later module
+# (cross-file order dependence; P3.44.4 documented 11 generation tests
+# failing with "module 'torch' has no attribute 'no_grad'" for one order).
+#
+# FIX: conftest.py is imported before any test module is collected, so the
+# canonical fake is installed here, once, with the union of what the house
+# fakes provide. Every per-module ``setdefault`` then becomes a no-op and
+# the result no longer depends on collection order. A REAL torch is never
+# used by the suite (the model boundary is faked); test_p3_29 still swaps
+# its own fakes in and out explicitly and restores this one afterwards.
+# Opt-out for local experiments: GUINEO_TEST_REAL_TORCH=1.
+class _CanonicalNoGrad:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _install_canonical_ml_fakes():
+    if os.environ.get("GUINEO_TEST_REAL_TORCH") == "1":
+        return
+    if "torch" not in sys.modules:
+        fake_torch = types.ModuleType("torch")
+        fake_torch.__guineo_test_fake__ = True
+        fake_torch.no_grad = lambda: _CanonicalNoGrad()
+        fake_torch.manual_seed = lambda _seed: None
+        fake_torch.from_numpy = lambda arr: arr
+        fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
+        sys.modules["torch"] = fake_torch
+    if "transformers" not in sys.modules:
+        fake_tf = types.ModuleType("transformers")
+        fake_tf.__guineo_test_fake__ = True
+        sys.modules["transformers"] = fake_tf
+
+
+_install_canonical_ml_fakes()
 
 # ---------------------------------------------------------------------------
 # P3.45.6 closeout — suite-level APP_ROOT / runtime-path isolation

@@ -567,14 +567,26 @@ class TestSSH06AllowSfxEndToEnd(unittest.TestCase, _MWHarness):
             return orig_add(job, *a, **k)
 
         bm.add_job = spy_add
+        # P3.46.0 (fixes OPEN_BUGS P3.27B-E1): stub the batch START so no
+        # real generation is submitted. The real start ran the engine with
+        # no model loaded; the async GENERATION_FAILED then opened a modal
+        # QMessageBox.critical that nothing answered, deadlocking later
+        # UI-event tests (the gate had to --deselect a whole class). The
+        # contract under test (BatchJob parameters carry allow_sfx) is
+        # fully decided before start() is reached.
+        orig_start = bm.start
+        bm.start = lambda *a, **k: True
         try:
             part = type("P", (), {"speaker": None, "character_id": None,
                                   "prompt": "x", "text": "x"})()
             self.win._start_long_narration([part], None, base, {})
-        except Exception:
-            pass  # engine may refuse without a model; params captured first
         finally:
             bm.add_job = orig_add
+            bm.start = orig_start
+            dlg = getattr(self.win, "_batch_dialog", None)
+            if dlg is not None:
+                dlg.close()
+            bm.clear_all()
         self.assertTrue(captured, "no BatchJob was created")
         self.assertFalse(captured[0].parameters.allow_sfx,
                           "Generate Long dropped allow_sfx=False (SS-M02)")
