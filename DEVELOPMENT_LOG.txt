@@ -5231,3 +5231,40 @@ ellenőrzőlistáján marad (változatlan házmaradvány; ebben a körben
 NEM történt és NEM állítottunk Windows-renderelést).
 
 P3.45.9 ITT ÁLL MEG.
+
+P3.46.0 — TESZT-BIZTONSÁGI HÁLÓ: WINDOWS-HELYES, EGYFOLYAMATOS KAPU
+(2026-11-26)
+
+CÉL: a P3.45.9 audit szerint a tesztkészlet Windowson nem volt
+használható biztonsági háló (cp1252 alatt 111 bukás fájlonként,
+UTF-8 módban 16 bukás, egyben futtatva ~42%-nál lefagyás). A P3.46.x
+körök előfeltétele. TERMÉKKÓD (engine/ui) NEM VÁLTOZOTT; a Batch
+Process termékkódja a tulajdonos döntése szerint érintetlen.
+
+VÁLTOZÁSOK:
+- 151 tesztbeli open()/read_text() kapott encoding="utf-8"-ot
+  (AST-alapú, gépies beszúrás).
+- tools/verify_architecture.py: kis-nagybetű-érzékeny engine-almodul
+  keresés (NTFS-en az engine/Engine.py az engine/engine.py-ra
+  illeszkedett), POSIX útvonalak az üzenetekben.
+- Platformfüggő tesztek: normalizált útvonal-összehasonlítás,
+  meghajtók közötti commonpath, minimális szélesség feletti geometria,
+  UNC-név Windowson elutasítva (biztonságos).
+- tests/conftest.py: egyetlen kanonikus torch/transformers fake a teljes
+  munkamenetre (megszűnt a gyűjtési sorrendtől függés); modulhatáron
+  futó top-level widget-takarítás (a p3_38-ig 70 857 widget maradt
+  életben; az apply_theme témaváltásonként >3 percig polírozott).
+- P3.27B-E1 LEZÁRVA: az SS-M02 teszt a BatchManager.start-ot stubolja.
+- requirements-dev.txt: a tesztkörnyezet leírása.
+
+TUDATOSAN LÁTHATÓ HIBÁK (xfail strict, csak Windowson): az audit C3
+(os.sep útvonalak; 3 teszt, P3.46.1 javítja) és a P3.46.0-W1 (batch
+popover gomb 18 px; Batch-szál, halasztva).
+
+KAPU (Windows 11, Python 3.11.9, PySide6 6.11.1, egy folyamat,
+deselect nélkül): 1918 sikeres, 4 xfail, 35 alteszt, 0 hiba
+(8 perc 38 mp). verify_compile / verify_architecture /
+verify_integration / verify_feature_gate PASS; verify_functional_
+integrity 80/80.
+
+P3.46.0 ITT ÁLL MEG.

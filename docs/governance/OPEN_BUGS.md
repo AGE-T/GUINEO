@@ -929,7 +929,10 @@ overlap, or duplicate elements).
 
 ### P3.27B-E1 (MEDIUM, discovered during regression) — Order-dependent test hang: TestSSH06 poisons TestSSH12H13Shortcuts
 
-- **Status**: OPEN (pre-existing on the frozen P3.26 baseline — verified
+- **Status**: **CLOSED** (P3.46.0 — SS-M02 now stubs `BatchManager.start`;
+  the whole file and the whole suite run in one process with no
+  `--deselect`; see the P3.46.0 round below). Historical text follows.
+- **Original status**: OPEN (pre-existing on the frozen P3.26 baseline — verified
   via git-stash: `pytest tests/test_p3_25_audit_remediation.py` hangs at
   the same point WITHOUT any P3.27B change; NOT a P3.27B regression).
 - **Symptom**: running the whole P3.25 test file in one process hangs
@@ -3325,3 +3328,52 @@ dpr 2) documented in the design record §8.
 
 **Residuals**: Windows-side visual confirmation stays on the owner's
 manual checklist (unchanged house residual).
+
+## P3.46.0 round — test safety net (Windows-correct, single-process suite)
+
+Design record: `docs/design/P3_46_0_TEST_SAFETY_NET.md`. Test code,
+test infrastructure and `tools/verify_architecture.py` only — no
+engine/ui product code changed.
+
+### P3.27B-E1 — order-dependent test hang: CLOSED
+
+SS-M02 stubs `BatchManager.start` (the BatchJob parameter contract is
+decided before start); the dialog and queue are cleaned up. The P3.25
+file runs in one process (60/60).
+
+### P3.46.0-D1 — single-process suite stalls at ~42 % (widget accumulation): CLOSED
+
+70 857 live widgets (3 648 top-level) by test_p3_38 — the per-test
+hook flushed `deleteLater` with `processEvents()`, which does not run
+DeferredDelete. `apply_theme()` re-polished every live widget (> 3 min
+per theme switch). Fix: module-boundary `trylast` sweep of every
+top-level widget + `sendPostedEvents(DeferredDelete)` in
+`tests/conftest.py`.
+
+### P3.46.0-D2 — Windows codec / path / FS-case test failures: CLOSED
+
+151 encoding-less test reads (cp1252: 111 failures per file);
+separator, cross-drive and case-insensitive-FS assumptions;
+`verify_architecture.py` matched `engine/Engine.py` to `engine/engine.py`
+on NTFS.
+
+### P3.46.0-D3 — collection-order-dependent torch fake: CLOSED
+
+One canonical session-wide torch/transformers fake in `conftest.py`.
+
+### Audit C3 — os.sep-relative stored paths break export/import on Windows: OPEN
+
+Three tests are `xfail(strict=True)` on win32 until P3.46.1:
+`test_p3_28::test_roundtrip_provenance_and_combined`,
+`test_p3_43::test_export_reimport_roundtrip`,
+`test_p3_43::test_edit_mode_replace_and_remove_avatar`.
+
+### P3.46.0-W1 — batch versions-popover button 18 px < 20 px on Windows: OPEN (Batch track, deferred)
+
+`test_p3_30::test_batch_dialog_p328_buttons_readable` is
+`xfail(strict=True)` on win32.
+
+**Gate (Windows 11, Python 3.11.9, PySide6 6.11.1, one process, no
+deselect)**: 1918 passed, 4 xfailed, 35 subtests passed, 0 failed
+(8 min 38 s). verify_compile / verify_architecture / verify_integration /
+verify_feature_gate PASS; verify_functional_integrity 80/80.
