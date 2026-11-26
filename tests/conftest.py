@@ -46,6 +46,8 @@ import sys
 import tempfile
 import types
 
+import pytest
+
 _tests_since_gc = 0
 
 
@@ -220,8 +222,63 @@ def pytest_unconfigure(config):
         _SESSION_ROOT = None
 
 
+def _sweep_top_level_widgets():
+    """P3.46.0 — destroy every remaining top-level widget.
+
+    ROOT CAUSE (measured on Windows, 2026-11-26): the per-test hook below
+    only reaches widgets stored as PUBLIC TestCase attributes, and it
+    flushed ``deleteLater`` with ``processEvents()`` — which does NOT run
+    DeferredDelete events. Windows created via private attributes, class
+    attributes, locals or dialogs therefore survived: by the time
+    test_p3_38 ran, 70 857 widgets (3 648 top-level) were alive. Every
+    ``QApplication.setStyleSheet`` (``apply_theme``) re-polishes ALL live
+    widgets, so test_p3_38/test_p3_39 took > 3 minutes per theme switch
+    and the single-process suite never finished (the reason the house
+    gate had to run in 8 chunks).
+
+    Run ONLY at a module boundary (after the module's tearDownClass /
+    tearDownModule finalizers — see ``trylast`` below), so class- and
+    module-level shared windows are never destroyed under a test that
+    still uses them. No ``close()``: close events would re-run window
+    handlers (engine shutdown, layout save) for already-finished tests.
+    """
+    try:
+        from PySide6.QtCore import QCoreApplication, QEvent
+        from PySide6.QtWidgets import QApplication
+    except Exception:
+        return
+    app = QApplication.instance()
+    if app is None:
+        return
+    for w in list(app.topLevelWidgets()):
+        try:
+            w.deleteLater()
+        except Exception:
+            pass
+    try:
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+    except Exception:
+        pass
+    gc.collect()
+
+
+@pytest.hookimpl(trylast=True)
 def pytest_runtest_teardown(item, nextitem):
-    """Release the finished test's instance state (see module docstring)."""
+    """Release the finished test's instance state (see module docstring);
+    at a module boundary also sweep every leftover top-level widget."""
+    try:
+        _release_instance_state(item)
+    finally:
+        if nextitem is None or getattr(nextitem, "module", None) \
+                is not getattr(item, "module", None):
+            try:
+                _sweep_top_level_widgets()
+            except Exception:
+                pass
+
+
+def _release_instance_state(item):
     inst = getattr(item, "instance", None)
     if inst is None or not hasattr(inst, "_testMethodName"):
         return  # not a unittest TestCase instance
