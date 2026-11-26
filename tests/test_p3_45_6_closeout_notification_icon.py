@@ -550,9 +550,16 @@ class TestRuntimeHygiene(unittest.TestCase):
             try:
                 win = mw_mod.MainWindow(engine)
                 pm_dir = win._project_manager._dir
-                self.assertNotEqual(
-                    os.path.commonpath([os.path.abspath(pm_dir),
-                                        _REPO_ROOT]), _REPO_ROOT,
+                try:
+                    inside_repo = os.path.commonpath(
+                        [os.path.abspath(pm_dir), _REPO_ROOT]) == _REPO_ROOT
+                except ValueError:
+                    # P3.46.0: on Windows the session tmp and the repo
+                    # can live on different drives — commonpath raises,
+                    # and different drives are by definition NOT inside.
+                    inside_repo = False
+                self.assertFalse(
+                    inside_repo,
                     "the ProjectManager must NOT resolve inside the "
                     "repository")
                 self.assertTrue(os.path.abspath(pm_dir).startswith(

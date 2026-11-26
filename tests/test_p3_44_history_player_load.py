@@ -152,7 +152,9 @@ class TestHistoryClickLoadsPlayer(_HistoryHarness):
         before = wf.current_path
         self._click("p344h1")
         expected = os.path.join(self.tmp, "outputs", "h1.wav")
-        self.assertEqual(wf.current_path, expected)
+        # P3.46.0: normalised comparison — the stored POSIX-relative
+        # entry path joined onto the root is mixed-separator on Windows.
+        self.assertEqual(os.path.normpath(wf.current_path), expected)
         self.assertNotEqual(wf.current_path, before,
                             "the click must have loaded a new track")
         # Duration from the authoritative entry metadata.
@@ -164,7 +166,7 @@ class TestHistoryClickLoadsPlayer(_HistoryHarness):
         self._click("p344h1")
         self._click("p344h2")
         self.assertEqual(
-            self.win._waveform.current_path,
+            os.path.normpath(self.win._waveform.current_path),
             os.path.join(self.tmp, "outputs", "h2.wav"))
 
     def test_click_keeps_selection_and_mru_without_dialog(self):
@@ -195,7 +197,8 @@ class TestHistoryClickLoadsPlayer(_HistoryHarness):
             # Different entry → loads.
             self._click("p344h2")
             self.assertEqual(
-                calls, [os.path.join(self.tmp, "outputs", "h2.wav")])
+                [os.path.normpath(c) for c in calls],
+                [os.path.join(self.tmp, "outputs", "h2.wav")])
         finally:
             wf.set_audio_info = orig
 
@@ -267,8 +270,10 @@ class TestHistoryViewDialogPlay(_HistoryHarness):
         finally:
             dlg.close()
         expected = os.path.join(self.tmp, "outputs", "d1.wav")
-        self.assertEqual(played, [expected])
-        self.assertEqual(self.win._waveform.current_path, expected)
+        # P3.46.0: normalised comparison (mixed separators on Windows).
+        self.assertEqual([os.path.normpath(p) for p in played], [expected])
+        self.assertEqual(
+            os.path.normpath(self.win._waveform.current_path), expected)
         self.assertEqual(self.win._waveform._playback_state, "playing")
 
     def test_replay_same_entry_keeps_waveform(self):

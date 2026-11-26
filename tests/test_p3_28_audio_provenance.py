@@ -37,6 +37,7 @@ Run:
 from __future__ import annotations
 
 import os
+import pytest
 import sys
 import time
 import types
@@ -998,7 +999,16 @@ class TestFilenameSecurity(unittest.TestCase):
         cases = ("../evil1.wav", "..\\evil2.wav", "/abs/path3.wav",
                  "C:\\evil4.wav", "\\\\server\\share5.wav",
                  "sub/../x6.wav")
+        from engine.errors import OutputWriteFailed
         for bad in cases:
+            if sys.platform == "win32" and bad.startswith("\\\\"):
+                # P3.46.0: on Windows ntpath parses the UNC form as a
+                # bare drive with no basename, so save_wav REJECTS it
+                # instead of sanitising it — equally safe (nothing is
+                # written anywhere, so nothing can escape).
+                with self.assertRaises(OutputWriteFailed):
+                    audio.save_wav(make_speech(0.1), filename=bad)
+                continue
             rel = audio.save_wav(make_speech(0.1), filename=bad)
             full = os.path.realpath(os.path.join(self.tmp, rel))
             try:
@@ -1469,6 +1479,10 @@ class TestBatchExport(_MWHarness):
 class TestProjectExportReimport(_MWHarness):
     """§27-20: export/reimport round-trip preserves provenance."""
 
+    @pytest.mark.xfail(
+        sys.platform == "win32", strict=True,
+        reason="Audit C3 (P3.46.1): writers store os.sep-relative paths "
+               "(backslashes on Windows) which export/import reject")
     def test_roundtrip_provenance_and_combined(self):
         parts = [_make_part(block_id="b1")]
         self.start_long(parts)

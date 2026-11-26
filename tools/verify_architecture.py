@@ -213,11 +213,29 @@ def _imported_modules(filepath: str, root: str) -> List[str]:
             if "engine" in resolved:
                 for alias in node.names:
                     sub = alias.name
-                    if os.path.isfile(os.path.join(root, "engine",
-                                                   sub + ".py")) \
-                       or os.path.isdir(os.path.join(root, "engine", sub)):
+                    if _engine_has_submodule(root, sub):
                         mods.append("engine." + sub)
     return mods
+
+
+def _engine_has_submodule(root: str, name: str) -> bool:
+    """True when ``engine/<name>.py`` or the package ``engine/<name>/``
+    exists, compared CASE-SENSITIVELY.
+
+    P3.46.0: ``os.path.isfile`` is case-insensitive on Windows (NTFS),
+    so ``from engine import Engine`` matched ``engine/engine.py`` and the
+    facade re-export was misreported as a submodule import.
+    """
+    engine_dir = os.path.join(root, "engine")
+    try:
+        entries = os.listdir(engine_dir)
+    except OSError:
+        return False
+    if name + ".py" in entries:
+        return os.path.isfile(os.path.join(engine_dir, name + ".py"))
+    if name in entries:
+        return os.path.isdir(os.path.join(engine_dir, name))
+    return False
 
 
 def filepath_rel_layer(root: str, filepath: str) -> str:
@@ -249,7 +267,8 @@ def _check_ui_layer(root: str,
     """
     violations: List[str] = []
     for path in _walk_python_files(root, "ui"):
-        rel = os.path.relpath(path, root)
+        # P3.46.0: report POSIX-style paths on every platform.
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
         for mod in _imported_modules(path, root):
             top = mod.split(".")[0]
             if top in ("torch", "transformers", "torchaudio", "numpy"):
@@ -269,7 +288,7 @@ def _check_ui_layer(root: str,
                 continue
             if (debt_usage is not None and top == "engine"
                     and mod in UI_BASELINE_ENGINE_IMPORTS):
-                debt_usage.setdefault(mod, set()).add(rel.replace(os.sep, "/"))
+                debt_usage.setdefault(mod, set()).add(rel)
     return violations
 
 

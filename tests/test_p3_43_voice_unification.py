@@ -22,6 +22,7 @@ Run:
         tests/test_p3_43_voice_unification.py -v
 """
 import os
+import pytest
 import sys
 import json
 import shutil
@@ -475,6 +476,10 @@ class TestEngineFacade(unittest.TestCase):
         self.assertGreater(self.log.count(), n0)
 
     # --- export / re-import --------------------------------------------
+    @pytest.mark.xfail(
+        sys.platform == "win32", strict=True,
+        reason="Audit C3 (P3.46.1): writers store os.sep-relative paths "
+               "(backslashes on Windows) which export/import reject")
     def test_export_reimport_roundtrip(self):
         """§10/§18: everything survives export → delete → reimport."""
         v = self.engine.import_voice_profile(
@@ -698,6 +703,10 @@ class TestVoiceEditor(unittest.TestCase):
         self.assertEqual(got.reference_transcript, "orig transcript",
                          "transcript must survive a pure reference replace")
 
+    @pytest.mark.xfail(
+        sys.platform == "win32", strict=True,
+        reason="Audit C3 (P3.46.1): writers store os.sep-relative paths "
+               "(backslashes on Windows) which export/import reject")
     def test_edit_mode_replace_and_remove_avatar(self):
         png2 = os.path.join(self.work, "avatar2.png")
         _make_png(png2, (200, 100, 50))

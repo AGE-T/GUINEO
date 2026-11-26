@@ -1,0 +1,23 @@
+# GUINEO – test/development dependencies (NOT installed by bootstrap.py)
+# ---------------------------------------------------------------------
+# The application's runtime dependencies are in requirements.txt.
+# The test suite fakes torch/transformers at the model boundary
+# (tests/conftest.py), so it does NOT need the GPU stack:
+#
+#   python -m venv .venv-test
+#   .venv-test\Scripts\python -m pip install -r requirements-dev.txt
+#   .venv-test\Scripts\python -m pytest tests
+#
+# On Windows run the suite on the NATIVE Qt platform (leave
+# QT_QPA_PLATFORM unset): the offscreen platform uses different font
+# metrics on Windows, so pixel-size assertions do not reflect the real
+# application there. On headless Linux use QT_QPA_PLATFORM=offscreen.
+
+# Deliberately NOT "-r requirements.txt": the suite must not pull in
+# transformers / huggingface_hub (the model boundary is faked).
+PySide6>=6.7.0
+numpy>=1.26.0
+soundfile>=0.12.1
+pytest>=8.0
+# Asset verification (tests/test_p3_38_guineo_wordmark.py).
+Pillow>=10.0

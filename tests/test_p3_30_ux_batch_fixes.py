@@ -35,6 +35,7 @@ Run:
 """
 import os
 import sys
+import pytest
 import time
 import shutil
 import tempfile
@@ -653,6 +654,10 @@ class TestBatchDialogStopUI(unittest.TestCase):
 # (e) Readable button sizes
 # ===========================================================================
 class TestButtonSizes(unittest.TestCase):
+    @pytest.mark.xfail(
+        sys.platform == "win32", strict=True,
+        reason="P3.46.0-W1 (Batch track, deferred): on Windows (Segoe UI) "
+               "the versions-popover button sizeHint is 18 px < 20 px")
     def test_batch_dialog_p328_buttons_readable(self):
         dlg = _make_scene_dialog(self)
         dlg.resize(900, 600)

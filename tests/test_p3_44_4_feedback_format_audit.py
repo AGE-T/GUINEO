@@ -194,7 +194,8 @@ class TestFeedbackFormatSourceAudit(unittest.TestCase):
         """The audit must actually SEE the migrated sites (a scanner that
         finds nothing proves nothing)."""
         sites = list(_iter_feedback_format_sites())
-        files = {os.path.relpath(path, _ROOT) for path, _, _, _ in sites}
+        files = {os.path.relpath(path, _ROOT).replace(os.sep, "/")
+                 for path, _, _, _ in sites}
         self.assertIn("ui/main_window.py", files)
         self.assertIn("ui/panels/batch_generation.py", files)
         self.assertIn("ui/panels/voice_library.py", files)

@@ -439,7 +439,12 @@ class TestManualQueueRegression(_Harness):
         self.assertTrue(buttons[0].isEnabled(),
                         "Play must be enabled for an existing output file")
         buttons[0].click()                     # Play
-        play_mock.assert_called_once_with(fake_abs)
+        play_mock.assert_called_once()
+        # P3.46.0: compare NORMALISED paths — the dialog joins the stored
+        # POSIX-relative output_path onto the root, which on Windows
+        # yields a mixed-separator (but equivalent) path.
+        self.assertEqual(os.path.normpath(play_mock.call_args.args[0]),
+                         os.path.normpath(fake_abs))
         buttons[1].click()                     # Stop playback
         stop_mock.assert_called_once()
 
@@ -711,27 +716,27 @@ class TestGeometryPersistence(_Harness):
         """The size is on DISK in settings.json — an application restart
         (fresh process) restores it."""
         dlg = self.open_manual()
-        dlg.resize(1010, 505)
+        dlg.resize(1310, 655)
         dlg.close()
         data = self.read_settings()
-        self.assertEqual(data["window"]["batch_dialog"]["width"], 1010)
-        self.assertEqual(data["window"]["batch_dialog"]["height"], 505)
+        self.assertEqual(data["window"]["batch_dialog"]["width"], 1310)
+        self.assertEqual(data["window"]["batch_dialog"]["height"], 655)
         # "Restart": read through a FRESH SettingsManager (new instance
         # directory cache) as a new process would.
         from engine.settings_manager import SettingsManager
         sm = SettingsManager(os.path.join(self.tmp, "settings", ""))
         self.assertEqual(
-            sm.get("window", "batch_dialog", {}).get("height"), 505)
+            sm.get("window", "batch_dialog", {}).get("height"), 655)
 
     def test_both_modes_share_geometry_documented(self):
         """Both modes intentionally share window/batch_dialog — the size
         chosen in one workflow is restored for the other (documented)."""
         dlg = self.open_manual()
-        dlg.resize(1180, 640)
+        dlg.resize(1380, 690)
         dlg.close()
         self.restart_batch_dialog()
         scene = self.open_scene()
-        self.assertEqual((scene.width(), scene.height()), (1180, 640))
+        self.assertEqual((scene.width(), scene.height()), (1380, 690))
 
 
 # ===========================================================================
