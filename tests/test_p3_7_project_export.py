@@ -191,7 +191,7 @@ class TestCharacterExport(unittest.TestCase):
                                   include_voice_assets=False)
         self.assertTrue(result.success)
         # Read project.json and verify relationships
-        with open(os.path.join(result.export_dir, "project.json"), "r") as f:
+        with open(os.path.join(result.export_dir, "project.json"), "r", encoding="utf-8") as f:
             data = json.load(f)
         for scene_data in data["scenes"]:
             orig_ids = original_scene_char_ids.get(scene_data["id"], [])
@@ -413,7 +413,7 @@ class TestDestinationSafety(unittest.TestCase):
         self.assertTrue(r1.success)
         # Create a marker file that should be removed on overwrite
         marker = os.path.join(r1.export_dir, "marker.txt")
-        with open(marker, "w") as f:
+        with open(marker, "w", encoding="utf-8") as f:
             f.write("should be deleted")
         # Second export with overwrite=True
         r2 = exporter.export(project, self.dest, include_audio=False,
@@ -450,7 +450,7 @@ class TestRelativePaths(unittest.TestCase):
         result = exporter.export(project, self.dest, include_audio=True,
                                   include_voice_assets=False)
         self.assertTrue(result.success)
-        with open(os.path.join(result.export_dir, "project.json"), "r") as f:
+        with open(os.path.join(result.export_dir, "project.json"), "r", encoding="utf-8") as f:
             data = json.load(f)
         for scene in data["scenes"]:
             for asset in scene.get("audio_assets", []):
@@ -652,7 +652,7 @@ class TestExportMenuWiring(unittest.TestCase):
         """File menu must have an export_project action."""
         import ast
         path = os.path.join(_ROOT, "ui", "panels", "menu_bar.py")
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef) and node.name == "MenuBar":
@@ -668,7 +668,7 @@ class TestExportMenuWiring(unittest.TestCase):
     def test_main_window_connects_export_project(self):
         """MainWindow must connect the export_project action."""
         path = os.path.join(_ROOT, "ui", "main_window.py")
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             src = f.read()
         self.assertIn('connect("export_project"', src)
         self.assertIn("_on_export_project", src)
@@ -677,7 +677,7 @@ class TestExportMenuWiring(unittest.TestCase):
         """TopNav File menu must include export_project."""
         import ast
         path = os.path.join(_ROOT, "ui", "panels", "top_navigation.py")
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef) and node.name == "TopNavigation":

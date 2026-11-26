@@ -146,51 +146,51 @@ class TestMoveUpDown(unittest.TestCase):
 
     def test_move_up_signal_exists(self):
         """ProjectSceneBar must have scene_move_up_requested signal."""
-        with open(os.path.join(_ROOT, "ui/panels/project_scene_bar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/project_scene_bar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("scene_move_up_requested", src)
 
     def test_move_down_signal_exists(self):
         """ProjectSceneBar must have scene_move_down_requested signal."""
-        with open(os.path.join(_ROOT, "ui/panels/project_scene_bar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/project_scene_bar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("scene_move_down_requested", src)
 
     def test_move_up_handler_exists(self):
         """MainWindow must have _on_scene_move_up method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_scene_move_up", src)
         self.assertIn("self._project_scene_bar.scene_move_up_requested.connect", src)
 
     def test_move_down_handler_exists(self):
         """MainWindow must have _on_scene_move_down method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_scene_move_down", src)
         self.assertIn("self._project_scene_bar.scene_move_down_requested.connect", src)
 
     def test_move_up_menu_item_exists(self):
         """Scene dropdown must have 'Move Up' menu item."""
-        with open(os.path.join(_ROOT, "ui/panels/project_scene_bar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/project_scene_bar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn('"Move Up"', src)
 
     def test_move_down_menu_item_exists(self):
         """Scene dropdown must have 'Move Down' menu item."""
-        with open(os.path.join(_ROOT, "ui/panels/project_scene_bar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/project_scene_bar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn('"Move Down"', src)
 
     def test_sorted_scenes_helper_exists(self):
         """MainWindow must have _get_sorted_scenes method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _get_sorted_scenes", src)
 
     def test_context_list_uses_sorted_scenes(self):
         """_build_context_list_entries must use _get_sorted_scenes for Scenes."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("for s in self._get_sorted_scenes():", src)
 

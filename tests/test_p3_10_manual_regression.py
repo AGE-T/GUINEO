@@ -125,7 +125,7 @@ class TestCharactersNavDoesNotOpenDialog(unittest.TestCase):
 
     def test_characters_clicked_not_connected_to_dialog(self):
         """MainWindow must NOT connect characters_clicked to _on_open_character_management."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # The old connection was:
         # self._sidebar.characters_clicked.connect(self._on_open_character_management)
@@ -137,7 +137,7 @@ class TestCharactersNavDoesNotOpenDialog(unittest.TestCase):
 
     def test_characters_clicked_connected_to_context_switch(self):
         """MainWindow must connect characters_clicked to _on_nav_context_changed."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn(
             'self._sidebar.characters_clicked.connect(lambda: self._on_nav_context_changed("Characters"))',
@@ -164,7 +164,7 @@ class TestF11Shortcut(unittest.TestCase):
     def test_f11_registered_exactly_once(self):
         """F11 must be registered via the menubar QAction ONLY — no
         duplicate QShortcut (ambiguous overload killed both in P3.10)."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # The duplicate QShortcut registration must NOT exist...
         self.assertNotIn('QShortcut(QKeySequence("F11"), self)', src)
@@ -172,7 +172,7 @@ class TestF11Shortcut(unittest.TestCase):
         # ...and the fix must be present (QAction context promotion).
         self.assertIn('ApplicationShortcut', src)
         # The menubar action carries the F11 shortcut.
-        with open(os.path.join(_ROOT, "ui/panels/menu_bar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/menu_bar.py"), encoding="utf-8") as f:
             mb_src = f.read()
         self.assertIn('"fullscreen", "Fullscreen", "F11"', mb_src)
 
@@ -183,14 +183,14 @@ class TestF11Shortcut(unittest.TestCase):
         bar). No QAction shortcut (an ApplicationShortcut QAction
         intercepted every Esc app-wide and made Esc-exit-fullscreen /
         Esc-close-search unreachable), and no duplicate QShortcut."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn('QKeySequence("Escape"), self', src)
         self.assertNotIn('_fullscreen_exit_shortcut', src)
         # The authoritative priority-chain handler exists.
         self.assertIn('if key == Qt.Key.Key_Escape:', src)
         # The menubar Stop action must NOT carry a global Esc shortcut.
-        with open(os.path.join(_ROOT, "ui/panels/menu_bar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/menu_bar.py"), encoding="utf-8") as f:
             mb_src = f.read()
         self.assertNotIn('"stop", "Stop", "Esc"', mb_src,
                          "Esc QAction shortcut must not exist (SS-H13)")
@@ -205,7 +205,7 @@ class TestMenuPopupNotExec(unittest.TestCase):
 
     def test_show_menu_uses_popup(self):
         """_show_menu must call menu.popup(), not menu.exec()."""
-        with open(os.path.join(_ROOT, "ui/panels/top_navigation.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/top_navigation.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("menu.popup(pos)", src)
         # exec should NOT be used for the menu (it's blocking and causes
@@ -215,7 +215,7 @@ class TestMenuPopupNotExec(unittest.TestCase):
 
     def test_show_menu_unchecks_button_on_hide(self):
         """_show_menu must uncheck the NavButton when the menu hides."""
-        with open(os.path.join(_ROOT, "ui/panels/top_navigation.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/top_navigation.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("aboutToHide", src)
         self.assertIn("setChecked(False)", src)
@@ -230,7 +230,7 @@ class TestNewSceneUsesAuthoritativeSource(unittest.TestCase):
 
     def test_new_scene_uses_active_project_scenes(self):
         """_on_new_scene must build sidebar_scenes from self._active_project.scenes."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # Find the _on_new_scene method
         new_scene_start = src.find("def _on_new_scene")
@@ -257,7 +257,7 @@ class TestSceneRenameRefreshesSidebar(unittest.TestCase):
 
     def test_rename_calls_set_scenes(self):
         """_on_edit_scene_name must call set_scenes with updated names."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("self._sidebar.set_scenes(sidebar_scenes)", src)
 
@@ -271,13 +271,13 @@ class TestContextScopingStillPresent(unittest.TestCase):
 
     def test_scenes_context_uses_active_project(self):
         """Scenes context must use self._active_project.scenes."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("for s in self._get_sorted_scenes():", src)
 
     def test_characters_context_uses_active_project(self):
         """Characters context must use self._active_project.characters."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("for c in self._active_project.characters:", src)
 
@@ -290,19 +290,19 @@ class TestFullScreenStateRestoration(unittest.TestCase):
     """P3.10: Verify the P3.9 fullscreen state restoration is still present."""
 
     def test_fullscreen_saves_geometry(self):
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("self._saved_geometry = self.saveGeometry()", src)
         self.assertIn("self.restoreGeometry(self._saved_geometry)", src)
 
     def test_fullscreen_activates_window(self):
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("self.activateWindow()", src)
         self.assertIn("self.raise_()", src)
 
     def test_no_stays_on_top(self):
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn("WindowStaysOnTopHint", src)
 

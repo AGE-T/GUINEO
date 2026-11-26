@@ -40,7 +40,7 @@ class TestNoUUIDDisplayed(unittest.TestCase):
 
     def test_recents_scenes_subtitle_is_project_name_not_id(self):
         """MainWindow._update_recents for Scenes must pass project NAME as subtitle, not project_id."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # The OLD code: "subtitle": r.project_id
         # The NEW code: resolves project name via get_project()
@@ -49,7 +49,7 @@ class TestNoUUIDDisplayed(unittest.TestCase):
 
     def test_recents_characters_subtitle_is_project_name_not_id(self):
         """MainWindow._update_recents for Characters must pass project NAME, not project_id."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # Check that the Characters context also resolves project name
         # (not passing r.project_id directly as subtitle)

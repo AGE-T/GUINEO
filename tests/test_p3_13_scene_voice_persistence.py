@@ -224,7 +224,7 @@ class TestGenerateUsesSceneVoice(unittest.TestCase):
 
     def test_main_window_save_load_voice(self):
         """_save_current_scene_state must save voice; _load_scene_state must restore."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # Save: scene.voice_profile_id = self._control_panel.get_selected_voice_id()
         self.assertIn("scene.voice_profile_id = self._control_panel.get_selected_voice_id()",
@@ -235,7 +235,7 @@ class TestGenerateUsesSceneVoice(unittest.TestCase):
 
     def test_generate_request_uses_control_panel_voice(self):
         """_start_generation must use control_panel.get_selected_voice_id() for voice_id."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("voice_id=self._control_panel.get_selected_voice_id()",
                       src, "Generate must use control panel voice (which is restored from Scene)")
@@ -267,7 +267,7 @@ class TestExportReimportVoiceProfile(unittest.TestCase):
             self.assertTrue(result.success)
             # Read the exported project.json
             import json
-            with open(os.path.join(result.export_dir, "project.json")) as f:
+            with open(os.path.join(result.export_dir, "project.json"), encoding="utf-8") as f:
                 data = json.load(f)
             self.assertEqual(data["scenes"][0]["voice_profile_id"], "vp_export_123")
         finally:
@@ -359,7 +359,7 @@ class TestVoicePrecedence(unittest.TestCase):
 
     def test_scene_voice_restored_to_control_panel(self):
         """When loading a Scene, its voice_profile_id is restored to the control panel."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # _load_scene_state restores voice
         self.assertIn("self._control_panel.set_selected_voice_id(scene.voice_profile_id)",
@@ -367,7 +367,7 @@ class TestVoicePrecedence(unittest.TestCase):
 
     def test_generate_uses_control_panel_voice_not_character(self):
         """Generate uses control_panel.get_selected_voice_id(), NOT Character.voice_profile_id."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # The request uses control panel voice
         self.assertIn("voice_id=self._control_panel.get_selected_voice_id()", src)
@@ -380,14 +380,14 @@ class TestVoicePrecedence(unittest.TestCase):
 
     def test_scene_voice_saved_from_control_panel(self):
         """When saving a Scene, the current control panel voice is saved."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("scene.voice_profile_id = self._control_panel.get_selected_voice_id()",
                       src)
 
     def test_documented_precedence(self):
         """The approved precedence is documented in the code comments."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # Check that the precedence is documented near _start_generation
         self.assertIn("dropdown remains the authoritative voice selector", src)

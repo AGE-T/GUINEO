@@ -273,7 +273,7 @@ class TestSceneDropdownCleanup(unittest.TestCase):
 
     def test_file_menu_assemble_action_preserved(self):
         """File → Assemble Scenes... remains (standard menu path)."""
-        with open(os.path.join(_ROOT, "ui/panels/menu_bar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/menu_bar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("Assemble Scenes...", src)
 

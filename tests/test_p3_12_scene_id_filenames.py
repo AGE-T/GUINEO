@@ -49,7 +49,7 @@ class TestSceneIdInFilenames(unittest.TestCase):
         self.assertEqual(name, "Eden_Scene_03_Long_v01_Part_009_Engineer_ab12cd34.wav")
         self.assertIn("Long_v01", name, "Version slot required (P3.27B)")
         self.assertIn("Part_009", name, "Part must be zero-padded NNN")
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("next_free_part_filename", src,
                       "MainWindow must allocate via the disk-guarded builder")
@@ -59,7 +59,7 @@ class TestSceneIdInFilenames(unittest.TestCase):
 
     def test_filename_normalization_exists(self):
         """Filename normalization must exist for Windows compatibility."""
-        with open(os.path.join(_ROOT, "engine/output_guard.py")) as f:
+        with open(os.path.join(_ROOT, "engine/output_guard.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("normalize_name_component", src)
         self.assertIn(r'[\\/:*?"<>|\s]+', src,

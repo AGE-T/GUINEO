@@ -366,7 +366,7 @@ class TestSSH04SettingsArchitecture(unittest.TestCase):
                              "stale read: sm1 did not see sm2's write")
             self.assertEqual(sm2.get("application", "theme"), "light",
                              "write revert: sm2 clobbered sm1's theme")
-            disk = json.load(open(os.path.join(tmp, "settings.json")))
+            disk = json.load(open(os.path.join(tmp, "settings.json"), encoding="utf-8"))
             self.assertEqual(disk["window"]["width"], 999)
             self.assertEqual(disk["application"]["theme"], "light")
         finally:
@@ -427,7 +427,7 @@ class TestSSH04SettingsArchitecture(unittest.TestCase):
             self.assertEqual(leftovers, [],
                              "atomic write left temp files behind")
             # File is valid JSON after repeated atomic writes.
-            data = json.load(open(os.path.join(tmp, "settings.json")))
+            data = json.load(open(os.path.join(tmp, "settings.json"), encoding="utf-8"))
             self.assertEqual(data["application"]["counter"], 4)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -435,7 +435,7 @@ class TestSSH04SettingsArchitecture(unittest.TestCase):
     def test_batch_dialog_writes_through_settings_manager(self):
         """SS-H04: the batch dialog must not be a raw fourth writer."""
         src = open(os.path.join(_ROOT, "ui", "panels",
-                                "batch_generation.py")).read()
+                                "batch_generation.py"), encoding="utf-8").read()
         self.assertNotIn(
             'open(settings_path, "w"', src,
             "raw independent settings writer still present")
@@ -688,7 +688,7 @@ class TestSSH08PathTraversal(unittest.TestCase):
             })
         proj = {"id": "evil", "name": "Evil", "status": "draft",
                 "characters": [], "scenes": scenes}
-        with open(os.path.join(exp, "project.json"), "w") as f:
+        with open(os.path.join(exp, "project.json"), "w", encoding="utf-8") as f:
             json.dump(proj, f)
         return exp
 
@@ -804,7 +804,7 @@ class TestSSH08PathTraversal(unittest.TestCase):
             outside = os.path.join(base, "outside")
             os.makedirs(outside)
             victim = os.path.join(outside, "victim.txt")
-            with open(victim, "w") as f:
+            with open(victim, "w", encoding="utf-8") as f:
                 f.write("v")
             self.assertFalse(hm.delete("../../victim", delete_audio=True))
             self.assertTrue(os.path.exists(victim),
@@ -812,7 +812,7 @@ class TestSSH08PathTraversal(unittest.TestCase):
                             "history dir")
             # An absolute out-of-root output_path must not delete audio.
             with open(os.path.join(base, "app", "settings", "history",
-                                   "e1.json"), "w") as f:
+                                   "e1.json"), "w", encoding="utf-8") as f:
                 json.dump({"id": "e1", "output_path": victim}, f)
             hm.delete("e1", delete_audio=True)
             self.assertTrue(os.path.exists(victim),
@@ -861,10 +861,10 @@ class TestSSH09CorruptSettings(unittest.TestCase):
             self.assertTrue(quarantined,
                             "corrupt file was not quarantined")
             self.assertFalse(os.path.exists(path) and
-                             open(path).read() == "[]")
+                             open(path, encoding="utf-8").read() == "[]")
             # Self-heal: a save writes a clean file.
             sm.set("application", "theme", "light")
-            data = json.load(open(path))
+            data = json.load(open(path, encoding="utf-8"))
             self.assertEqual(data["application"]["theme"], "light")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -904,11 +904,11 @@ class TestSSH10HistoryRobustness(unittest.TestCase):
         try:
             hdir = os.path.join(base, "history")
             os.makedirs(hdir)
-            with open(os.path.join(hdir, "20250101_000000.json"), "w") as f:
+            with open(os.path.join(hdir, "20250101_000000.json"), "w", encoding="utf-8") as f:
                 json.dump({"id": "20250101_000000", "prompt": "ok"}, f)
             with open(os.path.join(hdir, "20250101_000001.json"), "wb") as f:
                 f.write('{"id": "x"}'.encode("utf-16"))
-            with open(os.path.join(hdir, "20250101_000002.json"), "w") as f:
+            with open(os.path.join(hdir, "20250101_000002.json"), "w", encoding="utf-8") as f:
                 f.write("[]")  # wrong root type
             entries = HistoryManager(hdir).list_entries()
             self.assertEqual(len(entries), 1,
@@ -1312,13 +1312,13 @@ class TestSSMDefects(unittest.TestCase):
             # Correct structure: each profile is a DIRECTORY with
             # profile.json inside.
             os.makedirs(os.path.join(vdir, "v1"))
-            with open(os.path.join(vdir, "v1", "profile.json"), "w") as f:
+            with open(os.path.join(vdir, "v1", "profile.json"), "w", encoding="utf-8") as f:
                 json.dump({"id": "v1", "name": "V1"}, f)
             os.makedirs(os.path.join(vdir, "v2"))
             with open(os.path.join(vdir, "v2", "profile.json"), "wb") as f:
                 f.write('{"id": "v2"}'.encode("utf-16"))
             os.makedirs(os.path.join(vdir, "v3"))
-            with open(os.path.join(vdir, "v3", "profile.json"), "w") as f:
+            with open(os.path.join(vdir, "v3", "profile.json"), "w", encoding="utf-8") as f:
                 f.write("[]")
             vm = VoiceManager(vdir)
             profiles = vm.list_profiles()  # must not raise
@@ -1335,7 +1335,7 @@ class TestSSMDefects(unittest.TestCase):
         try:
             exp = os.path.join(base, "exp")
             os.makedirs(exp)
-            with open(os.path.join(exp, "project.json"), "w") as f:
+            with open(os.path.join(exp, "project.json"), "w", encoding="utf-8") as f:
                 json.dump({"id": "x", "name": "X", "scenes": "hello"}, f)
             pm = ProjectManager(os.path.join(base, "projects"))
             result = pm.import_project_dir(exp)  # must not raise

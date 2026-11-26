@@ -186,7 +186,7 @@ class _TorchImportRecorder:
 def _make_model_dir(tmpdir):
     model_dir = os.path.join(tmpdir, "models", "higgs-audio-v3")
     os.makedirs(model_dir, exist_ok=True)
-    with open(os.path.join(model_dir, "config.json"), "w") as f:
+    with open(os.path.join(model_dir, "config.json"), "w", encoding="utf-8") as f:
         f.write('{"model_type": "fake"}')
     return model_dir
 

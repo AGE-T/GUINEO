@@ -505,7 +505,7 @@ class TestExportReimportCombined(unittest.TestCase):
         # The exported project.json must contain combined_outputs with
         # RELATIVE paths.
         import json
-        with open(os.path.join(export_dir, "project.json")) as f:
+        with open(os.path.join(export_dir, "project.json"), encoding="utf-8") as f:
             data = json.load(f)
         combos = data.get("combined_outputs", [])
         self.assertEqual(len(combos), 1)

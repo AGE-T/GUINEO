@@ -189,7 +189,7 @@ class TestSettingsMergeOnWrite(unittest.TestCase):
         sm2 = SettingsManager(self.tmpdir)
         sm2.set("generation", "temperature", 0.42)
         # sm1's write must survive sm2's save.
-        with open(os.path.join(self.tmpdir, "settings.json")) as f:
+        with open(os.path.join(self.tmpdir, "settings.json"), encoding="utf-8") as f:
             disk = json.load(f)
         self.assertEqual(disk["application"]["theme"], "light",
                          "theme must NOT be reverted by the second "
@@ -203,7 +203,7 @@ class TestSettingsMergeOnWrite(unittest.TestCase):
         for i in range(3):
             sm_a.set("application", "playback_volume", 0.5 + i * 0.1)
             sm_b.set("audio", "volume", 0.6 + i * 0.1)
-        with open(os.path.join(self.tmpdir, "settings.json")) as f:
+        with open(os.path.join(self.tmpdir, "settings.json"), encoding="utf-8") as f:
             disk = json.load(f)
         self.assertAlmostEqual(disk["application"]["playback_volume"], 0.7)
         self.assertAlmostEqual(disk["audio"]["volume"], 0.8)
@@ -218,7 +218,7 @@ class TestSettingsMergeOnWrite(unittest.TestCase):
                                     "control_panel_width": 300,
                                     "sidebar_collapsed": False,
                                     "control_panel_collapsed": False})
-        with open(os.path.join(self.tmpdir, "settings.json")) as f:
+        with open(os.path.join(self.tmpdir, "settings.json"), encoding="utf-8") as f:
             disk = json.load(f)
         self.assertEqual(disk["application"]["theme"], "synthwave")
         self.assertEqual(disk["window"]["width"], 999)
@@ -226,7 +226,7 @@ class TestSettingsMergeOnWrite(unittest.TestCase):
     def test_missing_file_creates_defaults(self):
         from engine.settings_manager import SettingsManager
         sm = SettingsManager(self.tmpdir)
-        with open(os.path.join(self.tmpdir, "settings.json")) as f:
+        with open(os.path.join(self.tmpdir, "settings.json"), encoding="utf-8") as f:
             disk = json.load(f)
         self.assertIn("application", disk)
         self.assertIn("generation", disk)
@@ -245,7 +245,7 @@ class TestHistoryDeleteTraversal(unittest.TestCase):
         os.makedirs(self.hist_dir)
         # A sensitive file OUTSIDE the history dir that must survive.
         self.secret = os.path.join(self.tmpdir, "secret.json")
-        with open(self.secret, "w") as f:
+        with open(self.secret, "w", encoding="utf-8") as f:
             f.write("{}")
         from engine.history_manager import HistoryManager
         self.hm = HistoryManager(history_dir=self.hist_dir)
@@ -317,7 +317,7 @@ class TestProjectDeleteTraversal(unittest.TestCase):
         # A directory outside the projects dir that must survive.
         self.outside = os.path.join(self.tmpdir, "precious")
         os.makedirs(self.outside)
-        with open(os.path.join(self.outside, "data.txt"), "w") as f:
+        with open(os.path.join(self.outside, "data.txt"), "w", encoding="utf-8") as f:
             f.write("important")
         from engine.project_manager import ProjectManager
         self.pm = ProjectManager(projects_dir=self.projects_dir)
@@ -417,7 +417,7 @@ class TestVoiceImportApi(unittest.TestCase):
         engine = Engine(app_root=self.tmpdir)
         voice = engine.create_voice("X")
         bad = os.path.join(self.tmpdir, "evil.sh")
-        with open(bad, "w") as f:
+        with open(bad, "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\n")
         with self.assertRaises(Exception):
             engine.import_voice_avatar(voice.id, bad)

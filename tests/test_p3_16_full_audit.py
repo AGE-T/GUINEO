@@ -40,7 +40,7 @@ class TestNoDuplicateSettings(unittest.TestCase):
 
     def test_theme_only_in_appearance_tab(self):
         """Theme must appear ONLY in Appearance tab, not General."""
-        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         # Find the General tab build method
         general_start = src.find("def _build_general_tab")
@@ -52,7 +52,7 @@ class TestNoDuplicateSettings(unittest.TestCase):
 
     def test_developer_mode_only_in_developer_tab(self):
         """Developer Mode must appear ONLY in Developer tab, not General."""
-        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         general_start = src.find("def _build_general_tab")
         general_end = src.find("def _build_generation_tab")
@@ -66,7 +66,7 @@ class TestNoDuplicateSettings(unittest.TestCase):
 
     def test_no_show_tokens_control(self):
         """'Show Higgs tokens' must be removed (was broken)."""
-        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         # Check code lines only (comments mention it for documentation)
         code_lines = [line for line in src.split('\n')
@@ -77,7 +77,7 @@ class TestNoDuplicateSettings(unittest.TestCase):
 
     def test_theme_in_appearance_tab(self):
         """Theme must be in Appearance tab."""
-        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         appearance_start = src.find("def _build_appearance_tab")
         appearance_end = src.find("def _load_values")
@@ -94,7 +94,7 @@ class TestPanelWidthsFromSettings(unittest.TestCase):
 
     def test_sidebar_width_loaded_from_settings(self):
         """MainWindow must load sidebar_width from settings, not hardcode 400."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn('self._settings_manager.get("window", "sidebar_width"', src)
         # Must NOT have the old hardcoded SIDE_PANEL_WIDTH = 400
@@ -103,13 +103,13 @@ class TestPanelWidthsFromSettings(unittest.TestCase):
 
     def test_control_panel_width_loaded_from_settings(self):
         """MainWindow must load control_panel_width from settings."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn('self._settings_manager.get("window", "control_panel_width"', src)
 
     def test_control_panel_uses_CONTROL_PANEL_WIDTH(self):
         """Control panel must use CONTROL_PANEL_WIDTH, not SIDE_PANEL_WIDTH."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("self._control_panel.setFixedWidth(CONTROL_PANEL_WIDTH)", src)
 
@@ -304,7 +304,7 @@ class TestFullDialogPersistenceRoundTrip(unittest.TestCase):
 
     def test_developer_mode_removed(self):
         """P3.16B: Developer Mode checkbox must be removed (was dead)."""
-        with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py')) as f:
+        with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py'), encoding="utf-8") as f:
             src = f.read()
         code_lines = [l for l in src.split('\n') if not l.strip().startswith('#')]
         code_src = '\n'.join(code_lines)
@@ -313,7 +313,7 @@ class TestFullDialogPersistenceRoundTrip(unittest.TestCase):
 
     def test_keep_model_removed(self):
         """P3.16B: Keep model loaded checkbox must be removed (was dead)."""
-        with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py')) as f:
+        with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py'), encoding="utf-8") as f:
             src = f.read()
         code_lines = [l for l in src.split('\n') if not l.strip().startswith('#')]
         code_src = '\n'.join(code_lines)
@@ -322,7 +322,7 @@ class TestFullDialogPersistenceRoundTrip(unittest.TestCase):
 
     def test_sidebar_collapsed_removed(self):
         """P3.16B: Collapse sidebar checkbox must be removed (was dead)."""
-        with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py')) as f:
+        with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py'), encoding="utf-8") as f:
             src = f.read()
         code_lines = [l for l in src.split('\n') if not l.strip().startswith('#')]
         code_src = '\n'.join(code_lines)
@@ -331,7 +331,7 @@ class TestFullDialogPersistenceRoundTrip(unittest.TestCase):
 
     def test_audio_auto_play_removed(self):
         """P3.16B: Audio auto-play duplicate must be removed."""
-        with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py')) as f:
+        with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py'), encoding="utf-8") as f:
             src = f.read()
         code_lines = [l for l in src.split('\n') if not l.strip().startswith('#')]
         code_src = '\n'.join(code_lines)
@@ -343,25 +343,25 @@ class TestRuntimeEffects(unittest.TestCase):
 
     def test_concatenate_silence_used_in_main_window(self):
         """Dialogue Silence must be used in MainWindow for concatenation."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("concatenate_silence_ms", src)
 
     def test_concatenate_randomize_used_in_main_window(self):
         """Dialogue Silence Randomization must be used in MainWindow."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("concatenate_randomize", src)
 
     def test_playback_volume_used_in_main_window(self):
         """Playback volume must be applied to the waveform player."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("playback_volume", src)
 
     def test_generation_params_used_in_control_panel(self):
         """Generation parameters must be loaded into the control panel."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("get_generation_defaults", src)
         self.assertIn("set_parameters", src)

@@ -378,32 +378,32 @@ class TestAssembleDialogAST(unittest.TestCase):
 
     def test_dialog_class_exists(self):
         """AssembleScenesDialog class must exist."""
-        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("class AssembleScenesDialog", src)
 
     def test_dialog_has_assemble_handler(self):
         """Dialog must have _on_assemble method."""
-        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_assemble", src)
 
     def test_dialog_uses_assemble_combined_audio(self):
         """Dialog must call assemble_combined_audio from the engine."""
-        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("assemble_combined_audio", src)
 
     def test_dialog_has_mp3_option(self):
         """Dialog must have an MP3 checkbox."""
-        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("_mp3_checkbox", src)
         self.assertIn("ffmpeg_available", src)
 
     def test_dialog_has_inter_scene_gap(self):
         """Dialog must have an inter-scene silence slider."""
-        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/assemble_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("_gap_slider", src)
 
@@ -417,32 +417,32 @@ class TestBlockPropertiesCharacterSelector(unittest.TestCase):
 
     def test_character_combo_exists(self):
         """NarrationEditor must have _character_combo."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("_character_combo", src)
         self.assertIn("None (inherit scene voice)", src)
 
     def test_character_changed_handler_exists(self):
         """_on_character_changed handler must exist."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_character_changed", src)
 
     def test_set_characters_method_exists(self):
         """set_characters method must exist."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def set_characters", src)
 
     def test_character_color_dot_exists(self):
         """Block properties must have a _char_dot for the character color."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("_char_dot", src)
 
     def test_character_colors_imported(self):
         """narration_editor must import get_character_color."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("from engine.character_colors import", src)
 
@@ -456,13 +456,13 @@ class TestBlockGutterCharacterStrip(unittest.TestCase):
 
     def test_gutter_uses_character_id(self):
         """Gutter painting code must check block.character_id."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("char_id = getattr(block, 'character_id'", src)
 
     def test_gutter_draws_character_strip(self):
         """Gutter must draw a 3px character color strip."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("QRect(0, y_top, 3, block_height)", src)
         self.assertIn("accent_x = 3", src)
@@ -477,20 +477,20 @@ class TestSidebarCharacterDot(unittest.TestCase):
 
     def test_scene_row_accepts_character_id(self):
         """_SceneRow must accept a character_id parameter."""
-        with open(os.path.join(_ROOT, "ui/panels/project_scene_sidebar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/project_scene_sidebar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("character_id: str = \"\"", src)
 
     def test_scene_row_creates_char_dot(self):
         """_SceneRow must create a _char_dot when character_id is set."""
-        with open(os.path.join(_ROOT, "ui/panels/project_scene_sidebar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/project_scene_sidebar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("_char_dot", src)
         self.assertIn("get_character_color", src)
 
     def test_context_list_passes_character_id(self):
         """Context list building must pass character_id to _SceneRow."""
-        with open(os.path.join(_ROOT, "ui/panels/project_scene_sidebar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/project_scene_sidebar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("character_id=character_id", src)
 
@@ -504,47 +504,47 @@ class TestMainWindowWiring(unittest.TestCase):
 
     def test_assemble_menu_connected(self):
         """MainWindow must connect assemble_scenes menu action."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("assemble_scenes", src)
         self.assertIn("self._on_assemble_scenes", src)
 
     def test_on_assemble_scenes_handler_exists(self):
         """MainWindow must have _on_assemble_scenes method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_assemble_scenes", src)
         self.assertIn("AssembleScenesDialog", src)
 
     def test_update_editor_characters_exists(self):
         """MainWindow must have _update_editor_characters method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _update_editor_characters", src)
         self.assertIn("self._editor.set_characters", src)
 
     def test_set_characters_called_on_project_load(self):
         """_load_native_project must call _update_editor_characters."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("self._update_editor_characters()", src)
 
     def test_voice_resolution_uses_block_character(self):
         """_start_long_narration must resolve voice from block character_id."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("part_character_id", src)
         self.assertIn("part.character_id", src)
 
     def test_batchjob_character_id_uses_part(self):
         """BatchJob character_id must use part_character_id."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("character_id=part_character_id", src)
 
     def test_assemble_menu_item_in_menu_bar(self):
         """menu_bar.py must have the assemble_scenes action."""
-        with open(os.path.join(_ROOT, "ui/panels/menu_bar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/menu_bar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("assemble_scenes", src)
         self.assertIn("Assemble Scenes...", src)
@@ -559,14 +559,14 @@ class TestProjectExportCombinedOutputs(unittest.TestCase):
 
     def test_exporter_has_combined_outputs_section(self):
         """ProjectExporter must have a combined_outputs export section."""
-        with open(os.path.join(_ROOT, "engine/project_exporter.py")) as f:
+        with open(os.path.join(_ROOT, "engine/project_exporter.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("combined_outputs", src)
         self.assertIn("combined_dir", src)
 
     def test_exporter_copies_combined_wav(self):
         """Exporter must copy combined WAV files."""
-        with open(os.path.join(_ROOT, "engine/project_exporter.py")) as f:
+        with open(os.path.join(_ROOT, "engine/project_exporter.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("Combined output WAV", src)
 

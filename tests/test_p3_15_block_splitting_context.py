@@ -250,37 +250,37 @@ class TestProjectSceneDeleteHandlers(unittest.TestCase):
 
     def test_delete_project_handler_exists(self):
         """MainWindow must have _on_delete_project method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_delete_project", src)
 
     def test_delete_scene_handler_exists(self):
         """MainWindow must have _on_delete_scene method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_delete_scene", src)
 
     def test_rename_project_handler_exists(self):
         """MainWindow must have _on_rename_project method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_rename_project", src)
 
     def test_project_switch_handler_exists(self):
         """MainWindow must have _on_project_switch method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_project_switch", src)
 
     def test_scene_switch_handler_exists(self):
         """MainWindow must have _on_scene_switch method."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_scene_switch", src)
 
     def test_delete_project_confirmation_shows_counts(self):
         """Delete Project dialog must show scene + character counts."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("Scenes", src)
         self.assertIn("Characters", src)
@@ -288,14 +288,14 @@ class TestProjectSceneDeleteHandlers(unittest.TestCase):
 
     def test_delete_scene_confirmation(self):
         """Delete Scene dialog must mention audio."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("Delete Scene", src)
         self.assertIn("audio", src.lower())
 
     def test_signals_connected(self):
         """All P3.15 signals must be connected in MainWindow."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("project_switch_requested.connect", src)
         self.assertIn("scene_switch_requested.connect", src)

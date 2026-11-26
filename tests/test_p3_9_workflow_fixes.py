@@ -53,7 +53,7 @@ class TestContextAwareAddButton(unittest.TestCase):
         # The old connection was: clicked.connect(self.new_scene_requested.emit)
         # The new connection is: clicked.connect(self._on_add_button_clicked)
         import ast
-        with open(os.path.join(_ROOT, "ui/panels/project_scene_sidebar.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/project_scene_sidebar.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn(
             "self._add_scene_btn.clicked.connect(self.new_scene_requested.emit)",
@@ -140,7 +140,7 @@ class TestScenesScopedToActiveProject(unittest.TestCase):
     def test_scenes_context_uses_active_project(self):
         """_build_context_list_entries for Scenes must use _active_project, not all projects."""
         import ast
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # Verify the Scenes context checks _active_project first
         self.assertIn("if self._active_project is not None:", src)
@@ -253,7 +253,7 @@ class TestSceneRenamePropagation(unittest.TestCase):
     def test_rename_updates_sidebar_scenes(self):
         """_on_edit_scene_name must call set_scenes with updated name."""
         import ast
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # The rename handler must call set_scenes
         self.assertIn("self._sidebar.set_scenes(sidebar_scenes)", src)
@@ -289,7 +289,7 @@ class TestSceneStatusRefresh(unittest.TestCase):
         register_generation_result) and the sidebar refresh follows it.
         """
         import ast
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # The ONE WRITER call must be present (closes D-2/D-3).
         self.assertIn("register_generation_result", src)
@@ -314,7 +314,7 @@ class TestSceneStatusRefresh(unittest.TestCase):
         PARTIAL/COMPLETE state (previous versions remain valid).
         """
         import ast
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("recompute_scene_status(scene, last_run_failed=True)",
                       src)
@@ -349,7 +349,7 @@ class TestFullScreenStateRestoration(unittest.TestCase):
     def test_toggle_fullscreen_saves_geometry(self):
         """_toggle_fullscreen must save geometry before entering full screen."""
         import ast
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("self._saved_geometry = self.saveGeometry()", src)
         self.assertIn("self.restoreGeometry(self._saved_geometry)", src)
@@ -357,7 +357,7 @@ class TestFullScreenStateRestoration(unittest.TestCase):
     def test_toggle_fullscreen_activates_window(self):
         """_toggle_fullscreen must call activateWindow + raise_ for menu focus."""
         import ast
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("self.activateWindow()", src)
         self.assertIn("self.raise_()", src)
@@ -365,7 +365,7 @@ class TestFullScreenStateRestoration(unittest.TestCase):
     def test_fullscreen_does_not_use_stays_on_top(self):
         """Full Screen must NOT use WindowStaysOnTopHint (breaks child windows)."""
         import ast
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn("WindowStaysOnTopHint", src)
         self.assertNotIn("Qt.Tool", src)
@@ -380,7 +380,7 @@ class TestMainWindowConnectsAddSignals(unittest.TestCase):
 
     def test_add_project_requested_connected(self):
         """MainWindow must connect add_project_requested to _on_new_project."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn(
             "self._sidebar.add_project_requested.connect(self._on_new_project)",
@@ -388,7 +388,7 @@ class TestMainWindowConnectsAddSignals(unittest.TestCase):
 
     def test_add_scene_requested_connected(self):
         """MainWindow must connect add_scene_requested to _on_new_scene."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn(
             "self._sidebar.add_scene_requested.connect(self._on_new_scene)",
@@ -402,7 +402,7 @@ class TestMainWindowConnectsAddSignals(unittest.TestCase):
         modal CharacterManagementDialog. The dialog remains reachable as
         the secondary details editor via character_details_requested.
         """
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn(
             "self._sidebar.add_character_requested.connect(self._on_character_create_quick)",

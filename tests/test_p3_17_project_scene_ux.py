@@ -73,7 +73,7 @@ class TestProjectSceneSwitcher(unittest.TestCase):
 
     def test_scene_menu_scoped_to_active_project(self):
         """MainWindow _update_project_scene_bar_menus must scope scenes."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # The scene menu must only include self._active_project.scenes
         self.assertIn("for s in self._active_project.scenes", src)
@@ -133,7 +133,7 @@ class TestDeleteHandlers(unittest.TestCase):
     """P3.17: Delete handlers exist with confirmation."""
 
     def test_delete_project_handler_exists(self):
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_delete_project", src)
         self.assertIn("Delete Project", src)
@@ -141,14 +141,14 @@ class TestDeleteHandlers(unittest.TestCase):
         self.assertIn("Characters", src)
 
     def test_delete_scene_handler_exists(self):
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def _on_delete_scene", src)
         self.assertIn("Delete Scene", src)
 
     def test_delete_project_does_not_silently_delete_audio(self):
         """Delete Project must mention that audio is NOT deleted."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("NOT be deleted", src)
 
@@ -176,7 +176,7 @@ class TestDeleteHandlers(unittest.TestCase):
         self.assertEqual(len(project.scenes), 0)
         # MainWindow._on_delete_scene creates a new scene when list is empty
         # (verified in the source code)
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("01 Untitled", src,
                       "Must create a replacement scene when all are deleted")
@@ -197,13 +197,13 @@ class TestHumanFriendlyFilenames(unittest.TestCase):
 
     def test_filename_contains_project_name(self):
         """Filename must contain the Project name."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("proj_name", src)
 
     def test_filename_contains_scene_name(self):
         """Filename must contain the Scene name."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("scene_name", src)
 
@@ -262,11 +262,11 @@ class TestFilenameNormalization(unittest.TestCase):
         from engine.output_guard import normalize_name_component
         self.assertEqual(normalize_name_component("My Book: Part 1"),
                          "My_Book_Part_1")
-        with open(os.path.join(_ROOT, "engine/output_guard.py")) as f:
+        with open(os.path.join(_ROOT, "engine/output_guard.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("def normalize_name_component", src)
         # MainWindow must use the shared implementation, not a local copy.
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             mw_src = f.read()
         self.assertIn("normalize_name_component", mw_src)
 

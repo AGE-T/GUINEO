@@ -82,7 +82,7 @@ class TestSettingsManagerPersistence(unittest.TestCase):
         """Corrupt settings.json must not crash — falls back to defaults."""
         from engine.settings_manager import SettingsManager
         os.makedirs(self.settings_dir)
-        with open(os.path.join(self.settings_dir, "settings.json"), "w") as f:
+        with open(os.path.join(self.settings_dir, "settings.json"), "w", encoding="utf-8") as f:
             f.write("{ invalid json !!!")
         sm = SettingsManager(self.settings_dir)
         # Must have defaults
@@ -92,7 +92,7 @@ class TestSettingsManagerPersistence(unittest.TestCase):
         """Empty settings.json must not crash."""
         from engine.settings_manager import SettingsManager
         os.makedirs(self.settings_dir)
-        with open(os.path.join(self.settings_dir, "settings.json"), "w") as f:
+        with open(os.path.join(self.settings_dir, "settings.json"), "w", encoding="utf-8") as f:
             f.write("")
         sm = SettingsManager(self.settings_dir)
         self.assertEqual(sm.get("application", "theme"), "modern-dark")
@@ -109,7 +109,7 @@ class TestSettingsManagerPersistence(unittest.TestCase):
         """Unknown keys in settings.json must not crash the app."""
         from engine.settings_manager import SettingsManager
         os.makedirs(self.settings_dir)
-        with open(os.path.join(self.settings_dir, "settings.json"), "w") as f:
+        with open(os.path.join(self.settings_dir, "settings.json"), "w", encoding="utf-8") as f:
             json.dump({"unknown_section": {"unknown_key": 42}}, f)
         sm = SettingsManager(self.settings_dir)
         # Must still have defaults
@@ -131,7 +131,7 @@ class TestMainWindowSingleSettingsManager(unittest.TestCase):
         P3.25 (audit SS-H04): MainWindow now obtains the SHARED instance
         via SettingsManager.instance() — one authoritative owner per file.
         """
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn(
             "self._settings_manager = SettingsManager.instance(settings_dir)",
@@ -139,7 +139,7 @@ class TestMainWindowSingleSettingsManager(unittest.TestCase):
 
     def test_no_local_settings_manager_instances(self):
         """MainWindow must NOT create local SettingsManager instances (except __init__)."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # Count occurrences of direct construction — should be ZERO
         # (the shared instance is obtained via SettingsManager.instance).
@@ -151,7 +151,7 @@ class TestMainWindowSingleSettingsManager(unittest.TestCase):
 
     def test_local_variables_use_self_settings_manager(self):
         """Local _sm/sm variables must reference self._settings_manager."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         # The old pattern: _sm = SettingsManager(settings_dir)
         # The new pattern: _sm = self._settings_manager
@@ -290,7 +290,7 @@ class TestSettingsDialogWiring(unittest.TestCase):
 
     def test_settings_dialog_uses_settings_manager(self):
         """Settings dialog must use SettingsManager for persistence."""
-        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/settings_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("SettingsManager", src)
 
@@ -304,7 +304,7 @@ class TestRecentsManagerUsesSharedSettings(unittest.TestCase):
 
     def test_recents_manager_receives_settings_manager(self):
         """MainWindow must pass self._settings_manager to RecentsManager."""
-        with open(os.path.join(_ROOT, "ui/main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("RecentsManager(_sm)", src)
         # _sm is now self._settings_manager

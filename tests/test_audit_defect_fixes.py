@@ -252,7 +252,7 @@ class TestC5CharacterSpeakerPropagation(unittest.TestCase):
     def test_main_window_has_selected_character_id(self):
         """MainWindow must track _selected_character_id (used for C5 propagation)."""
         import ast
-        with open(os.path.join(_ROOT, "ui", "main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui", "main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("_selected_character_id", src)
         # Verify it's used in the generation request construction
@@ -260,7 +260,7 @@ class TestC5CharacterSpeakerPropagation(unittest.TestCase):
 
     def test_main_window_resolves_character_name_for_speaker(self):
         """MainWindow must resolve the character name for the speaker field."""
-        with open(os.path.join(_ROOT, "ui", "main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui", "main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("request.speaker = char.name", src)
 
@@ -277,7 +277,7 @@ class TestC5CharacterSpeakerPropagation(unittest.TestCase):
         population now lives there and is asserted below.
         """
         import ast
-        with open(os.path.join(_ROOT, "engine", "audio_provenance.py")) as f:
+        with open(os.path.join(_ROOT, "engine", "audio_provenance.py"), encoding="utf-8") as f:
             prov_src = f.read()
         self.assertIn("\"speaker\": getattr(result, \"speaker\", None)",
                       prov_src)
@@ -289,7 +289,7 @@ class TestC5CharacterSpeakerPropagation(unittest.TestCase):
             prov_src)
         # The ONE WRITER must be called from the generation finished
         # handler (single writer rule, P3.28 §23 / design record §6).
-        with open(os.path.join(_ROOT, "ui", "main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui", "main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("register_generation_result", src)
 
@@ -338,7 +338,7 @@ class TestH1ExportProjectDialogConstruction(unittest.TestCase):
     def test_dialog_no_setStyleSheet_on_layout(self):
         """No QLayout object should receive setStyleSheet (the H1 bug)."""
         import ast
-        with open(os.path.join(_ROOT, "ui", "panels", "export_project_dialog.py")) as f:
+        with open(os.path.join(_ROOT, "ui", "panels", "export_project_dialog.py"), encoding="utf-8") as f:
             src = f.read()
         # The bug was: dest_layout.setStyleSheet(...) and opts_layout.setStyleSheet(...)
         # These should NOT exist anymore
@@ -520,14 +520,14 @@ class TestL1DeadCodeRemoved(unittest.TestCase):
 
     def test_handler_removed(self):
         """The _on_history_entry_selected method must be removed."""
-        with open(os.path.join(_ROOT, "ui", "main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui", "main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn("def _on_history_entry_selected", src,
                           "Dead handler should be removed")
 
     def test_connection_removed(self):
         """The signal connection must be removed."""
-        with open(os.path.join(_ROOT, "ui", "main_window.py")) as f:
+        with open(os.path.join(_ROOT, "ui", "main_window.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn(
             "self._sidebar.history_entry_selected.connect(self._on_history_entry_selected)",

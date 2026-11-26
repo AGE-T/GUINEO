@@ -38,7 +38,7 @@ class TestBlockGutterVisualCleanup(unittest.TestCase):
         so it can sit just to the right of the character color strip.
         The bar width is still 2px, and the old 3px right bar is gone.
         """
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         # P3.22: left accent bar uses accent_x (dynamic), width=2
         self.assertIn("QRect(accent_x, y_top, 2, block_height)", src,
@@ -49,7 +49,7 @@ class TestBlockGutterVisualCleanup(unittest.TestCase):
 
     def test_no_bottom_separator(self):
         """Gutter must NOT draw a bottom separator (avoids visual clutter)."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         # The old code drew a bottom separator for non-last blocks
         # Check that the bottom separator drawing is removed
@@ -63,21 +63,21 @@ class TestBlockGutterVisualCleanup(unittest.TestCase):
         so it works correctly whether or not the character color strip is
         present.
         """
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("QRect(accent_x + 2, y_top, gw - accent_x - 2, block_height)", src,
                       "Selected bg must start after accent bar (dynamic accent_x)")
 
     def test_consistent_left_padding(self):
         """Header text must use consistent left padding (gx=8)."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("gx = 8", src,
                       "Header text must use gx=8 for consistent padding")
 
     def test_override_badge_distinct_from_block_number(self):
         """Override badge must be visually distinct (WARNING color, rounded pill)."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         # Badge uses WARNING color (amber) — distinct from Block number
         self.assertIn("QColor(Palette.WARNING)", src)
@@ -191,7 +191,7 @@ class TestNoUUIDsInBlockDisplay(unittest.TestCase):
 
     def test_gutter_does_not_draw_block_id(self):
         """The gutter paintEvent must NOT draw block.id (UUID)."""
-        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py")) as f:
+        with open(os.path.join(_ROOT, "ui/panels/narration_editor.py"), encoding="utf-8") as f:
             src = f.read()
         # Find the paintEvent section of _BlockGutterWidget
         gutter_start = src.find("class _BlockGutterWidget")
