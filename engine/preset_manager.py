@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from engine.models import GenerationParameters
+from engine.atomic_io import atomic_write_text
 
 
 # ---------------------------------------------------------------------------
@@ -337,8 +338,8 @@ class PresetManager:
                 except OSError:
                     pass
 
-        with open(fpath, "w", encoding="utf-8") as fh:
-            fh.write(payload)
+        # P3.46.1 (C4): atomic temp -> fsync -> replace.
+        atomic_write_text(fpath, payload)
 
         # Update cache
         if self._cache is None:

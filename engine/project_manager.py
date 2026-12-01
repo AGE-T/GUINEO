@@ -31,6 +31,7 @@ from typing import List, Optional, Dict, Any
 
 from engine.models import Project, Scene, Character, GenerationParameters
 from engine.logger import get_logger
+from engine.atomic_io import atomic_write_json, load_json_with_backup
 
 logger = get_logger("project_manager")
 
@@ -69,6 +70,14 @@ class ProjectManager:
     def directory(self) -> str:
         return self._dir
 
+    @staticmethod
+    def drain_recovered_files() -> List[str]:
+        """P3.46.1 (C4): files restored from ``.bak`` since the last call —
+        across ALL persistent stores (projects, scenes, voice profiles).
+        Exposed here so the UI need not import ``engine.atomic_io``."""
+        from engine.atomic_io import drain_recovered_files
+        return drain_recovered_files()
+
     # ------------------------------------------------------------------
     # CRUD
     # ------------------------------------------------------------------
@@ -78,8 +87,7 @@ class ProjectManager:
         if not os.path.isfile(project_path):
             return None
         try:
-            with open(project_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data, _ = load_json_with_backup(project_path)
             return Project.from_dict(data)
         except Exception as exc:
             logger.error("Failed to load project %s: %s", project_id, exc)
@@ -110,8 +118,7 @@ class ProjectManager:
                 projects.append(cached)
                 continue
             try:
-                with open(project_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data, _ = load_json_with_backup(project_path)
                 project = Project.from_dict(data)
                 self._cached(project)
                 projects.append(project)
@@ -381,8 +388,9 @@ class ProjectManager:
         }
 
         project_path = os.path.join(project_dir, "project.json")
-        with open(project_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        # P3.46.1 (C4): atomic temp -> fsync -> replace, previous version
+        # kept as project.json.bak (loaders fall back to it).
+        atomic_write_json(project_path, data, backup=True)
 
         logger.info("Saved project: %s (%s) with %d scenes, %d characters",
                     project.name, project.id,
@@ -454,8 +462,7 @@ class ProjectManager:
         os.makedirs(scene_dir, exist_ok=True)
         scene_path = os.path.join(scene_dir, f"{scene.id}.json")
 
-        with open(scene_path, "w", encoding="utf-8") as f:
-            json.dump(scene.to_dict(), f, indent=2, ensure_ascii=False)
+        atomic_write_json(scene_path, scene.to_dict(), backup=True)
 
         logger.info("Saved scene: %s (%s) in project %s",
                     scene.name, scene.id, project_id)
@@ -467,8 +474,7 @@ class ProjectManager:
         if not os.path.isfile(scene_path):
             return None
         try:
-            with open(scene_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data, _ = load_json_with_backup(scene_path)
             return Scene.from_dict(data)
         except Exception as exc:
             logger.error("Failed to load scene %s: %s", scene_id, exc)

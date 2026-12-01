@@ -31,6 +31,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from engine.logger import get_logger
+from engine.atomic_io import atomic_write_json
 from engine.models import GenerationResult, GenerationParameters, VoiceProfile
 
 logger = get_logger("history_manager")
@@ -356,8 +357,8 @@ class HistoryManager:
                     entry_data[key] = value
         file_path = os.path.join(self._history_dir, entry_id + ".json")
         try:
-            with open(file_path, "w", encoding="utf-8") as handle:
-                json.dump(entry_data, handle, indent=2, ensure_ascii=False)
+            # P3.46.1 (C4): atomic (entries are write-once — no .bak).
+            atomic_write_json(file_path, entry_data)
             logger.info("History entry saved: %s", file_path)
         except OSError as exc:
             logger.error("Failed to save history entry: %s", exc)

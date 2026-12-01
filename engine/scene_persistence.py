@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from engine.logger import get_logger
+from engine.atomic_io import atomic_write_json
 from engine.models import GenerationParameters
 
 logger = get_logger("scene_persistence")
@@ -116,8 +117,9 @@ class DialogueScene:
         self.modified_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         if not self.created_at:
             self.created_at = self.modified_at
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(self.to_dict(), fh, indent=2, ensure_ascii=False)
+        # P3.46.1 (C4): atomic temp -> fsync -> replace (user-chosen
+        # location, so no .bak sibling is created).
+        atomic_write_json(path, self.to_dict())
         logger.info("Scene saved: %s (%d lines)", path, len(self.lines))
         return path
 

@@ -41,6 +41,7 @@ import threading
 from typing import Any, Dict, Optional
 
 from engine.logger import get_logger
+from engine.atomic_io import atomic_write_json
 from engine.models import GenerationParameters
 
 logger = get_logger("settings_manager")
@@ -304,12 +305,11 @@ class SettingsManager:
                             merged[section][key] = _deep_copy(
                                 self._settings[section][key])
 
-                # 3. ATOMIC write: tmp file + os.replace (same filesystem).
-                tmp_path = "{0}.tmp-{1}".format(
-                    self._file_path, id(self))
-                with open(tmp_path, "w", encoding="utf-8") as handle:
-                    json.dump(merged, handle, indent=2, ensure_ascii=False)
-                os.replace(tmp_path, self._file_path)
+                # 3. ATOMIC write: tmp file + fsync + os.replace (same
+                #    filesystem). P3.46.1 (C4): the shared helper adds the
+                #    fsync (durable across power loss) and a unique temp
+                #    name (two instances never share a temp file).
+                atomic_write_json(self._file_path, merged)
 
                 # 4. Refresh the in-memory cache (now consistent with disk,
                 #    including keys other instances wrote since our load).

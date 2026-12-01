@@ -5305,3 +5305,43 @@ KAPU (Windows 11, egy folyamat): 1932 sikeres, 1 xfail (P3.46.0-W1),
 35 alteszt, 0 hiba (8 perc 12 mp); mind az öt tools/verify_*.py PASS.
 
 P3.46.1 / C3 ITT ÁLL MEG.
+
+P3.46.1 / C4 — ATOMIKUS (ÖSSZEOMLÁS-BIZTOS) JSON-MENTÉS
+(2026-12-01)
+
+HIBA (audit C4, kritikus): a project.json, a jelenetfájlok, a
+hangprofilok profile.json-ja, a history-bejegyzések, a presetek és a
+dialógus-jelenetek helyben íródtak (open(path, "w") + json.dump).
+Összeomlás, áramszünet vagy betelt lemez mentés közben csonka fájlt
+hagyott, és a betöltő a teljes projektet figyelmeztetés nélkül
+kihagyta a listából.
+
+JAVÍTÁS:
+- Új engine/atomic_io.py: előbb szerializál, aztán temp-fájl
+  ugyanabban a mappában -> flush + fsync -> os.replace (Windowson
+  átmeneti PermissionError esetén újrapróbálja). A temp-fájl hiba
+  esetén törlődik.
+- project.json, jelenetfájlok, profile.json: az előző ÉRVÉNYES
+  változat .bak-ként megmarad (sérült aktuális fájl sosem írja felül a
+  jó .bak-ot); a betöltő sérült elsődleges fájlnál a .bak-ra áll vissza.
+- A felhasználó jelzést kap: MainWindow._report_recovered_files —
+  napló, állapotsor és nem blokkoló figyelmeztető ablak a
+  visszaállított fájlok listájával (indításkor és projektbetöltéskor,
+  egyszer).
+- History, preset, dialógus-jelenet: atomikus, .bak nélkül.
+  settings.json: fsync és egyedi temp-név a közös helperrel.
+
+NEM VÁLTOZOTT: Batch-szál (sor-perzisztencia, batch-ablak), az export
+író (friss mappa, megismételhető), engine/version.py.
+
+TESZTEK: új tests/test_p3_46_1_atomic_writes.py (20 teszt; a
+kezelő-szintű 9 bukik a C3 engine-en). Elfogadás: írás közben
+megszakított mentés után az előző projekt betölthető és a listában
+marad; csonka project.json a .bak-ból visszaáll, és jelzés készül.
+
+KAPU (Windows 11, egy folyamat): 1952 sikeres, 1 xfail (P3.46.0-W1),
+35 alteszt, 0 hiba (8 perc 33 mp); mind az öt tools/verify_*.py PASS
+(a UI a ProjectManager-en át éri el a visszaállítási listát, így nincs
+új közvetlen engine-import).
+
+P3.46.1 / C4 ITT ÁLL MEG.

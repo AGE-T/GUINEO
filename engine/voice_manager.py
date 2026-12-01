@@ -31,6 +31,7 @@ import wave
 from typing import Dict, List, Optional
 
 from engine.logger import get_logger
+from engine.atomic_io import atomic_write_json, load_json_with_backup
 from engine.errors import InvalidVoice, ReferenceAudioMissing
 from engine.models import VoiceProfile
 
@@ -619,9 +620,9 @@ class VoiceManager:
         if not os.path.isfile(meta_path):
             return None
         try:
-            with open(meta_path, "r", encoding="utf-8",
-                      errors="replace") as handle:
-                data = json.load(handle)
+            # P3.46.1 (C4): falls back to profile.json.bak when the
+            # primary is torn/corrupt (the recovery is reported to the UI).
+            data, _ = load_json_with_backup(meta_path, expect_dict=False)
             if not isinstance(data, dict):
                 logger.error("Profile %s metadata is not a JSON object.",
                              profile_id)
@@ -666,8 +667,7 @@ class VoiceManager:
         os.makedirs(profile_dir, exist_ok=True)
         meta_path = os.path.join(profile_dir, "profile.json")
         try:
-            with open(meta_path, "w", encoding="utf-8") as handle:
-                json.dump(profile.to_dict(), handle, indent=2, ensure_ascii=False)
+            atomic_write_json(meta_path, profile.to_dict(), backup=True)
         except OSError as exc:
             logger.error("Failed to save profile %s: %s",
                          profile.id, exc)

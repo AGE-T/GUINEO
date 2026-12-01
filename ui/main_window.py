@@ -768,6 +768,9 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 logger.warning("P3.45.6: first-run recents render failed: %s",
                                exc)
+        # P3.46.1 (C4): recoveries during startup (voice profiles, or a
+        # project read before any project was loaded) are reported too.
+        self._report_recovered_files()
 
         # The batch manager calls ``submit_fn`` (= engine.generate) and
         # ``cancel_fn`` (= engine.cancel_generation).  All callbacks are
@@ -7047,6 +7050,49 @@ class MainWindow(QMainWindow):
             if self._active_scene is not None:
                 self._recents_manager.add_recent_scene(project.id, self._active_scene.id, self._active_scene.name)
             self._update_recents()
+        # P3.46.1 (C4): tell the user when a torn/corrupt file was
+        # restored from its .bak during this load.
+        self._report_recovered_files()
+
+    def _report_recovered_files(self) -> None:
+        """P3.46.1 (audit C4): surface files that were restored from their
+        ``.bak`` backup (``engine.atomic_io``) instead of silently using the
+        previous version. Non-blocking (``open()``, not ``exec()``), shown
+        once per recovery."""
+        # Reached through ProjectManager (an existing UI dependency) so the
+        # UI does not import engine.atomic_io directly (architecture §2).
+        try:
+            from engine.project_manager import ProjectManager
+            recovered = ProjectManager.drain_recovered_files()
+        except Exception:  # pragma: no cover - defensive
+            return
+        if not recovered:
+            return
+        from PySide6.QtWidgets import QMessageBox
+        names = []
+        for path in recovered:
+            try:
+                names.append(os.path.relpath(path, APP_ROOT).replace(
+                    os.sep, "/"))
+            except ValueError:
+                names.append(path)
+        message = (
+            "The following file(s) were damaged (for example by a crash or "
+            "power loss during saving) and were restored from the previous "
+            "saved version. The most recent changes to them may be "
+            "missing:\n\n" + "\n".join(names))
+        logger.warning("P3.46.1: restored from backup: %s", ", ".join(names))
+        try:
+            self._status_bar.showMessage(
+                "Restored {0} damaged file(s) from backup".format(len(names)),
+                8000)
+        except Exception:
+            pass
+        box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME, message,
+                          QMessageBox.StandardButton.Ok, self)
+        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        box.open()
+        self._recovery_notice_box = box
 
     def _import_legacy_sproj(self) -> None:
         """Import a legacy .sproj file as a new native Project.

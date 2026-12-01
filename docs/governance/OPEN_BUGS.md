@@ -3408,3 +3408,31 @@ therefore skipped by export containment on every platform.
 tools/verify_*.py PASS (functional integrity 80/80). New
 `tests/test_p3_46_1_posix_stored_paths.py`: 11 tests (10 fail on the
 P3.46.0 engine).
+
+## P3.46.1 round — audit C4: atomic JSON persistence
+
+Design record: `docs/design/P3_46_1_C4_ATOMIC_JSON_WRITES.md`.
+
+### Audit C4 — project.json (and profile/history/preset/scene files) written in place: CLOSED
+
+**Root cause**: `open(path, "w")` + `json.dump` in place; a crash, power
+loss or full disk mid-write left a truncated file, and the loader
+silently dropped the whole project from the list.
+
+**Fix**: new `engine/atomic_io.py` (serialise first → temp file in the
+same directory → flush + fsync → `os.replace`, with a retry on a
+transient Windows `PermissionError`). `project.json`, scene files and
+voice `profile.json` keep the previous valid version as `.bak`, and
+their loaders fall back to it. Recoveries are reported to the user by
+a non-blocking warning (`MainWindow._report_recovered_files`). History,
+presets and dialogue scenes are written atomically without `.bak`;
+`settings.json` gained fsync and a unique temp name.
+
+**Not changed**: the Batch track (queue persistence, batch dialog), the
+export writer (a fresh folder, repeatable) and `engine/version.py`.
+
+**Gate (Windows 11, one process)**: 1952 passed, 1 xfailed
+(P3.46.0-W1), 35 subtests, 0 failed (8 min 33 s); all five
+tools/verify_*.py PASS (functional integrity 80/80). New
+`tests/test_p3_46_1_atomic_writes.py`: 20 tests (the 9 store-level
+ones fail on the C3 engine).
