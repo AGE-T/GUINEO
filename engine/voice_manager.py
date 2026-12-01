@@ -200,7 +200,9 @@ class VoiceManager:
             if backup is not None:
                 self._remove_quiet(backup)
 
-        profile.reference_audio_path = os.path.relpath(dest_wav, self._get_app_root())
+        # P3.46.1 (C3): stored paths are POSIX on every platform.
+        profile.reference_audio_path = os.path.relpath(
+            dest_wav, self._get_app_root()).replace(os.sep, "/")
         profile.sample_rate = sample_rate
         profile.channels = channels
         profile.duration = duration
@@ -292,7 +294,8 @@ class VoiceManager:
             self._remove_quiet(incoming)
             raise InvalidVoice(
                 "Failed to copy avatar image: {0}".format(exc)) from exc
-        profile.preview_image = os.path.relpath(dest, self._get_app_root())
+        profile.preview_image = os.path.relpath(
+            dest, self._get_app_root()).replace(os.sep, "/")
         self._save_profile(profile)
         logger.info("Avatar imported for %s -> %s", profile_id, dest)
         return profile
@@ -634,12 +637,15 @@ class VoiceManager:
             # profile directory; the next save persists the unified
             # convention. Absolute preview paths are left untouched.
             preview = profile.preview_image or ""
+            # P3.46.1 (C3): "bare filename" means NO separator of either
+            # kind (stored paths are now "/" on every platform).
             if preview and not os.path.isabs(preview) and \
-                    os.sep not in preview and not preview.startswith("voices"):
+                    "/" not in preview and "\\" not in preview and \
+                    not preview.startswith("voices"):
                 candidate = os.path.join(profile_dir, preview)
                 if os.path.isfile(candidate):
                     profile.preview_image = os.path.relpath(
-                        candidate, self._get_app_root())
+                        candidate, self._get_app_root()).replace(os.sep, "/")
                 else:
                     # Legacy value points at nothing — clear it so the UI
                     # shows a clean "no avatar" state instead of a path

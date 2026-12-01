@@ -1479,10 +1479,6 @@ class TestBatchExport(_MWHarness):
 class TestProjectExportReimport(_MWHarness):
     """§27-20: export/reimport round-trip preserves provenance."""
 
-    @pytest.mark.xfail(
-        sys.platform == "win32", strict=True,
-        reason="Audit C3 (P3.46.1): writers store os.sep-relative paths "
-               "(backslashes on Windows) which export/import reject")
     def test_roundtrip_provenance_and_combined(self):
         parts = [_make_part(block_id="b1")]
         self.start_long(parts)

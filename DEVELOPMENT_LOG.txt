@@ -5268,3 +5268,40 @@ verify_integration / verify_feature_gate PASS; verify_functional_
 integrity 80/80.
 
 P3.46.0 ITT ÁLL MEG.
+
+P3.46.1 / C3 — TÁROLT ÚTVONALAK POSIX ("/") FORMÁBAN, MINDEN PLATFORMON
+(2026-12-01)
+
+HIBA (audit C3, kritikus): az írók az os.path.relpath() eredményét
+változatlanul tárolták — Windowson "\" elválasztóval. Az export és az
+import elszigetelés-ellenőrzése (helyesen) elutasítja a "\"-t, így
+Windowson az export EGYETLEN hangfájlt sem vitt át (rész, jelenet-
+összefűzés, hangreferencia), az újraimport pedig törölte az útvonalakat.
+
+JAVÍTÁS:
+- Írók: AudioManager.save_wav / concatenate / concatenate_with_silence,
+  VoiceManager referencia + avatar (+ P3.43 avatar-migráció),
+  MainWindow._combine_scene és az assembly history-bejegyzés — mind
+  "/" útvonalat tárol.
+- Olvasók (egyetlen pont): Scene / Project / VoiceProfile.from_dict és
+  HistoryEntry.output_path a régi RELATÍV "\" értékeket "/"-re
+  alakítja betöltéskor; az abszolút útvonalak változatlanok (ntpath-
+  alapú, platformfüggetlen döntés). A következő mentés már a
+  migrált értéket írja.
+- Biztonság változatlan: a konverzió az elszigetelés-ellenőrzés ELŐTT
+  fut, a "..\secret.wav" -> "../secret.wav" továbbra is elutasítva.
+
+NEM VÁLTOZOTT (Batch-szál): a "Merge Completed" history-író; olvasáskor
+normalizálva. KÜLÖN MEGFIGYELÉS: az assembly kimenetek abszolút
+útvonalként tárolódnak, ezért az export (szándékosan) kihagyja őket —
+termékdöntés, nyitva.
+
+TESZTEK: új tests/test_p3_46_1_posix_stored_paths.py (11 teszt,
+platformfüggetlen; 10 bukik a P3.46.0 engine-en). A P3.46.0 három C3
+xfail-je zöld, a jelölés levéve. Három régi teszt a hibás "\"
+értéket rögzítette — POSIX elvárásra frissítve.
+
+KAPU (Windows 11, egy folyamat): 1932 sikeres, 1 xfail (P3.46.0-W1),
+35 alteszt, 0 hiba (8 perc 12 mp); mind az öt tools/verify_*.py PASS.
+
+P3.46.1 / C3 ITT ÁLL MEG.

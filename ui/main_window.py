@@ -4708,7 +4708,9 @@ class MainWindow(QMainWindow):
                 self._engine._audio.concatenate(
                     abs_paths, combined_path, crossfade_ms=100)
 
-            combined_rel = os.path.relpath(combined_path, app_root)
+            # P3.46.1 (C3): stored paths are POSIX on every platform.
+            combined_rel = os.path.relpath(
+                combined_path, app_root).replace(os.sep, "/")
             combined_duration = 0.0
             try:
                 samples, sr = self._engine._audio.load_wav(combined_path)
@@ -7261,7 +7263,7 @@ class MainWindow(QMainWindow):
                 if os.path.isabs(combined_rel):
                     try:
                         combined_rel = os.path.relpath(
-                            combined_rel, APP_ROOT)
+                            combined_rel, APP_ROOT).replace(os.sep, "/")
                     except ValueError:
                         combined_rel = result.output_path
                 fmt_desc = "WAV + MP3" if result.mp3_created else "WAV"

@@ -154,7 +154,9 @@ class AudioManager:
         full_path = os.path.join(self._outputs_dir, filename)
         try:
             self._write_wav(full_path, samples, sample_rate)
-            rel_path = os.path.relpath(full_path, self._get_app_root())
+            # P3.46.1 (C3): stored paths are POSIX on every platform.
+            rel_path = os.path.relpath(
+                full_path, self._get_app_root()).replace(os.sep, "/")
             logger.info("Audio saved: %s (%d samples, %d Hz)",
                         rel_path, len(samples), sample_rate)
             return rel_path
@@ -432,7 +434,9 @@ class AudioManager:
 
         # Save
         self._write_wav(output_path, combined, sample_rate)
-        rel_path = os.path.relpath(output_path, self._get_app_root())
+        # P3.46.1 (C3): stored paths are POSIX on every platform.
+        rel_path = os.path.relpath(
+            output_path, self._get_app_root()).replace(os.sep, "/")
         logger.info("Concatenated %d parts into %s (%.1fs)",
                     len(file_paths), rel_path,
                     len(combined) / sample_rate)
@@ -536,7 +540,9 @@ class AudioManager:
         combined = np.concatenate(all_samples)
 
         self._write_wav(output_path, combined, sample_rate)
-        rel_path = os.path.relpath(output_path, self._get_app_root())
+        # P3.46.1 (C3): stored paths are POSIX on every platform.
+        rel_path = os.path.relpath(
+            output_path, self._get_app_root()).replace(os.sep, "/")
         avg_ms = silence_ms
         logger.info("Concatenated %d parts with ~%dms randomized silence "
                     "into %s (%.1fs)",

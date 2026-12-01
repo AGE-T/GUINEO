@@ -29,6 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 from datetime import datetime
+import ntpath
 import uuid
 
 
@@ -173,14 +174,16 @@ class VoiceProfile:
         return cls(
             id=data["id"],
             name=data["name"],
-            reference_audio_path=data.get("reference_audio_path", ""),
+            # P3.46.1 (C3): legacy backslash paths migrate to "/".
+            reference_audio_path=to_posix_path(
+                data.get("reference_audio_path", "")),
             reference_transcript=data.get("reference_transcript", ""),
             sample_rate=data.get("sample_rate", 0),
             channels=data.get("channels", 0),
             duration=data.get("duration", 0.0),
             description=data.get("description", ""),
             tags=list(data.get("tags", [])),
-            preview_image=data.get("preview_image", ""),
+            preview_image=to_posix_path(data.get("preview_image", "")),
             gender=data.get("gender", ""),
             age_range=data.get("age_range", ""),
             mood=data.get("mood", ""),
@@ -579,7 +582,9 @@ class Scene:
             status=data.get("status", "draft"),
             # P3.28 §26: tolerant audio_assets reader (a malformed value
             # previously became a list of CHARACTERS via list(str)).
-            audio_assets=_as_dict_list(data.get("audio_assets")),
+            # P3.46.1 (C3): legacy backslash output paths migrate to "/".
+            audio_assets=_posix_path_entries(
+                _as_dict_list(data.get("audio_assets"))),
             voice_profile_id=data.get("voice_profile_id"),
             sort_order=data.get("sort_order", 0),
             # P3.26: per-Scene editor mode. Unknown/missing values (older
@@ -594,7 +599,8 @@ class Scene:
             # robustness): wrong types degrade to defaults, never crash.
             expected_audio_slots=_as_dict_list(
                 data.get("expected_audio_slots")),
-            combined_outputs=_as_dict_list(data.get("combined_outputs")),
+            combined_outputs=_posix_path_entries(
+                _as_dict_list(data.get("combined_outputs"))),
             selected_block_audio=_as_str_dict(
                 data.get("selected_block_audio")),
             selected_output=(data.get("selected_output")
@@ -610,6 +616,52 @@ def _as_dict_list(value: Any) -> List[Dict[str, Any]]:
     if not isinstance(value, list):
         return []
     return [v for v in value if isinstance(v, dict)]
+
+
+# ---------------------------------------------------------------------------
+# P3.46.1 (audit C3) — stored paths are POSIX ("/") on every platform
+# ---------------------------------------------------------------------------
+# Writers before P3.46.1 stored ``os.path.relpath(...)`` verbatim, i.e.
+# BACKSLASH paths on Windows ("outputs\\x.wav", "voices\\id\\ref.wav").
+# The export/import containment checks (correctly) treat a backslash as
+# illegitimate, so on Windows every part, combined output and voice
+# reference was skipped on export and blanked on re-import. Writers now
+# store "/" paths; this reader migrates legacy values on load, so every
+# consumer (export, import sanitiser, staleness, playback) sees one
+# convention. Windows APIs accept "/" (also in drive / UNC forms), and
+# the containment checks still reject any traversal after conversion.
+_STORED_PATH_KEYS = ("output_path", "mp3_path")
+
+
+def to_posix_path(value: Any) -> Any:
+    """Return a RELATIVE stored path with backslashes converted to "/".
+
+    Non-strings, backslash-free strings and Windows-ABSOLUTE paths
+    (drive, UNC or rooted — detected with ``ntpath`` so the decision is
+    the same on every platform) are returned unchanged: absolute paths
+    never take part in the app-root-relative containment checks, so they
+    are left exactly as the user's system wrote them.
+    """
+    if isinstance(value, str) and "\\" in value             and not ntpath.isabs(value):
+        return value.replace("\\", "/")
+    return value
+
+
+def _posix_path_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """Copy of an asset / combined-output entry with POSIX path values."""
+    if not any(isinstance(entry.get(k), str) and "\\" in entry[k]
+               for k in _STORED_PATH_KEYS):
+        return entry
+    fixed = dict(entry)
+    for key in _STORED_PATH_KEYS:
+        if key in fixed:
+            fixed[key] = to_posix_path(fixed[key])
+    return fixed
+
+
+def _posix_path_entries(entries: List[Dict[str, Any]]
+                        ) -> List[Dict[str, Any]]:
+    return [_posix_path_entry(e) for e in entries]
 
 
 def _as_str_dict(value: Any) -> Dict[str, str]:
@@ -676,7 +728,11 @@ class Project:
             characters=characters,
             scenes=scenes,
             speaker_voice_map=dict(data.get("speaker_voice_map", {})),
-            combined_outputs=list(data.get("combined_outputs", [])),
+            # P3.46.1 (C3): legacy backslash paths migrate to "/"
+            # (non-dict entries are kept verbatim, as before).
+            combined_outputs=[
+                _posix_path_entry(e) if isinstance(e, dict) else e
+                for e in data.get("combined_outputs", [])],
             created_at=data.get("created_at", ""),
             modified_at=data.get("modified_at", ""),
         )

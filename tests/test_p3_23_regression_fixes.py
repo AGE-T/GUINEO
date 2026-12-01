@@ -390,11 +390,12 @@ class TestVoiceImportApi(unittest.TestCase):
         # convention as reference_audio_path. The old bare "avatar.png"
         # value could never be resolved by any consumer (the avatar path
         # base mismatch). The file location itself is unchanged.
+        # P3.46.1 (C3): stored paths are POSIX on every platform.
         self.assertEqual(
             result.preview_image,
             os.path.relpath(
                 os.path.join(self.tmpdir, "voices", voice.id, "avatar.png"),
-                self.tmpdir))
+                self.tmpdir).replace(os.sep, "/"))
         self.assertTrue(os.path.isfile(os.path.join(
             self.tmpdir, "voices", voice.id, "avatar.png")))
 

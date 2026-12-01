@@ -3361,9 +3361,9 @@ on NTFS.
 
 One canonical session-wide torch/transformers fake in `conftest.py`.
 
-### Audit C3 — os.sep-relative stored paths break export/import on Windows: OPEN
+### Audit C3 — os.sep-relative stored paths break export/import on Windows: CLOSED in P3.46.1 (see below)
 
-Three tests are `xfail(strict=True)` on win32 until P3.46.1:
+Three tests were `xfail(strict=True)` on win32 until P3.46.1:
 `test_p3_28::test_roundtrip_provenance_and_combined`,
 `test_p3_43::test_export_reimport_roundtrip`,
 `test_p3_43::test_edit_mode_replace_and_remove_avatar`.
@@ -3377,3 +3377,34 @@ Three tests are `xfail(strict=True)` on win32 until P3.46.1:
 deselect)**: 1918 passed, 4 xfailed, 35 subtests passed, 0 failed
 (8 min 38 s). verify_compile / verify_architecture / verify_integration /
 verify_feature_gate PASS; verify_functional_integrity 80/80.
+
+## P3.46.1 round — audit C3: POSIX stored paths
+
+Design record: `docs/design/P3_46_1_C3_POSIX_STORED_PATHS.md`.
+
+### Audit C3 — export copied 0 audio files on Windows, re-import blanked paths: CLOSED
+
+**Root cause**: writers stored `os.path.relpath(...)` verbatim
+(backslashes on Windows); the export/import containment checks
+correctly reject backslashes, so every part, combined output and voice
+reference was skipped as "unsafe".
+
+**Fix**: writers (`AudioManager.save_wav` / `concatenate*`,
+`VoiceManager` reference + avatar, `MainWindow._combine_scene` and the
+assembly history entry) store "/" paths; `Scene` / `Project` /
+`VoiceProfile.from_dict` and `HistoryEntry.output_path` migrate legacy
+RELATIVE backslash values on load (absolute paths stay verbatim).
+Containment is unchanged and still rejects traversal after conversion.
+
+**Not changed (Batch track)**: the "Merge Completed" history writer
+still uses os.sep; `HistoryEntry.output_path` normalises it on read.
+
+**Observation (separate, open product decision)**: project-assembly
+outputs are stored as ABSOLUTE paths (user-chosen folder) and are
+therefore skipped by export containment on every platform.
+
+**Gate (Windows 11, one process)**: 1932 passed, 1 xfailed
+(P3.46.0-W1), 35 subtests, 0 failed (8 min 12 s); all five
+tools/verify_*.py PASS (functional integrity 80/80). New
+`tests/test_p3_46_1_posix_stored_paths.py`: 11 tests (10 fail on the
+P3.46.0 engine).

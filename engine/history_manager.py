@@ -69,7 +69,12 @@ class HistoryEntry:
     @property
     def output_path(self) -> str:
         value = self._data.get("output_path", "")
-        return value if isinstance(value, str) else ""
+        # P3.46.1 (C3): legacy Windows entries stored backslash paths
+        # (relative ones are migrated; absolute paths stay verbatim).
+        if not isinstance(value, str):
+            return ""
+        from engine.models import to_posix_path
+        return to_posix_path(value)
 
     @property
     def prompt(self) -> str:
