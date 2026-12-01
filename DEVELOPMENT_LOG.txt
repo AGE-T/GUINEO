@@ -5345,3 +5345,35 @@ KAPU (Windows 11, egy folyamat): 1952 sikeres, 1 xfail (P3.46.0-W1),
 új közvetlen engine-import).
 
 P3.46.1 / C4 ITT ÁLL MEG.
+
+P3.46.1 / C1 — MENTÉS BEZÁRÁSKOR, VALÓDI MENTÉSI ÁLLAPOT
+(2026-12-01)
+
+HIBA (audit C1, kritikus): a closeEvent csak az elrendezést mentette,
+projektet nem, és nem kérdezett. A jelenetváltás csak a memóriába
+írt, mégis "Changes Saved" jelent meg (projektbetöltéskor is). A
+_scene_unsaved változót senki nem olvasta. Szerkesztés -> jelenetváltás
+-> bezárás: a módosítás elveszett.
+
+JAVÍTÁS:
+- ProjectManager: projektenként a lemezen lévő állapot ujjlenyomata;
+  is_dirty / dirty_projects állapot-összehasonlítással (időbélyegek,
+  a származtatott jelenetstátusz, a szerkesztőmód és a blokk-kijelölés
+  kivéve). A soha nem mentett első indításos projekt csak akkor
+  "piszkos", ha van benne felhasználói munka.
+- Jelző: szöveg- és blokkváltozásra azonnal "Unsaved Changes"; a két
+  hamis set_saved() helyett _refresh_save_indicator(). A betöltési
+  normalizálást (pl. paraméter nélküli jelenet alapértékei) elnyeli,
+  valódi szerkesztést soha.
+- closeEvent: mentetlen projekt(ek) esetén Save / Discard / Cancel;
+  Save minden mentetlen projektet ment, hiba esetén az ablak nyitva
+  marad; Cancel -> az ablak nyitva marad.
+- conftest: a tesztekben a kérdés alapértelmezett válasza "discard".
+
+TESZTEK: új tests/test_p3_46_1_save_on_close.py (20 teszt), köztük az
+audit forgatókönyve és a több projektes mentés.
+
+KAPU (Windows 11, egy folyamat): 1972 sikeres, 1 xfail (P3.46.0-W1),
+35 alteszt, 0 hiba (8 perc 32 mp); mind az öt tools/verify_*.py PASS.
+
+P3.46.1 / C1 ITT ÁLL MEG.

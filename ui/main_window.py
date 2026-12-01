@@ -504,6 +504,8 @@ class MainWindow(QMainWindow):
         # Editor text change -> update prompt preview + narration editor
         self._editor.text_changed.connect(self._on_editor_text_changed)
         self._editor.blocks_changed.connect(self._update_prompt_preview)
+        # P3.46.1 (C1): a block edit is unsaved work.
+        self._editor.blocks_changed.connect(self._on_content_edited)
         # P3.23 (design record §14): block changes also maintain
         # Scene.character_ids — assigning a Character to a block adds the
         # Character to the Scene automatically.
@@ -771,6 +773,8 @@ class MainWindow(QMainWindow):
         # P3.46.1 (C4): recoveries during startup (voice profiles, or a
         # project read before any project was loaded) are reported too.
         self._report_recovered_files()
+        # P3.46.1 (C1): the startup load emitted editor change signals.
+        self._refresh_save_indicator()
 
         # The batch manager calls ``submit_fn`` (= engine.generate) and
         # ``cancel_fn`` (= engine.cancel_generation).  All callbacks are
@@ -1163,6 +1167,127 @@ class MainWindow(QMainWindow):
         # NOTE: The stale token state check has been REMOVED.
         # The Read Tokens workflow is obsolete (ADR 003 §1).
         self._update_prompt_preview()
+        # P3.46.1 (C1): a text edit is unsaved work.
+        self._on_content_edited()
+
+    # ------------------------------------------------------------------
+    # P3.46.1 (audit C1): honest saved/unsaved state + save on close
+    # ------------------------------------------------------------------
+    def _on_content_edited(self, *args) -> None:
+        """Editor text / block change: show "Unsaved" immediately (cheap).
+        Programmatic loads also emit these signals; every load path ends
+        with ``_refresh_save_indicator`` which restores the honest state."""
+        bar = getattr(self, "_project_scene_bar", None)
+        if bar is not None:
+            try:
+                bar.set_unsaved()
+            except Exception:
+                pass
+
+    def _unsaved_projects(self) -> list:
+        """Projects with changes not on disk. Captures the editor into the
+        active Scene first (the editor is the only place un-captured edits
+        live). Includes every LIVE session project (edits survive project
+        switches) plus the active one (the in-memory first-run default is
+        not in the manager's cache)."""
+        pm = getattr(self, "_project_manager", None)
+        if pm is None:
+            return []
+        try:
+            self._save_current_scene_state()
+        except Exception as exc:
+            logger.error("C1: capturing the editor state failed: %s", exc)
+        dirty = list(pm.dirty_projects())
+        active = getattr(self, "_active_project", None)
+        if active is not None and all(p is not active for p in dirty) \
+                and pm.is_dirty(active):
+            dirty.append(active)
+        return dirty
+
+    def _refresh_save_indicator(self) -> None:
+        """Set the ProjectSceneBar to the HONEST state of the active
+        project (replaces the unconditional ``set_saved()`` calls on scene
+        switch / project load, which claimed "Saved" for in-memory-only
+        changes).
+
+        Called ONLY right after a Scene was loaded into the editor, so the
+        editor equals the Scene: when the project was clean before, any
+        difference the capture introduces is load NORMALISATION (e.g. a
+        Scene saved without generation parameters receives the panel
+        defaults), not user work — it is absorbed into the baseline so an
+        untouched project never prompts on close."""
+        bar = getattr(self, "_project_scene_bar", None)
+        pm = getattr(self, "_project_manager", None)
+        active = getattr(self, "_active_project", None)
+        if bar is None or pm is None or active is None:
+            return
+        try:
+            was_dirty = pm.is_dirty(active)
+            self._save_current_scene_state()
+            if not was_dirty and pm.has_baseline(active):
+                pm.mark_clean(active)
+            if pm.is_dirty(active):
+                bar.set_unsaved()
+            else:
+                bar.set_saved()
+        except Exception as exc:
+            logger.warning("C1: save indicator refresh failed: %s", exc)
+
+    def _ask_unsaved_changes(self, names: list) -> str:
+        """Modal Save / Discard / Cancel prompt. Returns "save", "discard"
+        or "cancel" (Esc / window close = cancel)."""
+        from PySide6.QtWidgets import QMessageBox
+        if len(names) == 1:
+            text = "Project \"{0}\" has unsaved changes.".format(names[0])
+        else:
+            text = "These projects have unsaved changes:\n\n" + \
+                "\n".join("\u2022 " + n for n in names)
+        box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME, text,
+                          QMessageBox.StandardButton.Save
+                          | QMessageBox.StandardButton.Discard
+                          | QMessageBox.StandardButton.Cancel, self)
+        box.setInformativeText("Do you want to save before closing?")
+        box.setDefaultButton(QMessageBox.StandardButton.Save)
+        box.setEscapeButton(QMessageBox.StandardButton.Cancel)
+        result = box.exec()
+        if result == QMessageBox.StandardButton.Save:
+            return "save"
+        if result == QMessageBox.StandardButton.Discard:
+            return "discard"
+        return "cancel"
+
+    def _show_close_save_failed(self, message: str) -> None:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.critical(self, APP_NAME, message)
+
+    def _confirm_close_with_unsaved_work(self) -> bool:
+        """True when the window may close. Unsaved projects -> ask; Save
+        writes every unsaved project (a failure keeps the window open so
+        no work is lost); Cancel keeps the window open."""
+        dirty = self._unsaved_projects()
+        if not dirty:
+            return True
+        choice = self._ask_unsaved_changes([p.name for p in dirty])
+        if choice == "discard":
+            logger.info("C1: closing WITHOUT saving %d project(s) (user "
+                        "chose Discard).", len(dirty))
+            return True
+        if choice != "save":
+            return False
+        failed = []
+        for project in dirty:
+            try:
+                self._project_manager.save_project(project)
+            except Exception as exc:
+                logger.error("C1: save on close failed for '%s': %s",
+                             project.name, exc)
+                failed.append("{0}: {1}".format(project.name, exc))
+        if failed:
+            self._show_close_save_failed(
+                "Could not save:\n\n" + "\n".join(failed) +
+                "\n\nThe window stays open so no work is lost.")
+            return False
+        return True
 
     # NOTE: The _on_read_tokens() handler has been REMOVED.
     # The Read Tokens workflow is obsolete (ADR 003 §1, §8).
@@ -6222,7 +6347,9 @@ class MainWindow(QMainWindow):
         # Update UI
         if hasattr(self, "_project_scene_bar"):
             self._project_scene_bar.set_scene(target.name)
-            self._project_scene_bar.set_saved()
+            # P3.46.1 (C1): honest state - the switch only captured the
+            # previous Scene in MEMORY, nothing was written to disk.
+            self._refresh_save_indicator()
         self._sidebar.set_active_scene(scene_id)
         logger.info("P2: Switched to scene: '%s'", target.name)
         # P3.4: Add to Recents
@@ -7014,7 +7141,8 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_project_scene_bar"):
             self._project_scene_bar.set_project(project.name)
             self._project_scene_bar.set_scene(self._current_scene)
-            self._project_scene_bar.set_saved()
+            # P3.46.1 (C1): a cached live project may hold unsaved edits.
+            self._refresh_save_indicator()
         if hasattr(self, "_sidebar"):
             self._sidebar.set_project(project.name)
             # P3.6: include scene status for the status badge
@@ -7778,6 +7906,15 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Handle window close - save layout and shut down the engine."""
+        # P3.46.1 (audit C1): never lose unsaved work silently.
+        try:
+            may_close = self._confirm_close_with_unsaved_work()
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.error("C1: unsaved-work check failed: %s", exc)
+            may_close = True
+        if not may_close:
+            event.ignore()
+            return
         # Stop the ambient background animation cleanly.
         if self._ambient_bg is not None:
             self._ambient_bg.stop()

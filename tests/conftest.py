@@ -188,6 +188,17 @@ def pytest_configure(config):
         _RESTORE.append(lambda: setattr(_mw, "APP_ROOT", _orig_app_root))
         _mw.APP_ROOT = _SESSION_ROOT
 
+        # 1b) P3.46.1 (C1): MainWindow.closeEvent asks Save / Discard /
+        #     Cancel when work is unsaved — a MODAL exec() that would hang
+        #     the offscreen suite in every test that closes an edited
+        #     window. Default answer for the session: "discard" (the
+        #     pre-C1 close behaviour). The C1 tests patch this explicitly.
+        _orig_ask = _mw.MainWindow._ask_unsaved_changes
+        _RESTORE.append(lambda: setattr(_mw.MainWindow,
+                                        "_ask_unsaved_changes", _orig_ask))
+        _mw.MainWindow._ask_unsaved_changes = \
+            lambda self, names: "discard"
+
         # 3) SettingsManager.instance repo-path redirect.
         import engine.settings_manager as _esm
         _repo_settings = os.path.join(repo_root, "settings")

@@ -3436,3 +3436,28 @@ export writer (a fresh folder, repeatable) and `engine/version.py`.
 tools/verify_*.py PASS (functional integrity 80/80). New
 `tests/test_p3_46_1_atomic_writes.py`: 20 tests (the 9 store-level
 ones fail on the C3 engine).
+
+## P3.46.1 round — audit C1: save on close
+
+Design record: `docs/design/P3_46_1_C1_SAVE_ON_CLOSE.md`.
+
+### Audit C1 — unsaved work lost on close; false "Changes Saved": CLOSED
+
+**Root cause**: `closeEvent` saved only the layout; a Scene switch
+captured edits in memory only, yet the bar was set to "Changes Saved"
+on every switch and project load; `_scene_unsaved` was never read.
+
+**Fix**: `ProjectManager` keeps a fingerprint of the on-disk state per
+project (`is_dirty`, `dirty_projects`; timestamps, derived Scene status
+and view state excluded). The editor's text/block signals show
+"Unsaved Changes"; the false `set_saved()` calls are replaced by an
+honest `_refresh_save_indicator()` (load normalisation such as default
+parameters filled into a parameter-less Scene is absorbed, never user
+edits). `closeEvent` asks Save / Discard / Cancel when any session
+project is unsaved; a failed save keeps the window open. Tests default
+the prompt to "discard" in `conftest.py`.
+
+**Gate (Windows 11, one process)**: 1972 passed, 1 xfailed
+(P3.46.0-W1), 35 subtests, 0 failed (8 min 32 s); all five
+tools/verify_*.py PASS. New `tests/test_p3_46_1_save_on_close.py`:
+20 tests.

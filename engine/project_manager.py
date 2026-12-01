@@ -65,10 +65,91 @@ class ProjectManager:
         # P3.44.1: project id -> the LIVE Project instance for this
         # session. Populated by get/list/save; evicted by delete.
         self._cache: Dict[str, Project] = {}
+        # P3.46.1 (C1): project id -> fingerprint of the state last read
+        # from / written to disk. ``is_dirty`` compares against it.
+        self._clean: Dict[str, str] = {}
 
     @property
     def directory(self) -> str:
         return self._dir
+
+    # ------------------------------------------------------------------
+    # P3.46.1 (audit C1): unsaved-change detection
+    # ------------------------------------------------------------------
+    # Keys that are derived or pure UI state: a change in them alone is
+    # not "unsaved work" (timestamps are rewritten by every save, the
+    # Scene status is recomputed from audio_assets, and the editor mode /
+    # block selection are view state).
+    _VOLATILE_PROJECT_KEYS = ("modified_at", "created_at")
+    _VOLATILE_SCENE_KEYS = ("modified_at", "created_at", "status",
+                            "editor_mode", "selected_block_id")
+
+    @classmethod
+    def _fingerprint(cls, project: Project) -> str:
+        data = dict(project.to_dict())
+        for key in cls._VOLATILE_PROJECT_KEYS:
+            data.pop(key, None)
+        scenes = []
+        for scene in data.get("scenes") or []:
+            if isinstance(scene, dict):
+                scene = dict(scene)
+                for key in cls._VOLATILE_SCENE_KEYS:
+                    scene.pop(key, None)
+            scenes.append(scene)
+        data["scenes"] = scenes
+        return json.dumps(data, sort_keys=True, ensure_ascii=False,
+                          default=str)
+
+    def _mark_clean(self, project: Optional[Project]) -> Optional[Project]:
+        """Record ``project``'s current state as the persisted baseline."""
+        if project is not None and project.id:
+            try:
+                self._clean[project.id] = self._fingerprint(project)
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.warning("C1: could not fingerprint project %s: %s",
+                               project.id, exc)
+                self._clean.pop(project.id, None)
+        return project
+
+    def mark_clean(self, project: Optional[Project]) -> Optional[Project]:
+        """Public: accept ``project``'s current state as the baseline.
+        Used by the UI ONLY right after a load, when the editor capture
+        merely normalises the loaded Scene (e.g. fills default generation
+        parameters into a Scene that never had any) — never for edits."""
+        return self._mark_clean(project)
+
+    def has_baseline(self, project: Optional[Project]) -> bool:
+        """True when ``project`` was read from / written to disk here."""
+        return bool(project is not None and project.id
+                    and project.id in self._clean)
+
+    def is_dirty(self, project: Optional[Project]) -> bool:
+        """True when ``project`` holds changes that are not on disk.
+
+        A project this manager never read or wrote (the in-memory
+        first-run default) counts as dirty only when it holds user work
+        (scene text, Narration Blocks, audio, characters) — an untouched
+        default must not trigger a save prompt.
+        """
+        if project is None:
+            return False
+        baseline = self._clean.get(project.id) if project.id else None
+        if baseline is None:
+            if project.characters:
+                return True
+            for scene in project.scenes:
+                if (scene.text or "").strip() or scene.narration_blocks                         or scene.audio_assets or scene.combined_outputs:
+                    return True
+            return False
+        try:
+            return self._fingerprint(project) != baseline
+        except Exception:  # pragma: no cover - defensive: assume dirty
+            return True
+
+    def dirty_projects(self) -> List[Project]:
+        """Every LIVE session project (P3.44.1 cache) with unsaved changes
+        — edits survive project switches, so more than one may be dirty."""
+        return [p for p in self._cache.values() if self.is_dirty(p)]
 
     @staticmethod
     def drain_recovered_files() -> List[str]:
@@ -88,7 +169,7 @@ class ProjectManager:
             return None
         try:
             data, _ = load_json_with_backup(project_path)
-            return Project.from_dict(data)
+            return self._mark_clean(Project.from_dict(data))
         except Exception as exc:
             logger.error("Failed to load project %s: %s", project_id, exc)
             return None
@@ -119,7 +200,7 @@ class ProjectManager:
                 continue
             try:
                 data, _ = load_json_with_backup(project_path)
-                project = Project.from_dict(data)
+                project = self._mark_clean(Project.from_dict(data))
                 self._cached(project)
                 projects.append(project)
             except Exception as exc:
@@ -391,6 +472,8 @@ class ProjectManager:
         # P3.46.1 (C4): atomic temp -> fsync -> replace, previous version
         # kept as project.json.bak (loaders fall back to it).
         atomic_write_json(project_path, data, backup=True)
+        # P3.46.1 (C1): the saved state is the new clean baseline.
+        self._mark_clean(project)
 
         logger.info("Saved project: %s (%s) with %d scenes, %d characters",
                     project.name, project.id,
@@ -437,6 +520,7 @@ class ProjectManager:
             # P3.44.1: evict the live instance — a deleted project must
             # never resurrect from the session cache.
             self._cache.pop(project_id, None)
+            self._clean.pop(project_id, None)
             logger.info("Deleted project: %s", project_id)
             return True
         except Exception as exc:
