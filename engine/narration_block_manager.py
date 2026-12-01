@@ -657,7 +657,8 @@ class NarrationBlockManager:
     # P3.44.9 — the single authoritative block-offset transformation
     # ------------------------------------------------------------------
     @staticmethod
-    def _apply_edit_to_blocks(blocks, cs: int, ce: int, inserted_len: int):
+    def _apply_edit_to_blocks(blocks, cs: int, ce: int, inserted_len: int,
+                              inserted_text: Optional[str] = None):
         """Apply ONE contiguous text edit to a list of blocks (P3.44.9).
 
         The edit replaces old text ``[cs, ce)`` with ``inserted_len``
@@ -679,13 +680,57 @@ class NarrationBlockManager:
         source characters is not a block. Span-local SFX/pause
         insertion offsets ride the same absolute coordinate mapping.
 
+        P3.46.1 (audit C2) — BOUNDARY OWNERSHIP for a pure insertion
+        (``cs == ce``, ``inserted_len > 0``). Rule 1 alone left text typed
+        exactly at a block boundary owned by NO block, so it was silently
+        never synthesized (e.g. a sentence appended at the document end):
+
+          5. a block that ENDS at ``cs`` owns the insertion
+             (``[s, e+inserted_len)``) — typing continues the block;
+          6. otherwise a block that STARTS at ``cs`` owns it
+             (``[s, e+inserted_len)``, its insertions shift with its
+             text) — typing in front of a block with no block directly
+             before it. A WHITESPACE-ONLY insertion (blank lines pushed
+             in front of a block) is not absorbed: it carries no speech,
+             and a block must not start with blank lines. Rule 5 absorbs
+             whitespace too, so character-by-character typing after a
+             block (" ", "N", "e", "w") stays inside it.
+             ``inserted_text`` is optional; when unknown, rule 6 applies
+             (absorbing can never drop text).
+
+        Insertions strictly inside a gap stay unowned (deliberately:
+        unassigned inter-block text is a permitted product state —
+        ``find_uncovered_text`` surfaces it before generation).
+
         Returns the surviving block list (same objects, updated ranges).
         Purely deterministic — no context beyond (cs, ce, inserted_len).
         """
         delta = inserted_len - (ce - cs)
+        boundary_owner = None
+        if cs == ce and inserted_len > 0:
+            for block in blocks:
+                if block.end_offset == cs and block.start_offset < cs:
+                    boundary_owner = block
+                    break
+            leading_ok = inserted_text is None or bool(inserted_text.strip())
+            if boundary_owner is None and leading_ok:
+                for block in blocks:
+                    if block.start_offset == cs \
+                            and block.end_offset > cs:
+                        boundary_owner = block
+                        break
         kept = []
         for block in blocks:
             s, e = block.start_offset, block.end_offset
+            if block is boundary_owner:
+                # P3.46.1 (C2) rules 5/6: the block owns the insertion.
+                new_e = e + inserted_len
+                block.manually_edited = True
+                NarrationBlockManager._remap_insertions(
+                    block, s, s, new_e, cs, ce, delta)
+                block.end_offset = new_e
+                kept.append(block)
+                continue
             if e <= cs:
                 # Edit at/after the block end: the block is untouched.
                 kept.append(block)
@@ -808,7 +853,8 @@ class NarrationBlockManager:
             self._last_text = new_text
             return
         self._blocks = self._apply_edit_to_blocks(
-            self._blocks, old_change_start, old_change_end, inserted_len)
+            self._blocks, old_change_start, old_change_end, inserted_len,
+            new_text[old_change_start:old_change_start + inserted_len])
         self._last_text = new_text
 
     def on_document_edit(self, position: int, removed: int, added: int,
@@ -878,7 +924,8 @@ class NarrationBlockManager:
             self._pending_whole_doc_swap = True
             return
         self._blocks = self._apply_edit_to_blocks(
-            self._blocks, position, position + removed, added)
+            self._blocks, position, position + removed, added,
+            new_text[position:position + added])
         self._last_text = new_text
 
     def on_multi_replace(
@@ -936,7 +983,7 @@ class NarrationBlockManager:
         for m_start, m_end in sorted(matches):
             self._blocks = self._apply_edit_to_blocks(
                 self._blocks, m_start + shift, m_end + shift,
-                replacement_len)
+                replacement_len, replacement)
             shift += replacement_len - (m_end - m_start)
 
         # Update _last_text so the textChanged signal triggered by
@@ -988,6 +1035,35 @@ class BlockRangeIssue:
                 reason=self.reason,
                 length=self.text_length,
                 slice=self.source_slice[:60]))
+
+
+def find_uncovered_text(blocks: List[PromptBlock],
+                        text: str) -> List[Tuple[int, int, str]]:
+    """P3.46.1 (audit C2): NON-BLANK source passages owned by no block.
+
+    Narration Blocks generation (Generate Long) synthesizes block-owned
+    text only, so such passages are never spoken. Unassigned text is a
+    permitted state (``validate_block_ranges`` deliberately does not
+    fail on gaps), but it must never be dropped SILENTLY — the caller
+    shows these passages and lets the user decide.
+
+    Returns ``[(start, end, passage)]`` in document order; whitespace-
+    only gaps are ignored. Pure; ranges are clamped to the text.
+    """
+    if not blocks:
+        return []
+    n = len(text)
+    spans = sorted((max(0, b.start_offset), min(n, b.end_offset))
+                   for b in blocks)
+    result: List[Tuple[int, int, str]] = []
+    pos = 0
+    for s, e in spans + [(n, n)]:
+        if s > pos:
+            passage = text[pos:s]
+            if passage.strip():
+                result.append((pos, s, passage))
+        pos = max(pos, e)
+    return result
 
 
 def validate_block_ranges(

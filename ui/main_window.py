@@ -1191,7 +1191,8 @@ class MainWindow(QMainWindow):
         switches) plus the active one (the in-memory first-run default is
         not in the manager's cache)."""
         pm = getattr(self, "_project_manager", None)
-        if pm is None:
+        if pm is None or not hasattr(pm, "dirty_projects"):
+            # No (real) project store — nothing can be saved on close.
             return []
         try:
             self._save_current_scene_state()
@@ -1219,7 +1220,7 @@ class MainWindow(QMainWindow):
         bar = getattr(self, "_project_scene_bar", None)
         pm = getattr(self, "_project_manager", None)
         active = getattr(self, "_active_project", None)
-        if bar is None or pm is None or active is None:
+        if bar is None or pm is None or active is None                 or not hasattr(pm, "is_dirty"):
             return
         try:
             was_dirty = pm.is_dirty(active)
@@ -1255,6 +1256,37 @@ class MainWindow(QMainWindow):
         if result == QMessageBox.StandardButton.Discard:
             return "discard"
         return "cancel"
+
+    def _confirm_uncovered_text(self, uncovered: list) -> bool:
+        """P3.46.1 (audit C2): modal warning before Generate Long when
+        text belongs to no Narration Block. True = generate anyway."""
+        from PySide6.QtWidgets import QMessageBox
+        lines = []
+        for start, end, passage in uncovered[:6]:
+            snippet = " ".join(passage.split())
+            if len(snippet) > 70:
+                snippet = snippet[:67] + "..."
+            lines.append("  \u2022 [{0}-{1}] \"{2}\"".format(
+                start, end, snippet))
+        if len(uncovered) > 6:
+            lines.append("  \u2022 ... and {0} more".format(
+                len(uncovered) - 6))
+        box = QMessageBox(
+            QMessageBox.Icon.Warning, APP_NAME,
+            "{0} text passage(s) belong to no Narration Block and will "
+            "NOT be generated:\n\n{1}".format(len(uncovered),
+                                               "\n".join(lines)),
+            QMessageBox.StandardButton.Cancel, self)
+        box.setInformativeText(
+            "Assign the text to a block (extend a block, Create Block "
+            "from selection, or Re-detect Blocks), or generate without "
+            "it.")
+        go = box.addButton("Generate Without It",
+                           QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        box.setEscapeButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        return box.clickedButton() is go
 
     def _show_close_save_failed(self, message: str) -> None:
         from PySide6.QtWidgets import QMessageBox
@@ -3542,6 +3574,15 @@ class MainWindow(QMainWindow):
                     "insertions where recoverable), or fix the text, "
                     "then run Generate Long again.".format(
                         len(range_issues), details))
+                return
+            # P3.46.1 (audit C2): non-blank text owned by NO block is
+            # never synthesized. It is a permitted state, but never a
+            # SILENT one — show the passages and let the user decide.
+            from engine.narration_block_manager import find_uncovered_text
+            uncovered = find_uncovered_text(blocks, text)
+            if uncovered and not self._confirm_uncovered_text(uncovered):
+                logger.info("Generate Long cancelled: %d unassigned text "
+                            "passage(s).", len(uncovered))
                 return
 
         params = self._control_panel.get_parameters()

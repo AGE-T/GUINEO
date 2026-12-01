@@ -1504,6 +1504,15 @@ class NarrationEditor(QWidget):
         end = cursor.selectionEnd()
         if start >= end:
             return
+        # P3.46.1 (audit C2): a block that spans the WHOLE selection keeps
+        # both its head AND its tail. Previously the head truncation
+        # (end_offset = start) ran first, so the tail check could never
+        # fire and the text after the selection became owned by no block
+        # (never synthesized). Split at the selection end first — the
+        # tail keeps the block's properties and Character (split_block).
+        for b in list(self._block_manager.blocks):
+            if b.start_offset < start and b.end_offset > end:
+                self._block_manager.split_block(b.id, end)
         new_blocks = []
         for b in self._block_manager.blocks:
             if b.end_offset <= start or b.start_offset >= end:

@@ -427,7 +427,12 @@ class TestAdjacentBlockGeometry(_Harness):
         editor.setTextCursor(c)
         QTest.keyClicks(editor, "XX ")
         _process(30)
-        self.assertEqual(self.ed._block_manager.blocks[0].start_offset, 3)
+        # P3.46.1 (C2) rule 6: text typed in front of the first block
+        # belongs to it (pre-C2 it was owned by no block -> never spoken).
+        b1 = self.ed._block_manager.blocks[0]
+        self.assertEqual(b1.start_offset, 0)
+        self.assertTrue(editor.toPlainText()[
+            b1.start_offset:b1.end_offset].startswith("XX "))
         self.assert_rows_disjoint()
 
     def test_delete_text_around_block_boundaries(self):

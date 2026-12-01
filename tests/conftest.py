@@ -199,6 +199,16 @@ def pytest_configure(config):
         _mw.MainWindow._ask_unsaved_changes = \
             lambda self, names: "discard"
 
+        # 1c) P3.46.1 (C2): Generate Long warns (modal) when text belongs
+        #     to no Narration Block. Session default: proceed without it
+        #     (the pre-C2 behaviour). The C2 tests patch it explicitly.
+        _orig_uncov = _mw.MainWindow._confirm_uncovered_text
+        _RESTORE.append(lambda: setattr(_mw.MainWindow,
+                                        "_confirm_uncovered_text",
+                                        _orig_uncov))
+        _mw.MainWindow._confirm_uncovered_text = \
+            lambda self, uncovered: True
+
         # 3) SettingsManager.instance repo-path redirect.
         import engine.settings_manager as _esm
         _repo_settings = os.path.join(repo_root, "settings")

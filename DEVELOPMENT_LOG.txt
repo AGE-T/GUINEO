@@ -5377,3 +5377,37 @@ KAPU (Windows 11, egy folyamat): 1972 sikeres, 1 xfail (P3.46.0-W1),
 35 alteszt, 0 hiba (8 perc 32 mp); mind az öt tools/verify_*.py PASS.
 
 P3.46.1 / C1 ITT ÁLL MEG.
+
+P3.46.1 / C2 — BLOKKHATÁRRA GÉPELT SZÖVEG TULAJDONLÁSA
+(2026-12-01)
+
+HIBA (audit C2, kritikus): a blokk végére vagy elejére gépelt szöveg
+egyik blokkhoz sem tartozott, a Generate Long pedig csak a blokkokhoz
+tartozó szöveget szintetizálja — a szöveg csendben kimaradt. Ugyanez
+történt a "blokk kijelölésből" funkciónál a kijelölés utáni farokkal.
+(Ez NEM a Generate Long részekre bontása; az változatlan.)
+
+JAVÍTÁS:
+- _apply_edit_to_blocks: határon történő beszúrásnál a ott VÉGZŐDŐ
+  blokk folytatódik (5. szabály), különben a ott KEZDŐDŐ blokk nyeli
+  el (6. szabály; a blokk elé tolt üres sorok kívül maradnak).
+  Minden szerkesztési út (diff, pontos pozíció, Replace All) ezt
+  használja.
+- Blokk kijelölésből: az átfogó blokk előbb kettéválik, a farok
+  megtartja a tulajdonságait és a karaktert.
+- Új find_uncovered_text: a Generate Long a részek felépítése előtt
+  figyelmeztet, ha nem üres szöveg egyik blokkhoz sem tartozik
+  (Cancel az alapértelmezett, vagy "Generate Without It").
+- C1-pótlás: ál-ProjectManager esetén nincs hibás naplósor.
+
+NEM VÁLTOZOTT: Delete Block (a szöveg marad, a figyelmeztetés jelzi),
+Re-add Missing / Combine (Batch-szál).
+
+TESZTEK: új tests/test_p3_46_1_block_boundary_ownership.py (17 teszt;
+13 bukik a C1 kódon). Hét P3.44.9 / P3.44.9.1 és egy P3.41 teszt a
+hibás "kívül marad" viselkedést rögzítette — C2 elvárásra frissítve.
+
+KAPU (Windows 11, egy folyamat): 1989 sikeres, 1 xfail (P3.46.0-W1),
+35 alteszt, 0 hiba (8 perc 46 mp); mind az öt tools/verify_*.py PASS.
+
+P3.46.1 / C2 ITT ÁLL MEG. A P3.46.1 KÖR (C1–C4) LEZÁRVA.

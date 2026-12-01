@@ -330,26 +330,32 @@ class TestInsertionMatrix(unittest.TestCase):
         mgr = make_mgr(TEXT, [A_SPAN, B_SPAN, C_SPAN])
         new_text = insert_at(mgr, TEXT, 22, "XY")
         b = mgr._blocks[1]
-        self.assertEqual((b.start_offset, b.end_offset), (24, 47))
-        self.assertEqual(new_text[b.start_offset:b.end_offset], B_TXT,
-                         "text inserted at the block start is OUTSIDE the block")
+        # P3.46.1 (C2) rule 6: no block ends at 22 (A ends at 20), so the
+        # block STARTING there owns the typed text (pre-C2 it was owned by
+        # no block and never synthesized).
+        self.assertEqual((b.start_offset, b.end_offset), (22, 47))
+        self.assertEqual(new_text[b.start_offset:b.end_offset], "XY" + B_TXT)
         assert_structure_valid(self, mgr._blocks, new_text)
 
     def test_insert_at_block_end(self):
         mgr = make_mgr(TEXT, [A_SPAN, B_SPAN, C_SPAN])
         new_text = insert_at(mgr, TEXT, 45, "XY")
         b = mgr._blocks[1]
-        self.assertEqual((b.start_offset, b.end_offset), B_SPAN,
-                         "text inserted at the block end is OUTSIDE the block")
-        self.assertEqual(new_text[b.start_offset:b.end_offset], B_TXT)
+        # P3.46.1 (C2) rule 5: the block ENDING at the insertion owns it.
+        self.assertEqual((b.start_offset, b.end_offset), (22, 47))
+        self.assertEqual(new_text[b.start_offset:b.end_offset], B_TXT + "XY")
+        c = mgr._blocks[2]
+        self.assertEqual(new_text[c.start_offset:c.end_offset], C_TXT)
         assert_structure_valid(self, mgr._blocks, new_text)
 
     def test_insert_before_first_block(self):
         mgr = make_mgr(TEXT, [A_SPAN, B_SPAN, C_SPAN])
         new_text = insert_at(mgr, TEXT, 0, "XX ")
         a, b, c = mgr._blocks
-        self.assertEqual((a.start_offset, a.end_offset), (3, 23))
-        self.assertEqual(new_text[a.start_offset:a.end_offset], A_TXT)
+        # P3.46.1 (C2) rule 6: text typed in front of the first block
+        # belongs to it.
+        self.assertEqual((a.start_offset, a.end_offset), (0, 23))
+        self.assertEqual(new_text[a.start_offset:a.end_offset], "XX " + A_TXT)
         self.assertEqual((b.start_offset, b.end_offset), (25, 48))
         self.assertEqual((c.start_offset, c.end_offset), (50, 72))
         assert_structure_valid(self, mgr._blocks, new_text)
@@ -366,8 +372,16 @@ class TestInsertionMatrix(unittest.TestCase):
     def test_insert_after_last_block(self):
         mgr = make_mgr(TEXT, [A_SPAN, B_SPAN, C_SPAN])
         new_text = insert_at(mgr, TEXT, len(TEXT), " tail")
-        for b, span in zip(mgr._blocks, [A_SPAN, B_SPAN, C_SPAN]):
+        # P3.46.1 (C2) rule 5 — THE audit reproduction: text appended at
+        # the document end belongs to the last block (pre-C2 it was owned
+        # by no block and silently never generated).
+        for b, span in zip(mgr._blocks[:2], [A_SPAN, B_SPAN]):
             self.assertEqual((b.start_offset, b.end_offset), span)
+        c = mgr._blocks[2]
+        self.assertEqual((c.start_offset, c.end_offset),
+                         (C_SPAN[0], C_SPAN[1] + len(" tail")))
+        self.assertEqual(new_text[c.start_offset:c.end_offset],
+                         C_TXT + " tail")
         assert_structure_valid(self, mgr._blocks, new_text)
 
     def test_multiline_insertion(self):
@@ -409,12 +423,13 @@ class TestMultiOperationSequences(unittest.TestCase):
         text = TEXT
         text = insert_at(mgr, text, 29, "XY")     # B grows
         text = delete_span(mgr, text, 22, 24)     # B loses first 2 chars
-        text = insert_at(mgr, text, 22, "Z")      # before B -> shift
+        text = insert_at(mgr, text, 22, "Z")      # at B start -> B owns
         text = delete_span(mgr, text, 45, 46)     # B loses last char
         b = mgr.get_block(b_id)
         self.assertIsNotNone(b, "identity survives the sequence")
+        # P3.46.1 (C2) rule 6: "Z" typed at B's start belongs to B.
         self.assertEqual(text[b.start_offset:b.end_offset],
-                         "cond XYblock text here")
+                         "Zcond XYblock text here")
         assert_structure_valid(self, mgr._blocks, text)
 
     def test_edit_a_edit_b_delete_b_edit_c(self):
@@ -504,10 +519,12 @@ class TestStructuralInvariants(unittest.TestCase):
         cases = [
             (0, 2, (32, 62)),     # before -> shift
             (25, 2, (32, 62)),    # before -> shift
-            (30, 2, (32, 62)),    # at start (outside) -> shift
+            # P3.46.1 (C2): boundary insertions are OWNED by the block
+            # (pre-C2 they were owned by no block -> never synthesized).
+            (30, 2, (30, 62)),    # at start, no block before -> grow (rule 6)
             (45, 2, (30, 62)),    # inside -> grow
             (59, 2, (30, 62)),    # inside (last char) -> grow
-            (60, 2, (30, 60)),    # at end (outside) -> untouched
+            (60, 2, (30, 62)),    # at end -> grow (rule 5)
             (70, 2, (30, 60)),    # after -> untouched
             (35, 20, (30, 80)),   # big inside insert
         ]
@@ -1037,8 +1054,9 @@ class TestRealEditorPaths(unittest.TestCase):
         c.insertText(">> ")
         text = editor.toPlainText()
         assert_structure_valid(self, mgr.blocks, text)
+        # P3.46.1 (C2) rule 6: ">> " typed in front of A belongs to A.
         self.assertEqual(split_texts(mgr.blocks, text),
-                         [A_TXT, "ond XYZblock text here.", C_TXT])
+                         [">> " + A_TXT, "ond XYZblock text here.", C_TXT])
 
     def test_real_editor_marker_survives_nearby_delete(self):
         mgr = self.ed._block_manager

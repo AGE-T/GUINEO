@@ -569,8 +569,14 @@ class _GutterScrollSyncTests(unittest.TestCase):
         after_blocks = list(ed._block_manager.blocks)
         self.assertEqual([b.id for b in after_blocks], before_ids)
         text = ed._editor.toPlainText()
-        for (s_old, _e_old), b_new in zip(before_ranges, after_blocks):
-            # P3.44.9 rule 2: edit before the block -> [s+3, e+3).
+        # P3.46.1 (C2) rule 6: "ZZ " typed at offset 0 — where the first
+        # block STARTS — now belongs to that block ([0, e+3)); every
+        # later block is an edit-before case (P3.44.9 rule 2: [s+3, e+3)).
+        (s0, e0) = before_ranges[0]
+        self.assertEqual((after_blocks[0].start_offset,
+                          after_blocks[0].end_offset), (s0, e0 + 3))
+        for (s_old, _e_old), b_new in zip(before_ranges[1:],
+                                          after_blocks[1:]):
             self.assertEqual(b_new.start_offset, s_old + 3)
         for b_new in after_blocks:
             self.assertEqual(
@@ -579,9 +585,10 @@ class _GutterScrollSyncTests(unittest.TestCase):
                     b_new.start_offset:b_new.end_offset])
         after_state = block_state(after_blocks, text)
         self.assertNotEqual(after_state, before)
-        # The typed prefix sits BEFORE the first block (rule 2: the
-        # block's owned text is unchanged, its range shifted past it).
-        self.assertEqual(after_state[0][3], before[0][3])
+        # The typed prefix is owned by the first block (C2 rule 6); the
+        # other blocks' owned text is unchanged.
+        self.assertEqual(after_state[0][3], "ZZ " + before[0][3])
+        self.assertEqual(after_state[1:][0][3], before[1:][0][3])
         self.assertTrue(text.startswith("ZZ " + before[0][3]))
 
     def test_edit_then_scroll_alignment(self):

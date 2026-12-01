@@ -3461,3 +3461,38 @@ the prompt to "discard" in `conftest.py`.
 (P3.46.0-W1), 35 subtests, 0 failed (8 min 32 s); all five
 tools/verify_*.py PASS. New `tests/test_p3_46_1_save_on_close.py`:
 20 tests.
+
+## P3.46.1 round — audit C2: block-boundary text ownership
+
+Design record: `docs/design/P3_46_1_C2_BLOCK_BOUNDARY_OWNERSHIP.md`.
+
+### Audit C2 — text typed at a block boundary owned by no block, never synthesized: CLOSED
+
+**Root cause**: `_apply_edit_to_blocks` left a block untouched for an
+insertion exactly at its end and shifted it for one exactly at its
+start, so the typed text belonged to no block; Generate Long
+synthesizes block-owned text only. Create Block from selection inside a
+block also dropped the tail.
+
+**Fix**: pure insertions at a boundary are owned — the block ending
+there continues (rule 5), otherwise the block starting there absorbs it
+(rule 6; whitespace-only text in front of a block is not absorbed).
+Create Block from selection splits a spanning block first (tail keeps
+the Character). New `find_uncovered_text`: Generate Long warns (Cancel
+default / Generate Without It) before any part is built when non-blank
+text belongs to no block. Part splitting is unchanged.
+
+**Updated tests**: seven P3.44.9 / P3.44.9.1 tests and one P3.41 test
+pinned "boundary text is OUTSIDE the block"; they now expect C2
+ownership (commented).
+
+**Gate (Windows 11, one process)**: 1989 passed, 1 xfailed
+(P3.46.0-W1), 35 subtests, 0 failed (8 min 46 s); all five
+tools/verify_*.py PASS. New
+`tests/test_p3_46_1_block_boundary_ownership.py`: 17 tests (13 fail on
+the C1 engine/editor).
+
+### P3.46.1 audit round status
+
+C1, C2, C3 and C4 are CLOSED. Next: P3.46.2 (updater + pinned model
+revision). The Batch track (W1, backlog items 6–7) remains deferred.
