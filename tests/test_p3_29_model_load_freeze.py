@@ -200,7 +200,10 @@ class TestModelManagerNonBlockingStatus(unittest.TestCase):
     def _manager(self, tmpdir):
         from engine.model_manager import ModelManager
         from engine.events import EventBus
-        return ModelManager(EventBus(), _make_model_dir(tmpdir))
+        # P3.46.2: fake model dir -> the pinned-file check is off here
+        # (it is covered by tests/test_p3_46_2_model_pin.py).
+        return ModelManager(EventBus(), _make_model_dir(tmpdir),
+                            verify_pinned_files=False)
 
     def test_status_non_blocking_during_load(self):
         """THE core regression: while the worker is inside a slow
@@ -346,7 +349,8 @@ class TestLoadPhasesAndEvents(unittest.TestCase):
         from engine.events import EventBus, EventType
         bus = EventBus()
         events = []
-        mgr = ModelManager(bus, _make_model_dir(tmpdir))
+        mgr = ModelManager(bus, _make_model_dir(tmpdir),
+                           verify_pinned_files=False)  # P3.46.2: fake dir
         for et in (EventType.ENGINE_STATUS_CHANGED, EventType.MODEL_LOADED,
                    EventType.MODEL_UNLOADED):
             bus.subscribe(et, events.append)
@@ -515,6 +519,10 @@ class TestMainWindowLoadAlive(unittest.TestCase):
         # (no class-level is_loaded patch here — the load must be able to
         # flip it to True for the final assertions).
         cls.engine = Engine(app_root=cls.tmpdir)
+        # P3.46.2: the model dir is fake, so the pinned-file check would
+        # (correctly) refuse the load; it is covered by
+        # tests/test_p3_46_2_model_pin.py. This test is about GUI liveness.
+        cls.engine._model._verify_pinned_files = False
         cls.win = MainWindow(cls.engine)
         # Neutralise the startup "load model?" offer (a modal would
         # corrupt the timing loop).

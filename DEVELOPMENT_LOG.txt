@@ -5411,3 +5411,43 @@ KAPU (Windows 11, egy folyamat): 1989 sikeres, 1 xfail (P3.46.0-W1),
 35 alteszt, 0 hiba (8 perc 46 mp); mind az öt tools/verify_*.py PASS.
 
 P3.46.1 / C2 ITT ÁLL MEG. A P3.46.1 KÖR (C1–C4) LEZÁRVA.
+
+P3.46.2 / A — RÖGZÍTETT MODELL- ÉS KODEKREVÍZIÓ
+(2026-12-11)
+
+HIBA (audit H4): a bootstrap a modellt revision="main"-ről töltötte,
+és csak azt nézte, hogy a fájlok megvannak-e. A modell Python-fájljai
+trust_remote_code=True mellett futnak. A modell által az első
+generáláskor letöltött hangkodek (bosonai/higgs-audio-v2-tokenizer)
+szintén "main"-ről jött, a hálózatról, verzió-nyilvántartás nélkül.
+
+JAVÍTÁS:
+- Új engine/model_pin.py (csak standard library): modell-commit
+  30f01593…, kodek-commit 815a03f1…, minden kis fájl SHA-256-ja,
+  a súlyfájlok mérete és SHA-256-ja. Az értékek a működő telepítésből
+  származnak, újraszámolva.
+- bootstrap.py (a modult útvonal alapján tölti be, az engine csomagot
+  nem importálja): eltérő vagy hiányzó kis fájl -> újratöltés a
+  rögzített commitból, ha így is eltér: leáll. Más revíziójú súlyok ->
+  újratöltés; friss letöltés után egyszeri teljes hash. Új
+  ensure_codec: a kodek a modell mellé kerül
+  (models/higgs-audio-v2-tokenizer), a meglévő hub-cache másolat
+  felhasználásával, letöltés nélkül.
+- ModelManager: a nem rögzített modellkódot betöltés előtt, bármilyen
+  torch/transformers import előtt elutasítja; a rögzített helyi
+  kodeket audio_tokenizer_id-ként adja át (offline, rögzített
+  revízió). Ha a helyi kodek hiányzik, a régi viselkedés marad,
+  figyelmeztetéssel.
+
+VALÓDI ELLENŐRZÉS (az app venv-je, offline): a letöltött modell
+egyezik a rögzítéssel; a kodek a cache-ből került a helyére (2,2 mp,
+letöltés nélkül); a valódi transformers elfogadja az
+audio_tokenizer_id felülírást, és a kodek offline betöltődik.
+
+TESZTEK: új tests/test_p3_46_2_model_pin.py (29 teszt). A P3.29
+ál-modellmappás tesztjei verify_pinned_files=False-szal futnak.
+
+KAPU (Windows 11, egy folyamat): 2018 sikeres, 1 xfail (P3.46.0-W1),
+35 alteszt, 0 hiba (9 perc 22 mp); mind az öt tools/verify_*.py PASS.
+
+P3.46.2 / A ITT ÁLL MEG. KÖVETKEZŐ: P3.46.2 / B — ÚJ FRISSÍTŐ.

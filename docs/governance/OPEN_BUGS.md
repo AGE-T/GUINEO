@@ -3496,3 +3496,36 @@ the C1 engine/editor).
 
 C1, C2, C3 and C4 are CLOSED. Next: P3.46.2 (updater + pinned model
 revision). The Batch track (W1, backlog items 6–7) remains deferred.
+
+## P3.46.2 round — audit H4: pinned model and codec revisions
+
+Design record: `docs/design/P3_46_2_MODEL_PIN.md`.
+
+### Audit H4 — unpinned model revision under trust_remote_code: CLOSED
+
+**Root cause**: `bootstrap.py` downloaded the model at `revision="main"`
+and only checked that files existed; the model's Python files run
+with `trust_remote_code=True`. The audio codec the model loads at the
+first generation (`bosonai/higgs-audio-v2-tokenizer`) also came from
+`main`, from the network, unrecorded.
+
+**Fix**: new stdlib-only `engine/model_pin.py` — model commit
+`30f01593…`, codec commit `815a03f1…`, SHA-256 of every small file,
+size + SHA-256 of the weights. Bootstrap (loading the module by path)
+restores tampered or missing small files from the pinned commit and
+stops if they still differ; re-downloads weights from another
+revision; places the codec in `models/higgs-audio-v2-tokenizer/`
+(reusing an existing hub-cache copy of the same revision). The
+ModelManager refuses to load unpinned model code before any
+torch/transformers import and passes the pinned local codec as
+`audio_tokenizer_id`.
+
+**Gate (Windows 11, one process)**: 2018 passed, 1 xfailed
+(P3.46.0-W1), 35 subtests, 0 failed (9 min 22 s); all five
+tools/verify_*.py PASS (functional integrity 80/80). New
+`tests/test_p3_46_2_model_pin.py`: 29 tests.
+
+### P3.46.2 status
+
+Part A (model pin) CLOSED. Part B — the new updater (audit H1–H3, H12)
+— is next.

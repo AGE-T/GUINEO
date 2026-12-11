@@ -107,8 +107,28 @@ MODEL_LOCAL_DIR = os.path.join(MODELS_DIR, "higgs-audio-v3")
 # Model identifier (Generation Engine Specification, section 5;
 # REFERENCES.md, section 4).
 # Current backend: Transformers port of BosonAI Higgs Audio V3 TTS 4B.
-MODEL_ID = "multimodalart/higgs-audio-v3-tts-4b-transformers"
-MODEL_REVISION = "main"
+#
+# P3.46.2 (audit H4): the revisions are pinned to commit SHAs and every
+# file is checked against a SHA-256 list. The single source of truth is
+# engine/model_pin.py (stdlib only). It is loaded BY PATH so that the
+# bootstrap never imports the engine package.
+def _load_model_pin():
+    import importlib.util
+    path = os.path.join(APP_ROOT, "engine", "model_pin.py")
+    spec = importlib.util.spec_from_file_location("guineo_model_pin", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+model_pin = _load_model_pin()
+MODEL_ID = model_pin.MODEL_ID
+MODEL_REVISION = model_pin.MODEL_REVISION
+# The audio codec the model's remote code loads (config.audio_tokenizer_id).
+# It is placed next to the model so it loads offline at the pinned revision.
+CODEC_ID = model_pin.CODEC_ID
+CODEC_REVISION = model_pin.CODEC_REVISION
+CODEC_LOCAL_DIR = os.path.join(MODELS_DIR, model_pin.CODEC_DIR_NAME)
 
 # Python version policy (AI Development Rules section 3, System Specification
 # section 21). Python 3.11 is the required runtime. The bootstrap refuses to
@@ -731,7 +751,8 @@ def _format_size(num_bytes):
         return "{0:.2f} GB".format(num_bytes / (1024 * 1024 * 1024))
 
 
-def _download_single_file(filename, logger, max_retries=5):
+def _download_single_file(filename, logger, max_retries=5,
+                          repo_id=None, revision=None, local_dir=None):
     """Download a single file with retry logic.
 
     Uses hf_hub_download with local_dir, which downloads files as regular
@@ -750,8 +771,12 @@ def _download_single_file(filename, logger, max_retries=5):
     """
     from huggingface_hub import hf_hub_download  # noqa: WPS433
 
+    repo_id = repo_id or MODEL_ID
+    revision = revision or MODEL_REVISION
+    local_dir = local_dir or MODEL_LOCAL_DIR
+
     # Get the file size for progress information.
-    size = _get_file_size(filename)
+    size = _get_file_size(filename) if repo_id == MODEL_ID else 0
     size_str = _format_size(size) if size > 0 else "unknown size"
 
     last_error = None
@@ -763,10 +788,10 @@ def _download_single_file(filename, logger, max_retries=5):
                 logger.info("Downloading %s (%s) ...", filename, size_str)
 
             path = hf_hub_download(
-                repo_id=MODEL_ID,
+                repo_id=repo_id,
                 filename=filename,
-                revision=MODEL_REVISION,
-                local_dir=MODEL_LOCAL_DIR,
+                revision=revision,
+                local_dir=local_dir,
             )
             logger.info("  %s downloaded successfully.", filename)
             return path
@@ -808,12 +833,57 @@ def _download_files(allow_patterns, logger, label):
     return path
 
 
+def _discard(directory, filename):
+    """Remove a local file and its huggingface_hub download metadata.
+
+    Used before re-downloading a file that failed the pinned check, so the
+    hub client cannot decide that the stale local copy is good enough.
+    """
+    for path in (
+        os.path.join(directory, filename),
+        os.path.join(directory, ".cache", "huggingface", "download",
+                     filename + ".metadata"),
+    ):
+        try:
+            if os.path.isfile(path):
+                os.remove(path)
+        except OSError:
+            pass
+
+
+def _pinned_problem_text(problems):
+    return ", ".join("{0} ({1})".format(n, why) for n, why in problems)
+
+
 def ensure_tokenizer(logger):
-    """Download tokenizer and small config files if missing."""
-    if _is_tokenizer_cached():
-        logger.info("Tokenizer and config files already present.")
+    """Download tokenizer and small config files if missing or not pinned.
+
+    P3.46.2: every small file (including the two trust_remote_code Python
+    files) must match the pinned SHA-256. A missing or different file is
+    re-downloaded from the pinned revision; if it still does not match,
+    the bootstrap stops rather than run unverified code.
+    """
+    if not _is_tokenizer_cached():
+        _download_files(SMALL_FILE_PATTERNS, logger, "tokenizer and config files")
+    problems = model_pin.check_small_files(MODEL_LOCAL_DIR,
+                                           model_pin.MODEL_FILE_SHA256)
+    if not problems:
+        logger.info("Tokenizer, config and model code match the pinned "
+                    "revision %s.", MODEL_REVISION[:12])
         return
-    _download_files(SMALL_FILE_PATTERNS, logger, "tokenizer and config files")
+    logger.warning("Model files differ from the pinned revision %s: %s",
+                   MODEL_REVISION[:12], _pinned_problem_text(problems))
+    logger.info("Restoring the pinned files ...")
+    for name, _why in problems:
+        _discard(MODEL_LOCAL_DIR, name)
+        _download_single_file(name, logger)
+    problems = model_pin.check_small_files(MODEL_LOCAL_DIR,
+                                           model_pin.MODEL_FILE_SHA256)
+    if problems:
+        raise RuntimeError(
+            "Model files still do not match the pinned revision after "
+            "re-download: " + _pinned_problem_text(problems))
+    logger.info("Pinned model files restored.")
 
 
 def ensure_model_weights(logger):
@@ -828,8 +898,22 @@ def ensure_model_weights(logger):
     """
     shards = _weight_shard_filenames()
     if _is_model_cached():
-        logger.info("Model weights already present.")
-        return
+        # P3.46.2: present is not enough; the weights must be the pinned
+        # ones. Fast check (size + recorded SHA-256); a file without any
+        # recorded hash is hashed once and remembered.
+        logger.info("Model weights present; checking them against the "
+                    "pinned revision ...")
+        problems = model_pin.check_weights(MODEL_LOCAL_DIR,
+                                           model_pin.MODEL_WEIGHTS,
+                                           record=True)
+        if not problems:
+            logger.info("Model weights match the pinned revision.")
+            return
+        logger.warning("Model weights differ from the pinned revision %s: "
+                       "%s. They will be downloaded again.",
+                       MODEL_REVISION[:12], _pinned_problem_text(problems))
+        for name, _why in problems:
+            _discard(MODEL_LOCAL_DIR, name)
 
     # Report what we're about to download so the user knows the scale.
     total_size = 0
@@ -881,6 +965,74 @@ def ensure_model_weights(logger):
             continue
         _download_single_file(shard, logger, max_retries=5)
 
+    # P3.46.2: hash the fresh download completely, once.
+    logger.info("Verifying the downloaded weights (SHA-256) ...")
+    problems = model_pin.check_weights(MODEL_LOCAL_DIR, model_pin.MODEL_WEIGHTS,
+                                       full_hash=True, record=True)
+    if problems:
+        raise RuntimeError(
+            "Downloaded model weights do not match the pinned revision: "
+            + _pinned_problem_text(problems))
+    logger.info("Model weights verified.")
+
+
+def _hub_snapshot_dir(repo_id, revision):
+    """The hub-cache snapshot folder of a repo revision (may not exist)."""
+    return os.path.join(HUB_CACHE_DIR,
+                        "models--" + repo_id.replace("/", "--"),
+                        "snapshots", revision)
+
+
+def ensure_codec(logger):
+    """P3.46.2: place the pinned audio codec next to the model.
+
+    Before P3.46.2 the model's remote code fetched the codec lazily from
+    the hub at ``main`` on the first generation. Now the bootstrap puts
+    the pinned revision into models/higgs-audio-v2-tokenizer and the
+    ModelManager points the model at it. An existing hub-cache copy of
+    the same revision is reused, so current installs do not download it
+    again.
+    """
+    import shutil
+
+    expected = list(model_pin.CODEC_FILE_SHA256) + list(model_pin.CODEC_WEIGHTS)
+    problems = model_pin.check_codec_dir(CODEC_LOCAL_DIR, record=True)
+    if not problems:
+        logger.info("Audio codec matches the pinned revision %s.",
+                    CODEC_REVISION[:12])
+        return
+    os.makedirs(CODEC_LOCAL_DIR, exist_ok=True)
+
+    snapshot = _hub_snapshot_dir(CODEC_ID, CODEC_REVISION)
+    if all(os.path.isfile(os.path.join(snapshot, n)) for n in expected):
+        logger.info("Reusing the cached audio codec from %s ...", snapshot)
+        for name in expected:
+            _discard(CODEC_LOCAL_DIR, name)
+            shutil.copyfile(os.path.join(snapshot, name),
+                            os.path.join(CODEC_LOCAL_DIR, name))
+        problems = model_pin.check_codec_dir(CODEC_LOCAL_DIR, full_hash=True,
+                                             record=True)
+        if not problems:
+            logger.info("Audio codec in place (from the cache).")
+            return
+        logger.warning("The cached audio codec does not match the pin: %s",
+                       _pinned_problem_text(problems))
+
+    logger.info("Downloading the audio codec %s (revision %s) ...",
+                CODEC_ID, CODEC_REVISION[:12])
+    for name in expected:
+        _discard(CODEC_LOCAL_DIR, name)
+        _download_single_file(name, logger, repo_id=CODEC_ID,
+                              revision=CODEC_REVISION,
+                              local_dir=CODEC_LOCAL_DIR)
+    problems = model_pin.check_codec_dir(CODEC_LOCAL_DIR, full_hash=True,
+                                         record=True)
+    if problems:
+        raise RuntimeError(
+            "Downloaded audio codec does not match the pinned revision: "
+            + _pinned_problem_text(problems))
+    logger.info("Audio codec verified.")
+
 
 def validate_downloaded_files(logger):
     """Verify that every required file is present in the local model directory."""
@@ -912,12 +1064,22 @@ def validate_downloaded_files(logger):
     logger.info("All required model and tokenizer files are present (%d weight shards).",
                 len(shard_files))
 
+    # P3.46.2: the presence check above is kept; the pinned check is the
+    # stronger guarantee (fast mode: the full hashes ran at download time).
+    problems = model_pin.check_model_dir(model_path, record=True)
+    if problems:
+        raise RuntimeError(
+            "Model validation failed. Files differ from the pinned revision "
+            "{0}: {1}".format(MODEL_REVISION[:12], _pinned_problem_text(problems)))
+    logger.info("Model files match the pinned revision %s.", MODEL_REVISION[:12])
+
 
 def ensure_model_and_tokenizer(logger):
     """Detect, download and validate the model and tokenizer."""
     ensure_tokenizer(logger)
     ensure_model_weights(logger)
     validate_downloaded_files(logger)
+    ensure_codec(logger)
 
 
 # ---------------------------------------------------------------------------

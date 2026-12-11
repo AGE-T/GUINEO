@@ -41,6 +41,7 @@ from engine.errors import (
 )
 from engine.models import ModelStatus
 from engine.events import EventBus, EventType, Event
+from engine import model_pin
 
 logger = get_logger("model_manager")
 
@@ -49,7 +50,8 @@ logger = get_logger("model_manager")
 # Constants
 # ---------------------------------------------------------------------------
 # Generation Engine Specification section 5: supported backend.
-MODEL_ID = "multimodalart/higgs-audio-v3-tts-4b-transformers"
+# P3.46.2: the id and the pinned revision live in engine/model_pin.py.
+MODEL_ID = model_pin.MODEL_ID
 DEFAULT_MODEL_DTYPE = "bfloat16"  # bf16 recommended per the Transformers port README
 HIGGS_SAMPLE_RATE = 24000  # Output is mono 24 kHz (verified from model card).
 
@@ -103,7 +105,7 @@ class ModelManager:
     """
 
     def __init__(self, event_bus: EventBus, model_path: str,
-                 settings_manager=None):
+                 settings_manager=None, verify_pinned_files: bool = True):
         """Initialise the ModelManager.
 
         Args:
@@ -111,10 +113,16 @@ class ModelManager:
             model_path: path to the local directory containing the model
                         files (populated by bootstrap.py).
             settings_manager: optional SettingsManager for model_precision.
+            verify_pinned_files: P3.46.2 - refuse to load (and so to run
+                        the trust_remote_code Python files) unless the
+                        model's code/config/tokenizer files match the
+                        pinned SHA-256 list in engine/model_pin.py.
+                        Only unit tests with a fake model dir pass False.
         """
         self._event_bus = event_bus
         self._model_path = model_path
         self._settings = settings_manager
+        self._verify_pinned_files = verify_pinned_files
         # P3.29: two lock scopes — see the class docstring.
         self._state_lock = threading.RLock()
         self._load_lock = threading.Lock()
@@ -131,6 +139,41 @@ class ModelManager:
     # ------------------------------------------------------------------
     # Loading
     # ------------------------------------------------------------------
+    def _pinned_codec_kwargs(self) -> dict:
+        """P3.46.2: point the model at the pinned local audio codec.
+
+        The model's remote code loads the codec lazily from
+        ``config.audio_tokenizer_id`` (default: the hub repo at ``main``).
+        bootstrap.py places the pinned codec next to the model; passing
+        ``audio_tokenizer_id=<that dir>`` to from_pretrained overrides the
+        config value, so the codec is loaded offline and at the pinned
+        revision. If the local codec is absent or does not match, the old
+        hub behaviour stays (the codec has no remote code) and a warning
+        is logged.
+        """
+        if not self._verify_pinned_files:
+            return {}
+        codec_dir = model_pin.codec_dir_for(self._model_path)
+        if not os.path.isdir(codec_dir):
+            logger.warning("Pinned audio codec not found at %s; the model "
+                           "will fetch %s from the hub on first use.",
+                           codec_dir, model_pin.CODEC_ID)
+            return {}
+        problems = (model_pin.check_small_files(
+                        codec_dir, model_pin.CODEC_FILE_SHA256)
+                    + model_pin.check_weights(
+                        codec_dir, model_pin.CODEC_WEIGHTS,
+                        allow_full_hash=False))
+        if problems:
+            logger.warning("Pinned audio codec at %s failed its check (%s); "
+                           "falling back to the hub codec.", codec_dir,
+                           ", ".join("{0}: {1}".format(n, w)
+                                     for n, w in problems))
+            return {}
+        logger.info("Using the pinned audio codec at %s (revision %s).",
+                    codec_dir, model_pin.CODEC_REVISION[:12])
+        return {"audio_tokenizer_id": codec_dir}
+
     def load(self, use_cuda: bool = True) -> ModelStatus:
         """Load the model and tokenizer into memory.
 
@@ -180,6 +223,23 @@ class ModelManager:
                         self._model_path),
                     "Re-run launch.bat to complete the model download.",
                 )
+
+            # P3.46.2 (audit H4): the model is loaded with
+            # trust_remote_code=True, so its Python files run with the
+            # user's rights. Refuse anything that is not the pinned code.
+            if self._verify_pinned_files:
+                problems = model_pin.check_small_files(
+                    self._model_path, model_pin.MODEL_FILE_SHA256)
+                if problems:
+                    detail = ", ".join(
+                        "{0} ({1})".format(n, why) for n, why in problems)
+                    logger.error("Pinned model check failed: %s", detail)
+                    raise ModelLoadFailed(
+                        "The model files do not match the pinned revision "
+                        "{0}: {1}".format(model_pin.MODEL_REVISION[:12], detail),
+                        "Re-run launch.bat; it restores the pinned files.",
+                    )
+            codec_kwargs = self._pinned_codec_kwargs()
 
             with self._state_lock:
                 self._loading = True
@@ -238,6 +298,7 @@ class ModelManager:
                         self._model_path,
                         trust_remote_code=True,
                         dtype=dtype,
+                        **codec_kwargs
                     )
                     logger.info("from_pretrained returned successfully.")
                 except TypeError:
@@ -246,6 +307,7 @@ class ModelManager:
                         self._model_path,
                         trust_remote_code=True,
                         torch_dtype=dtype,
+                        **codec_kwargs
                     )
                     logger.info("from_pretrained (torch_dtype) returned successfully.")
                 except Exception as exc:

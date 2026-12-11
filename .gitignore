@@ -50,6 +50,9 @@ models/higgs-audio-v3/*.safetensors
 models/higgs-audio-v3/*.bin
 models/higgs-audio-v3/*.pt
 models/higgs-audio-v3/*.onnx
+models/higgs-audio-v3/.guineo_verified.json
+# P3.46.2: the pinned audio codec (placed by bootstrap next to the model)
+models/higgs-audio-v2-tokenizer/
 
 # Logs (regenerable)
 logs/*.log
