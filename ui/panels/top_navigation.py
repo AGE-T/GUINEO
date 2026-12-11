@@ -410,6 +410,7 @@ class TopNavigation(QWidget):
         edit_menu = QMenu(self)
         edit_menu.addAction(mb.get_action("generate"))
         edit_menu.addAction(mb.get_action("generate_long"))
+        edit_menu.addAction(mb.get_action("generate_all_scenes"))
         edit_menu.addAction(mb.get_action("stop"))
         edit_menu.addAction(mb.get_action("replay"))
         edit_menu.addAction(mb.get_action("clear"))
@@ -431,6 +432,9 @@ class TopNavigation(QWidget):
 
         # ---- Project menu (tools actions moved here) ----
         project_menu = QMenu(self)
+        # P3.49: Scene chain (user decision: Project menu + editor button).
+        project_menu.addAction(mb.get_action("generate_all_scenes"))
+        project_menu.addSeparator()
         project_menu.addAction(mb.get_action("batch_generation"))
         project_menu.addAction(mb.get_action("voice_library"))
         project_menu.addAction(mb.get_action("history"))

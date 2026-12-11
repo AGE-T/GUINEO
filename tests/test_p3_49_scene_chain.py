@@ -1,0 +1,616 @@
+"""P3.49 — Scene chain ("Generate All Scenes").
+
+Design record: docs/design/P3_49_SCENE_CHAIN.md.
+
+Covers: the pure readiness check, the chain controller (order, stop,
+stop-and-ask on failures, start failures, foreign runs), the pre-flight
+window, the additive BatchSummary.stopped flag, the Scene-row voice icon
+and the REAL MainWindow chain (Scene switching, the Scene's own voice,
+locks, project save between Scenes, summary).
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import PropertyMock, patch
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+_app = QApplication.instance() or QApplication([])
+
+from ui.scene_chain import (  # noqa: E402
+    BLOCK, OK, WARN, VOICE_DELETED, VOICE_MISSING, VOICE_OK, ChainItem,
+    RESULT_COMPLETE, RESULT_NOT_STARTED, RESULT_PARTIAL, RESULT_START_FAILED,
+    RESULT_STOPPED, SceneChainController, scene_readiness, scene_voice_state,
+)
+
+
+def _process(ms=0):
+    from PySide6.QtCore import QEventLoop, QTimer
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+VOICES = {"v1": SimpleNamespace(name="Anna"),
+          "v2": SimpleNamespace(name="Bela")}
+
+
+def _get_voice(vid):
+    return VOICES.get(vid)
+
+
+def _scene(text="Hello there.", voice="v1", blocks=None, **kw):
+    from engine.models import Scene
+    s = Scene(name=kw.pop("name", "S"), text=text, voice_profile_id=voice)
+    s.narration_blocks = blocks or []
+    for k, v in kw.items():
+        setattr(s, k, v)
+    return s
+
+
+def _block(start, end, character_id=None):
+    from engine.narration_blocks import PromptBlock
+    b = PromptBlock(start_offset=start, end_offset=end)
+    b.character_id = character_id
+    return b.to_dict()
+
+
+# ---------------------------------------------------------------------------
+class TestReadiness(unittest.TestCase):
+
+    def setUp(self):
+        from engine.models import Character, Project
+        self.project = Project(name="P")
+        self.alive = Character(name="Hero", voice_profile_id="v2")
+        self.dead = Character(name="Ghost", voice_profile_id="gone")
+        self.novoice = Character(name="Extra", voice_profile_id=None)
+        for c in (self.alive, self.dead, self.novoice):
+            self.project.add_character(c)
+
+    def test_voice_state(self):
+        self.assertEqual(scene_voice_state("v1", _get_voice), VOICE_OK)
+        self.assertEqual(scene_voice_state("", _get_voice), VOICE_MISSING)
+        self.assertEqual(scene_voice_state(None, _get_voice), VOICE_MISSING)
+        self.assertEqual(scene_voice_state("x", _get_voice), VOICE_DELETED)
+
+    def test_ready_scene(self):
+        r = scene_readiness(_scene(), self.project, _get_voice)
+        self.assertEqual(r.level, OK)
+        self.assertTrue(r.runnable)
+        self.assertEqual(r.summary, "Ready")
+
+    def test_empty_scene_blocks(self):
+        r = scene_readiness(_scene(text="   "), self.project, _get_voice)
+        self.assertEqual(r.level, BLOCK)
+        self.assertFalse(r.runnable)
+
+    def test_missing_default_voice_warns(self):
+        r = scene_readiness(_scene(voice=None), self.project, _get_voice)
+        self.assertEqual(r.level, WARN)
+        self.assertEqual(r.voice_state, VOICE_MISSING)
+        self.assertIn("random voice", r.summary)
+
+    def test_deleted_default_voice_warns(self):
+        r = scene_readiness(_scene(voice="gone"), self.project, _get_voice)
+        self.assertEqual(r.level, WARN)
+        self.assertEqual(r.voice_state, VOICE_DELETED)
+
+    def test_all_blocks_with_character_voices_need_no_default(self):
+        text = "One. Two."
+        blocks = [_block(0, 4, self.alive.id), _block(5, 9, self.alive.id)]
+        r = scene_readiness(_scene(text=text, voice=None, blocks=blocks),
+                            self.project, _get_voice)
+        self.assertEqual(r.level, OK, r.summary)
+        self.assertEqual(r.part_estimate, 2)
+
+    def test_block_without_character_voice_needs_default(self):
+        text = "One. Two."
+        blocks = [_block(0, 4, self.alive.id), _block(5, 9, self.novoice.id)]
+        r = scene_readiness(_scene(text=text, voice=None, blocks=blocks),
+                            self.project, _get_voice)
+        self.assertEqual(r.level, WARN)
+
+    def test_deleted_character_voice_warns_fail(self):
+        text = "One. Two."
+        blocks = [_block(0, 4, self.dead.id), _block(5, 9)]
+        r = scene_readiness(_scene(text=text, blocks=blocks),
+                            self.project, _get_voice)
+        self.assertEqual(r.level, WARN)
+        self.assertIn("Ghost", r.summary)
+        self.assertIn("will fail", r.summary)
+
+    def test_invalid_block_ranges_block(self):
+        blocks = [_block(0, 400)]
+        r = scene_readiness(_scene(text="short", blocks=blocks),
+                            self.project, _get_voice)
+        self.assertEqual(r.level, BLOCK)
+        self.assertIn("Re-detect", r.summary)
+
+    def test_live_voice_override(self):
+        r = scene_readiness(_scene(voice=None), self.project, _get_voice,
+                            voice_id="v1")
+        self.assertEqual(r.level, OK)
+
+
+# ---------------------------------------------------------------------------
+class _FakeHost:
+    def __init__(self, fail_start=(), ask_answer=True):
+        self.started = []
+        self.saves = 0
+        self.asked = []
+        self.finished = None
+        self.fail_start = set(fail_start)
+        self.ask_answer = ask_answer
+
+    def chain_start_scene(self, sid):
+        self.started.append(sid)
+        if sid in self.fail_start:
+            return False, "", "Empty — no text"
+        return True, "run-" + sid, ""
+
+    def chain_save_project(self):
+        self.saves += 1
+
+    def chain_ask_continue(self, item):
+        self.asked.append(item.scene_id)
+        return self.ask_answer
+
+    def chain_finished(self, items, stopped):
+        self.finished = ([i.result for i in items], stopped)
+
+
+def _summary(completed=3, failed=0, skipped=0, stopped=False):
+    return SimpleNamespace(completed=completed, failed=failed,
+                           skipped=skipped, stopped=stopped)
+
+
+def _items(*ids):
+    return [ChainItem(scene_id=i, name=i.upper()) for i in ids]
+
+
+class TestController(unittest.TestCase):
+
+    def _finish_current(self, chain, host, **kw):
+        sid = chain.current.scene_id
+        chain.on_scene_finished(sid, "run-" + sid, _summary(**kw))
+        _process(0)
+
+    def test_runs_scenes_in_order_and_saves_between(self):
+        host = _FakeHost()
+        chain = SceneChainController(host, _items("a", "b", "c"))
+        progress = []
+        chain.progress_changed.connect(lambda i, n, name:
+                                       progress.append((i, n, name)))
+        chain.start()
+        self.assertEqual(host.started, ["a"])
+        self._finish_current(chain, host)
+        self.assertEqual(host.started, ["a", "b"])
+        self._finish_current(chain, host)
+        self._finish_current(chain, host)
+        self.assertEqual(host.started, ["a", "b", "c"])
+        self.assertEqual(host.saves, 3)
+        self.assertEqual(host.finished, ([RESULT_COMPLETE] * 3, False))
+        self.assertEqual(progress, [(1, 3, "A"), (2, 3, "B"), (3, 3, "C")])
+        self.assertFalse(chain.is_running)
+
+    def test_next_scene_starts_on_a_later_event_loop_turn(self):
+        host = _FakeHost()
+        chain = SceneChainController(host, _items("a", "b"))
+        chain.start()
+        chain.on_scene_finished("a", "run-a", _summary())
+        self.assertEqual(host.started, ["a"],
+                         "never re-enter the batch finish path")
+        _process(0)
+        self.assertEqual(host.started, ["a", "b"])
+
+    def test_stop_request_ends_after_current(self):
+        host = _FakeHost()
+        chain = SceneChainController(host, _items("a", "b", "c"))
+        chain.start()
+        chain.request_stop()
+        self._finish_current(chain, host, completed=1, stopped=True)
+        self.assertEqual(host.started, ["a"])
+        self.assertEqual(host.finished,
+                         ([RESULT_STOPPED, RESULT_NOT_STARTED,
+                           RESULT_NOT_STARTED], True))
+
+    def test_batch_window_stop_ends_chain(self):
+        host = _FakeHost()
+        chain = SceneChainController(host, _items("a", "b"))
+        chain.start()
+        self._finish_current(chain, host, completed=1, skipped=2,
+                             stopped=True)
+        self.assertEqual(host.started, ["a"])
+        self.assertTrue(host.finished[1])
+
+    def test_failures_ask_and_continue(self):
+        host = _FakeHost(ask_answer=True)
+        chain = SceneChainController(host, _items("a", "b"))
+        chain.start()
+        self._finish_current(chain, host, completed=2, failed=1)
+        self.assertEqual(host.asked, ["a"])
+        self.assertEqual(host.started, ["a", "b"])
+        self._finish_current(chain, host)
+        self.assertEqual(host.finished,
+                         ([RESULT_PARTIAL, RESULT_COMPLETE], False))
+
+    def test_failures_ask_and_stop(self):
+        host = _FakeHost(ask_answer=False)
+        chain = SceneChainController(host, _items("a", "b"))
+        chain.start()
+        self._finish_current(chain, host, completed=2, failed=1)
+        self.assertEqual(host.started, ["a"])
+        self.assertEqual(host.finished,
+                         ([RESULT_PARTIAL, RESULT_NOT_STARTED], True))
+
+    def test_no_question_after_the_last_scene(self):
+        host = _FakeHost()
+        chain = SceneChainController(host, _items("a"))
+        chain.start()
+        self._finish_current(chain, host, completed=2, failed=1)
+        self.assertEqual(host.asked, [])
+        self.assertEqual(host.finished, ([RESULT_PARTIAL], False))
+
+    def test_start_failure_is_reported_and_chain_goes_on(self):
+        host = _FakeHost(fail_start={"b"})
+        chain = SceneChainController(host, _items("a", "b", "c"))
+        chain.start()
+        self._finish_current(chain, host)
+        self.assertEqual(host.started, ["a", "b", "c"])
+        self.assertEqual(chain.current.scene_id, "c")
+        self._finish_current(chain, host)
+        self.assertEqual(host.finished[0],
+                         [RESULT_COMPLETE, RESULT_START_FAILED,
+                          RESULT_COMPLETE])
+        self.assertIn("Empty", chain.items[1].note)
+
+    def test_foreign_runs_are_ignored(self):
+        host = _FakeHost()
+        chain = SceneChainController(host, _items("a", "b"))
+        chain.start()
+        chain.on_scene_finished("zzz", "run-a", _summary())
+        chain.on_scene_finished("a", "other-run", _summary())
+        _process(0)
+        self.assertEqual(host.started, ["a"])
+        self._finish_current(chain, host)
+        self.assertEqual(host.started, ["a", "b"])
+
+
+# ---------------------------------------------------------------------------
+class TestBatchSummaryStopped(unittest.TestCase):
+
+    def _bm(self):
+        from engine.batch_manager import BatchManager
+        return BatchManager(submit_fn=lambda req: None,
+                            cancel_fn=lambda: True,
+                            marshal_to_ui=lambda fn: fn())
+
+    def test_default_false(self):
+        from engine.batch_manager import BatchSummary
+        self.assertFalse(BatchSummary().stopped)
+
+    def test_finish_after_stop_sets_flag(self):
+        from engine.batch_manager import BatchJob
+        bm = self._bm()
+        got = []
+        bm.set_on_batch_completed(got.append)
+        bm.add_job(BatchJob(name="j1", prompt="x"))
+        bm._running = True
+        bm._stop_requested = True
+        bm._finish_batch()
+        self.assertTrue(got and got[-1].stopped)
+
+    def test_normal_finish_not_stopped(self):
+        from engine.batch_manager import BatchJob
+        bm = self._bm()
+        got = []
+        bm.set_on_batch_completed(got.append)
+        bm.add_job(BatchJob(name="j1", prompt="x"))
+        bm._running = True
+        bm._finish_batch()
+        self.assertTrue(got)
+        self.assertFalse(got[-1].stopped)
+
+
+# ---------------------------------------------------------------------------
+class TestPreflightDialog(unittest.TestCase):
+
+    def _rows(self):
+        from engine.models import Project
+        p = Project(name="P")
+        scenes = [_scene(name="Ready"), _scene(name="NoVoice", voice=None),
+                  _scene(name="Empty", text=""),
+                  _scene(name="Done", status="complete")]
+        return [(s, scene_readiness(s, p, _get_voice)) for s in scenes]
+
+    def test_defaults(self):
+        from ui.panels.scene_chain_dialog import SceneChainDialog
+        rows = self._rows()
+        dlg = SceneChainDialog(rows)
+        self.addCleanup(dlg.deleteLater)
+        ids = dlg.selected_scene_ids()
+        self.assertEqual(ids, [rows[0][0].id, rows[1][0].id, rows[3][0].id],
+                         "empty unchecked; COMPLETE checked (user decision)")
+        empty_flags = dlg.table.item(2, dlg.COL_CHECK).flags()
+        self.assertFalse(empty_flags & Qt.ItemFlag.ItemIsEnabled)
+        self.assertIn("3 Scene(s)", dlg.summary_label.text())
+        self.assertIn("1 with warnings", dlg.summary_label.text())
+
+    def test_uncheck_all_disables_start(self):
+        from ui.panels.scene_chain_dialog import SceneChainDialog
+        dlg = SceneChainDialog(self._rows())
+        self.addCleanup(dlg.deleteLater)
+        dlg._set_all(False)
+        self.assertEqual(dlg.selected_scene_ids(), [])
+        self.assertFalse(dlg.start_btn.isEnabled())
+        dlg._set_all(True)
+        self.assertEqual(len(dlg.selected_scene_ids()), 3)
+
+    def test_warning_confirm_no_keeps_dialog_open(self):
+        from ui.panels.scene_chain_dialog import SceneChainDialog
+        dlg = SceneChainDialog(self._rows())
+        self.addCleanup(dlg.deleteLater)
+        with patch.object(QMessageBox, "question",
+                          return_value=QMessageBox.StandardButton.No) as q:
+            dlg._on_start()
+        self.assertTrue(q.called)
+        self.assertIn("NoVoice", q.call_args[0][2])
+        self.assertNotEqual(dlg.result(), dlg.DialogCode.Accepted)
+        with patch.object(QMessageBox, "question",
+                          return_value=QMessageBox.StandardButton.Yes):
+            dlg._on_start()
+        self.assertEqual(dlg.result(), dlg.DialogCode.Accepted)
+
+    def test_no_warning_no_question(self):
+        from ui.panels.scene_chain_dialog import SceneChainDialog
+        rows = self._rows()
+        dlg = SceneChainDialog(rows)
+        self.addCleanup(dlg.deleteLater)
+        dlg.table.item(1, dlg.COL_CHECK).setCheckState(Qt.CheckState.Unchecked)
+        with patch.object(QMessageBox, "question") as q:
+            dlg._on_start()
+        self.assertFalse(q.called)
+        self.assertEqual(dlg.result(), dlg.DialogCode.Accepted)
+
+
+# ---------------------------------------------------------------------------
+class TestSceneRowVoiceIcon(unittest.TestCase):
+
+    def test_states(self):
+        from ui.panels.project_scene_sidebar import _SceneRow
+        for state, needle in (("ok", "Anna"), ("missing", "No default"),
+                              ("deleted", "no longer exists")):
+            row = _SceneRow("s1", "Scene", status="draft",
+                            voice_state=state, voice_name="Anna")
+            self.addCleanup(row.deleteLater)
+            self.assertIsNotNone(row._voice_icon, state)
+            self.assertIn(needle, row._voice_icon.toolTip())
+            self.assertFalse(row._voice_icon.pixmap().isNull())
+
+    def test_no_state_no_icon(self):
+        from ui.panels.project_scene_sidebar import _SceneRow
+        row = _SceneRow("s1", "Scene", status="draft")
+        self.addCleanup(row.deleteLater)
+        self.assertIsNone(row._voice_icon)
+
+    def test_sidebar_passes_voice_state(self):
+        from ui.panels.project_scene_sidebar import Sidebar as ProjectSceneSidebar
+        sb = ProjectSceneSidebar()
+        self.addCleanup(sb.deleteLater)
+        sb.set_scenes([{"id": "a", "name": "A", "status": "draft",
+                        "voice_state": "missing"}])
+        sb._current_recents_context = "Scenes"
+        sb.set_context_list([{"id": "a", "name": "A", "status": "draft",
+                              "voice_state": "deleted"}])
+        from ui.panels.project_scene_sidebar import _SceneRow
+        rows = sb.findChildren(_SceneRow)
+        states = {r._voice_state for r in rows}
+        self.assertTrue({"missing", "deleted"} <= states, states)
+
+
+# ---------------------------------------------------------------------------
+class TestMainWindowChain(unittest.TestCase):
+    """The REAL MainWindow host: Scene switching, the Scene's own voice,
+    locks, save between Scenes and the summary."""
+
+    @classmethod
+    def setUpClass(cls):
+        from engine.engine import Engine
+        from ui.main_window import MainWindow
+        cls.tmp = tempfile.mkdtemp(prefix="guineo_p349_")
+        from engine.models import VoiceProfile
+        profiles = {vid: VoiceProfile(id=vid, name=v.name)
+                    for vid, v in VOICES.items()}
+        cls._patchers = [
+            patch.object(MainWindow, "_offer_model_load", lambda self: None),
+            patch.object(Engine, "is_model_loaded", new_callable=PropertyMock,
+                         return_value=True),
+            patch.object(Engine, "get_voice",
+                         lambda self, vid: profiles.get(vid)),
+            patch.object(Engine, "list_voices",
+                         lambda self, *a, **k: list(profiles.values())),
+        ]
+        for p in cls._patchers:
+            p.start()
+        cls.engine = Engine(app_root=cls.tmp)
+        cls.win = MainWindow(cls.engine)
+        _process(300)
+
+    @classmethod
+    def tearDownClass(cls):
+        for p in cls._patchers:
+            p.stop()
+        cls.win.close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        from engine.models import Project
+        win = self.win
+        p = Project(name="Chain")
+        self.s1 = _scene(name="One", text="First scene text.", voice="v1",
+                         sort_order=0)
+        self.s2 = _scene(name="Two", text="Second scene text.", voice="v2",
+                         sort_order=1)
+        self.s3 = _scene(name="Three", text="Third scene.", voice=None,
+                         sort_order=2)
+        for s in (self.s1, self.s2, self.s3):
+            p.add_scene(s)
+        win._project_manager.save_project(p)
+        win._load_native_project(p)
+        _process(50)
+        self.project = p
+        self.starts = []
+
+        def fake_start(mw, parts, voice_id, params, speaker_map=None,
+                       review_mode=False):
+            self.starts.append((mw._active_scene.id, voice_id, len(parts),
+                                review_mode))
+            mw._last_long_run_id = "run-%d" % len(self.starts)
+            return True
+
+        self._p = patch.object(type(win), "_start_long_narration", fake_start)
+        self._p.start()
+        self.addCleanup(self._p.stop)
+        self._box = patch.object(QMessageBox, "exec", lambda box: 0)
+        self._box.start()
+        self.addCleanup(self._box.stop)
+
+    def _finish(self, scene, **kw):
+        self.win._on_scene_batch_completed(scene.id, _summary(**kw))
+        _process(0)
+
+    def test_full_chain(self):
+        win = self.win
+        saves = []
+        orig_save = win._project_manager.save_project
+        with patch.object(win._project_manager, "save_project",
+                          side_effect=lambda p: saves.append(p.id)
+                          or orig_save(p)):
+            win._start_scene_chain([self.s1.id, self.s2.id, self.s3.id])
+            self.assertTrue(win._chain_running())
+            self.assertEqual(self.starts[-1][:2], (self.s1.id, "v1"))
+            self.assertFalse(self.starts[-1][3], "never review_mode")
+            self.assertTrue(win._editor._editor.isReadOnly())
+            self.assertFalse(win._editor._generate_long_btn.isEnabled())
+            self.assertTrue(win._chain_strip.isVisible()
+                            or not win.isVisible())
+            self._finish(self.s1)
+            self.assertEqual(win._active_scene.id, self.s2.id)
+            self.assertEqual(self.starts[-1][:2], (self.s2.id, "v2"))
+            self._finish(self.s2)
+            self.assertEqual(self.starts[-1][:2], (self.s3.id, None))
+            self._finish(self.s3)
+        self.assertFalse(win._chain_running())
+        self.assertEqual(len(saves), 3, "saved after every Scene")
+        self.assertFalse(win._editor._editor.isReadOnly())
+        self.assertTrue(win._editor._generate_long_btn.isEnabled())
+        self.assertIn("3 of 3", win._scene_chain_summary.text())
+
+    def test_scene_own_voice_not_the_character_display_override(self):
+        win = self.win
+        win._control_panel.set_selected_voice_id("v2")
+        win._voice_display_overridden = True
+        try:
+            win._start_scene_chain([self.s1.id])
+            self.assertEqual(self.starts[-1][1], "v1")
+            self._finish(self.s1)
+        finally:
+            win._voice_display_overridden = False
+
+    def test_deleted_scene_voice_starts_with_none(self):
+        self.s2.voice_profile_id = "gone"
+        self.win._start_scene_chain([self.s2.id])
+        self.assertEqual(self.starts[-1][:2], (self.s2.id, None))
+        self._finish(self.s2)
+
+    def test_locks_while_running(self):
+        win = self.win
+        win._start_scene_chain([self.s1.id, self.s2.id])
+        active = win._active_scene.id
+        win._switch_to_scene(self.s3.id)
+        self.assertEqual(win._active_scene.id, active, "manual switch locked")
+        with patch.object(QMessageBox, "warning") as warn:
+            win._on_generate_long_narration()
+            win._on_generate()
+        self.assertEqual(len(self.starts), 1)
+        self.assertFalse(warn.called)
+        win._on_chain_stop()
+        self._finish(self.s1, completed=1, stopped=True)
+        self.assertFalse(win._chain_running())
+        self.assertEqual(len(self.starts), 1, "Stop ends the chain")
+        self.assertIn("stopped", win._scene_chain_summary.text())
+
+    def test_failures_ask(self):
+        win = self.win
+        with patch.object(QMessageBox, "question",
+                          return_value=QMessageBox.StandardButton.No) as q:
+            win._start_scene_chain([self.s1.id, self.s2.id])
+            self._finish(self.s1, completed=1, failed=2)
+        self.assertTrue(q.called)
+        self.assertFalse(win._chain_running())
+        self.assertEqual(len(self.starts), 1)
+
+    def test_empty_scene_reported_not_started(self):
+        self.s2.text = ""
+        self.win._start_scene_chain([self.s2.id, self.s3.id])
+        self.assertEqual(self.starts[-1][0], self.s3.id)
+        self._finish(self.s3)
+        self.assertIn("2 Scene", self.win._scene_chain_summary.text())
+        self.assertIn("not started",
+                      self.win._scene_chain_summary.informativeText())
+
+    def test_preflight_cancel_starts_nothing(self):
+        from ui.panels.scene_chain_dialog import SceneChainDialog
+        with patch.object(SceneChainDialog, "exec", lambda d: 0):
+            self.win._on_generate_all_scenes()
+        self.assertEqual(self.starts, [])
+        self.assertFalse(self.win._chain_running())
+
+    def test_preflight_accept_starts_checked(self):
+        from ui.panels.scene_chain_dialog import SceneChainDialog
+
+        def accept(dlg):
+            dlg._set_all(False)
+            dlg.table.item(1, dlg.COL_CHECK).setCheckState(
+                Qt.CheckState.Checked)
+            return dlg.DialogCode.Accepted
+        with patch.object(SceneChainDialog, "exec", accept):
+            self.win._on_generate_all_scenes()
+        self.assertEqual([s[0] for s in self.starts], [self.s2.id])
+        self._finish(self.s2)
+
+    def test_refuses_while_batch_running(self):
+        from ui.panels.scene_chain_dialog import SceneChainDialog
+        with patch.object(type(self.win._batch_manager), "is_running",
+                          new_callable=PropertyMock, return_value=True), \
+                patch.object(QMessageBox, "information") as info, \
+                patch.object(SceneChainDialog, "exec") as ex:
+            self.win._on_generate_all_scenes()
+        self.assertTrue(info.called)
+        self.assertFalse(ex.called)
+
+    def test_menu_and_button(self):
+        act = self.win._menu_bar.get_action("generate_all_scenes")
+        self.assertIsNotNone(act)
+        self.assertEqual(act.shortcut().toString(), "Ctrl+Shift+G")
+        self.assertIn("All Scenes", self.win._editor._generate_all_btn.text())
+
+    def test_sidebar_voice_states(self):
+        win = self.win
+        entries = {e["id"]: e for e in
+                   win._build_context_list_entries("Scenes")}
+        self.assertEqual(entries[self.s3.id]["voice_state"], "missing")
+        self.assertEqual(entries[self.s2.id]["voice_state"], "ok")
+        self.assertEqual(entries[self.s2.id]["voice_name"], "Bela")
+
+
+if __name__ == "__main__":
+    unittest.main()

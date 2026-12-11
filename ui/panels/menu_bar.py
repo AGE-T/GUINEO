@@ -69,6 +69,9 @@ class MenuBar:
         menu = self._menubar.addMenu("&Generation")
         self._add_action(menu, "generate", "Generate", "Ctrl+Return")
         self._add_action(menu, "generate_long", "Generate Long Narration", "Ctrl+Shift+Return")
+        # P3.49: Scene chain — every Scene, one after another.
+        self._add_action(menu, "generate_all_scenes", "Generate All Scenes\u2026",
+                         "Ctrl+Shift+G")
         # P3.25 (audit SS-H13): Esc is NO LONGER a QAction shortcut. An
         # ApplicationShortcut-context QAction intercepted EVERY Esc press
         # app-wide (before any widget saw the key event), so Esc could

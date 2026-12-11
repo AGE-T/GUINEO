@@ -5578,3 +5578,46 @@ elhalasztva; a terv és a prototípus megmarad.
 TESZTEK: tests/test_p3_48_workflow2.py (28) + TestIconsUnderTheme (3).
 GATE (Windows 11, egy folyamat): 2099 sikeres, 1 xfailed,
 49 alteszt, 0 hiba (9 perc 6 mp); mind az öt tools/verify_*.py PASS.
+
+P3.49 — SCENE-ÖSSZEFŰZÉS: ÖSSZES SCENE EGY FUTTATÁSBAN
+(2026-12-11)
+Megjegyzés: a tervben a P3.49 a „Platform” kör volt; a felhasználó
+átsorolta a munkát, ezért a lánc kapta ezt a számot, a Platform a
+következő kör.
+
+MIT TUD
+„Generate All Scenes…” (Ctrl+Shift+G, Project menü, és egy
+„▶▶ All Scenes” gomb a Generate Long mellett). Indítás előtt egy ablak
+felsorolja a Scene-eket a sidebar sorrendjében, pipával és
+állapottal: kész / nincs alapértelmezett hang / törölt hang / törölt
+Character-hang (azok a részek hibára futnak) / üres / hibás blokktartomány.
+Az üres és a hibás tartományú Scene nem jelölhető. A COMPLETE Scene-ek
+alapból bepipálva (új verziót kapnak). Figyelmeztetés esetén Start előtt
+megerősítést kér.
+A Scene-ek egymás után futnak, mindegyik a saját mentett beállításaival,
+a meglévő Generate Long úton (a részekre bontás közös függvénybe került,
+változatlanul). Minden Scene után csendes projektmentés. Ha egy Scene-ben
+részek hibára futottak, megáll és kérdez (folytatás / leállítás). A
+végén összesítő, „Open Assemble…” gombbal.
+Futás közben az állapotsorban „Generate All Scenes 2 / 5 · név” és egy
+„Stop chain” gomb látszik. Tiltva: Generate, Generate Long, kézi
+Scene-váltás, Assemble, új/megnyitott projekt; a szerkesztő csak
+olvasható.
+
+HANG IKON A SCENE-SOROKON
+Zöld: van hang (tooltip: a hang neve). Borostyán: nincs kiválasztva
+hang. Piros: a hang törölve lett. Az aktív Scene ikonja a hangválasztó
+változására azonnal frissül.
+
+JAVÍTÁSOK
+- Generate Long futó batch közben: a régi viselkedés szándékos (a futó
+  sort lecseréli, a késő eredményt eldobja — P3.44.1 tesztek), ezért
+  nem változott. A lánc nem indul el, ha batch fut.
+- A blokk-állapotjelvények részenkénti frissítése sosem futott
+  (getattr dict-en). Javítva.
+- BatchSummary.stopped: új mező (alapból False), jelzi, ha a futás
+  Stoppal ért véget.
+
+TESZTEK: tests/test_p3_49_scene_chain.py (40).
+GATE (Windows 11, egy folyamat): 2139 sikeres, 1 xfailed,
+49 alteszt, 0 hiba (9 perc 15 mp); mind az öt tools/verify_*.py PASS.

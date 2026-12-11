@@ -939,6 +939,8 @@ class NarrationEditor(QWidget):
     blocks_changed = Signal()
     block_selected = Signal(str)  # block_id ("" when deselected)
     generate_long_requested = Signal()
+    # P3.49: "Generate All Scenes" (Scene chain) button next to Generate Long.
+    generate_all_scenes_requested = Signal()
     # New signal: emitted when the mode changes to update Generate button states
     generate_capability_changed = Signal(bool, bool)  # (can_generate, can_generate_long)
 
@@ -1110,6 +1112,22 @@ class NarrationEditor(QWidget):
         self._generate_long_btn.clicked.connect(
             self.generate_long_requested.emit)
         mode_bar.addWidget(self._generate_long_btn)
+
+        # P3.49: Scene chain — every Scene of the project, in order.
+        self._generate_all_btn = QPushButton("\u25b6\u25b6 All Scenes")
+        self._generate_all_btn.setToolTip(
+            "Generate All Scenes (Ctrl+Shift+G): every Scene with all its "
+            "blocks, one after another.")
+        self._generate_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._generate_all_btn.setStyleSheet(
+            "QPushButton { background: transparent; color: #F97316;"
+            " border: 1px solid #F97316; border-radius: 8px;"
+            " padding: 4px 12px; font-weight: 600; }"
+            "QPushButton:hover { background: rgba(249,115,22,0.12); }"
+            "QPushButton:disabled { color: #555555; border-color: #444444; }")
+        self._generate_all_btn.clicked.connect(
+            self.generate_all_scenes_requested.emit)
+        mode_bar.addWidget(self._generate_all_btn)
 
         layout.addLayout(mode_bar)
 

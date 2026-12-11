@@ -370,6 +370,7 @@ class MainWindow(QMainWindow):
         # Menu actions
         self._menu_bar.connect("generate", self._on_generate)
         self._menu_bar.connect("generate_long", self._on_generate_long_narration)
+        self._menu_bar.connect("generate_all_scenes", self._on_generate_all_scenes)
         self._menu_bar.connect("stop", self._on_stop)
         self._menu_bar.connect("clear", self._on_clear)
         self._menu_bar.connect("replay", self._on_replay)
@@ -519,6 +520,8 @@ class MainWindow(QMainWindow):
         # provenance state — state-transition driven, no polling.
         self._editor.blocks_changed.connect(self._sync_block_status_badges)
         self._editor.block_selected.connect(self._on_block_selected)
+        self._editor.generate_all_scenes_requested.connect(
+            self._on_generate_all_scenes)
         self._editor.generate_long_requested.connect(
             self._on_generate_long_narration)
         # Generate capability signal (Requirement 3)
@@ -1650,6 +1653,10 @@ class MainWindow(QMainWindow):
             self._status_bar.set_current_voice("None")
             self._control_panel.update_reference_audio(None)
             self._control_panel.set_reference_validation([])
+            # P3.49: "(No voice)" picked → the Friendly warning shows and
+            # the Scene row's voice icon turns amber.
+            self._control_panel.set_voice_info(None)
+            self._refresh_scene_voice_icons()
             return
         voice = self._engine.get_voice(voice_id)
         if voice:
@@ -1658,6 +1665,7 @@ class MainWindow(QMainWindow):
             self._control_panel.update_reference_audio(voice)
             warnings = self._engine.validate_voice_profile(voice_id)
             self._control_panel.set_reference_validation(warnings)
+        self._refresh_scene_voice_icons()
 
     def _on_sidebar_voice_selected(self, voice_id: str) -> None:
         """Voice selected from the sidebar list.
@@ -2115,6 +2123,9 @@ class MainWindow(QMainWindow):
                         "name": s.name,
                         "subtitle": "",  # same project — no subtitle needed
                         "status": s.status or "draft",
+                        # P3.49: voice icon on the Scene row.
+                        "voice_state": self._scene_voice_info(s)[0],
+                        "voice_name": self._scene_voice_info(s)[1],
                     })
             elif self._project_manager is not None:
                 # No active project — show all (fallback for first-run)
@@ -2508,6 +2519,8 @@ class MainWindow(QMainWindow):
 
     def _on_generate(self) -> None:
         """User pressed Generate (Ctrl+Enter)."""
+        if self._chain_blocks("start a generation"):
+            return
         if self._engine is None:
             QMessageBox.warning(self, APP_NAME,
                                 "The engine is not available.\n"
@@ -2932,7 +2945,7 @@ class MainWindow(QMainWindow):
                 # P3.9: Refresh the sidebar scene list so the status badge
                 # reflects the DERIVED coverage state.
                 if hasattr(self, "_sidebar") and self._active_project is not None:
-                    sidebar_scenes = [{"id": s.id, "name": s.name, "status": s.status}
+                    sidebar_scenes = [self._scene_sidebar_entry(s)
                                       for s in self._get_sorted_scenes()]
                     self._sidebar.set_scenes(sidebar_scenes)
                     if self._active_scene is not None:
@@ -2941,7 +2954,9 @@ class MainWindow(QMainWindow):
                 # re-derive the editor's per-block generation-state badges
                 # (a fully covered block flips to "done" immediately; a
                 # multi-part block shows its new coverage).
-                if (getattr(asset, "scene_id", None)
+                # P3.49 fix: ``asset`` is a dict — getattr() always gave
+                # None, so this per-asset badge sync never ran.
+                if (asset.get("scene_id")
                         == getattr(self._active_scene, "id", None)):
                     self._sync_block_status_badges()
                 # P3.4: Add to History Recents
@@ -2997,7 +3012,7 @@ class MainWindow(QMainWindow):
             # P3.9: Refresh sidebar so the status badge reflects the
             # derived state.
             if hasattr(self, "_sidebar") and self._active_project is not None:
-                sidebar_scenes = [{"id": s.id, "name": s.name, "status": s.status}
+                sidebar_scenes = [self._scene_sidebar_entry(s)
                                   for s in self._get_sorted_scenes()]
                 self._sidebar.set_scenes(sidebar_scenes)
                 self._sidebar.set_active_scene(self._active_scene.id)
@@ -3542,9 +3557,306 @@ class MainWindow(QMainWindow):
         dlg.show()
         return dlg
 
+    # ------------------------------------------------------------------
+    # P3.49 — Scene chain ("Generate All Scenes")
+    # ------------------------------------------------------------------
+    def _chain_running(self) -> bool:
+        chain = getattr(self, "_scene_chain", None)
+        return chain is not None and chain.is_running
+
+    def _chain_blocks(self, action: str) -> bool:
+        """True (and a status note) when the running Scene chain forbids
+        ``action``. The chain's own Scene switches pass through."""
+        if not self._chain_running() or getattr(self, "_chain_switching",
+                                                False):
+            return False
+        try:
+            self._status_bar.showMessage(
+                "Generate All Scenes is running — cannot {0} now. "
+                "Use Stop chain to end it.".format(action), 6000)
+        except Exception:
+            pass
+        return True
+
+    def _scene_voice_state(self, scene) -> str:
+        return self._scene_voice_info(scene)[0]
+
+    def _scene_voice_info(self, scene):
+        """P3.49: ("ok" / "missing" / "deleted", voice name) for the Scene
+        row icon.
+
+        The ACTIVE Scene reads the live panel (the user may have changed
+        the voice since the last save), unless the panel is showing a
+        Character's voice as a display override."""
+        from ui.scene_chain import scene_voice_state
+        voice_id = getattr(scene, "voice_profile_id", None)
+        if (scene is self._active_scene and self._control_panel is not None
+                and not getattr(self, "_voice_display_overridden", False)):
+            try:
+                voice_id = self._control_panel.get_selected_voice_id()
+            except Exception:
+                pass
+        get_voice = (self._engine.get_voice if self._engine is not None
+                     else (lambda _vid: None))
+        state = scene_voice_state(voice_id, get_voice)
+        name = ""
+        if state == "ok":
+            try:
+                name = getattr(get_voice(voice_id), "name", "") or ""
+            except Exception:
+                name = ""
+        return state, name
+
+    def _scene_sidebar_entry(self, s) -> dict:
+        """One sidebar Scene dict (P3.49: + voice state for the icon)."""
+        state, name = self._scene_voice_info(s)
+        return {"id": s.id, "name": s.name, "status": s.status,
+                "voice_state": state, "voice_name": name}
+
+    def _refresh_scene_voice_icons(self) -> None:
+        """Re-render the Scene rows so the voice icon follows a voice
+        change (cheap: the sidebar rebuild is the existing path)."""
+        try:
+            if (getattr(self, "_sidebar", None) is not None
+                    and self._active_project is not None):
+                self._update_recents()
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug("voice icon refresh skipped: %s", exc)
+
+    def _on_generate_all_scenes(self) -> None:
+        """Project → Generate All Scenes… (Ctrl+Shift+G), editor button."""
+        if self._engine is None or self._batch_manager is None:
+            return
+        if self._active_project is None:
+            QMessageBox.information(self, APP_NAME, "Open a project first.")
+            return
+        if self._chain_running():
+            self._status_bar.showMessage(
+                "Generate All Scenes is already running.", 4000)
+            return
+        if self._batch_manager.is_running:
+            QMessageBox.information(
+                self, APP_NAME,
+                "A batch generation is already running.\n\n"
+                "Wait for it to finish or press Stop first.")
+            return
+        if not self._engine.is_model_loaded:
+            QMessageBox.warning(self, APP_NAME, "Load the model first.")
+            return
+        # The pre-flight must see the CURRENT Scene's edits.
+        self._save_current_scene_state()
+        from ui.scene_chain import scene_readiness
+        rows = [(s, scene_readiness(s, self._active_project,
+                                    self._engine.get_voice))
+                for s in self._get_sorted_scenes()]
+        if not rows:
+            QMessageBox.information(self, APP_NAME,
+                                    "This project has no Scenes.")
+            return
+        from ui.panels.scene_chain_dialog import SceneChainDialog
+        dialog = SceneChainDialog(rows, self)
+        self._scene_chain_dialog = dialog          # for tests
+        from PySide6.QtWidgets import QDialog
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        ids = dialog.selected_scene_ids()
+        if not ids:
+            return
+        self._start_scene_chain(ids)
+
+    def _start_scene_chain(self, scene_ids) -> None:
+        from ui.scene_chain import ChainItem, SceneChainController
+        names = {s.id: s.name for s in self._get_sorted_scenes()}
+        items = [ChainItem(scene_id=sid, name=names.get(sid, sid))
+                 for sid in scene_ids if sid in names]
+        chain = SceneChainController(self, items, parent=self)
+        chain.progress_changed.connect(self._on_chain_progress)
+        self._scene_chain = chain
+        self._set_chain_lock(True)
+        logger.info("P3.49: Scene chain started — %d Scene(s): %s",
+                    len(items), ", ".join(i.name for i in items))
+        chain.start()
+
+    # ---- host contract (ui.scene_chain.SceneChainController) ---------
+    def chain_start_scene(self, scene_id: str):
+        """Load ``scene_id`` and start its Generate Long batch without
+        the per-Scene dialogs. Returns (started, run_id, note)."""
+        scene = (self._active_project.get_scene(scene_id)
+                 if self._active_project is not None else None)
+        if scene is None:
+            return False, "", "Scene not found"
+        self._chain_switching = True
+        try:
+            self._switch_to_scene(scene_id)
+        finally:
+            self._chain_switching = False
+        if self._active_scene is not scene:
+            return False, "", "Could not open the Scene"
+        text = self._editor.get_text()
+        if not text.strip():
+            return False, "", "Empty — no text"
+        blocks = self._editor.block_manager.blocks
+        if blocks:
+            from engine.narration_block_manager import validate_block_ranges
+            issues = validate_block_ranges(blocks, text)
+            if issues:
+                return False, "", ("{0} Block range(s) do not match the "
+                                   "text".format(len(issues)))
+        params = self._control_panel.get_parameters()
+        raw_mode = self._editor.is_raw_mode()
+        try:
+            parts = self._split_long_parts(text, blocks, params, raw_mode)
+        except ValueError as exc:
+            return False, "", "Speaker detection error: {0}".format(exc)
+        if not parts:
+            return False, "", "Could not split the text into parts"
+        # The Scene's OWN default voice — never a Character voice the
+        # panel may be displaying as an override; a deleted profile is
+        # None (the same as Generate Long: random voice, not a failure).
+        voice_id = scene.voice_profile_id
+        if voice_id and not self._engine.get_voice(voice_id):
+            voice_id = None
+        speaker_map = {}
+        try:
+            speaker_map = self._settings_manager.get(
+                "application", "speaker_voice_map", {}) or {}
+        except Exception:
+            speaker_map = {}
+        started = self._start_long_narration(parts, voice_id, params,
+                                             speaker_map, review_mode=False)
+        if not started:
+            return False, "", "Batch did not start"
+        return True, getattr(self, "_last_long_run_id", ""), ""
+
+    def chain_save_project(self) -> None:
+        """Quiet save between Scenes (no dialog)."""
+        if self._active_project is None or self._project_manager is None:
+            return
+        try:
+            self._save_current_scene_state()
+            self._project_manager.save_project(self._active_project)
+            self._scene_unsaved = False
+            if hasattr(self, "_project_scene_bar"):
+                self._project_scene_bar.set_saved()
+        except Exception as exc:
+            logger.warning("P3.49: chain save failed: %s", exc)
+
+    def chain_ask_continue(self, item) -> bool:
+        answer = QMessageBox.question(
+            self, "Generate All Scenes",
+            "{0}: {1} of {2} part(s) failed.\n\nThe finished audio is "
+            "kept. Continue with the next Scene?".format(
+                item.name, item.failed,
+                item.completed + item.failed + item.skipped),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes)
+        return answer == QMessageBox.StandardButton.Yes
+
+    def chain_finished(self, items, stopped: bool) -> None:
+        self._set_chain_lock(False)
+        from ui.scene_chain import (
+            RESULT_COMPLETE, RESULT_PARTIAL, RESULT_STOPPED,
+            RESULT_NOT_STARTED, RESULT_START_FAILED)
+        labels = {
+            RESULT_COMPLETE: "complete",
+            RESULT_PARTIAL: "partial",
+            RESULT_STOPPED: "stopped",
+            RESULT_NOT_STARTED: "not started",
+            RESULT_START_FAILED: "not started",
+        }
+        lines = []
+        for it in items:
+            text = "{0}: {1}".format(it.name, labels.get(it.result, it.result))
+            if it.result in (RESULT_COMPLETE, RESULT_PARTIAL, RESULT_STOPPED):
+                text += " ({0} done".format(it.completed)
+                if it.failed:
+                    text += ", {0} failed".format(it.failed)
+                text += ")"
+            if it.note:
+                text += " — {0}".format(it.note)
+            lines.append("  \u2022 " + text)
+        done = sum(1 for it in items if it.result == RESULT_COMPLETE)
+        title = ("Generate All Scenes stopped" if stopped
+                 else "Generate All Scenes finished")
+        logger.info("P3.49: %s — %d/%d complete", title, done, len(items))
+        self._status_bar.showMessage(
+            "{0}: {1} of {2} Scene(s) complete.".format(
+                title, done, len(items)), 8000)
+        box = QMessageBox(self)
+        box.setWindowTitle(APP_NAME)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText("{0}: {1} of {2} Scene(s) complete.".format(
+            title, done, len(items)))
+        box.setInformativeText("\n".join(lines))
+        assemble_btn = box.addButton("Open Assemble…",
+                                     QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Close)
+        self._scene_chain_summary = box            # for tests
+        box.exec()
+        if box.clickedButton() is assemble_btn:
+            self._on_assemble_scenes()
+
+    # ---- progress + lock --------------------------------------------
+    def _on_chain_progress(self, index: int, total: int, name: str) -> None:
+        if getattr(self, "_chain_label", None) is not None:
+            self._chain_label.setText(
+                "Generate All Scenes  {0} / {1}  \u00b7  {2}".format(
+                    index, total, name))
+
+    def _on_chain_stop(self) -> None:
+        chain = getattr(self, "_scene_chain", None)
+        if chain is None or not chain.is_running:
+            return
+        chain.request_stop()
+        if self._batch_manager is not None and self._batch_manager.is_running:
+            self._batch_manager.stop()
+        self._status_bar.showMessage(
+            "Stopping after the current part…", 5000)
+
+    def _set_chain_lock(self, on: bool) -> None:
+        """Progress strip in the status bar + locks while the chain runs."""
+        from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
+        if on and getattr(self, "_chain_strip", None) is None:
+            strip = QFrame()
+            strip.setObjectName("SceneChainStrip")
+            strip.setStyleSheet(
+                "QFrame#SceneChainStrip { background: rgba(249,115,22,0.14);"
+                " border: 1px solid #F97316; border-radius: 6px; }")
+            lay = QHBoxLayout(strip)
+            lay.setContentsMargins(8, 0, 4, 0)
+            lay.setSpacing(8)
+            self._chain_label = QLabel("Generate All Scenes")
+            self._chain_label.setStyleSheet(
+                "color: #F97316; font-weight: 600; background: transparent;"
+                " border: none;")
+            lay.addWidget(self._chain_label)
+            self._chain_stop_btn = QPushButton("Stop chain")
+            self._chain_stop_btn.clicked.connect(self._on_chain_stop)
+            lay.addWidget(self._chain_stop_btn)
+            self._status_bar.addPermanentWidget(strip)
+            self._chain_strip = strip
+        if getattr(self, "_chain_strip", None) is not None:
+            self._chain_strip.setVisible(on)
+        # Editing a Scene mid-chain would change what the next save
+        # writes; the text stays readable.
+        try:
+            self._editor._editor.setReadOnly(on)
+        except Exception:
+            pass
+        for btn_name in ("_generate_long_btn", "_generate_all_btn"):
+            btn = getattr(self._editor, btn_name, None)
+            if btn is not None:
+                btn.setEnabled(not on)
+        try:
+            self._top_nav.set_generate_enabled(not on)
+        except Exception:
+            pass
+
     def _on_generate_long_narration(self) -> None:
         """Split text into safe parts and generate via Batch."""
         if self._engine is None or self._batch_manager is None:
+            return
+        if self._chain_blocks("start Generate Long"):
             return
 
         text = self._editor.get_text()
@@ -3615,22 +3927,8 @@ class MainWindow(QMainWindow):
         # NOTE: the speaker_voice_map is NOT passed here — the mapping is
         # chosen by the user in the preview dialog (UI-based, no settings.json
         # editing). The splitter just detects the $SPEAKER: syntax.
-        from engine.narration_splitter import NarrationSplitter
-        splitter = NarrationSplitter()
         try:
-            parts = splitter.split(
-                text=text,
-                blocks=blocks if blocks else None,
-                global_emotion=self._emotion,
-                global_style=self._style,
-                global_speed=self._speed,
-                global_pitch=self._pitch,
-                global_delivery=self._delivery,
-                base_parameters=params,
-                raw_mode=raw_mode,
-                detect_speakers=True,
-                allow_sfx=params.allow_sfx,
-            )
+            parts = self._split_long_parts(text, blocks, params, raw_mode)
         except ValueError as exc:
             # Unknown speaker — should not happen now (no map passed), but
             # keep the handler for safety.
@@ -3698,9 +3996,32 @@ class MainWindow(QMainWindow):
         dialog.generate_requested.connect(_on_generate_with_save)
         dialog.exec()
 
+    def _split_long_parts(self, text, blocks, params, raw_mode):
+        """Split the active Scene's text into Generate Long parts.
+
+        P3.49: extracted verbatim from ``_on_generate_long_narration`` so
+        the Scene chain builds its parts with the SAME code. Raises
+        ValueError on speaker-detection errors (as before).
+        """
+        from engine.narration_splitter import NarrationSplitter
+        splitter = NarrationSplitter()
+        return splitter.split(
+            text=text,
+            blocks=blocks if blocks else None,
+            global_emotion=self._emotion,
+            global_style=self._style,
+            global_speed=self._speed,
+            global_pitch=self._pitch,
+            global_delivery=self._delivery,
+            base_parameters=params,
+            raw_mode=raw_mode,
+            detect_speakers=True,
+            allow_sfx=params.allow_sfx,
+        )
+
     def _start_long_narration(self, parts, default_voice_id, base_params,
                               speaker_voice_map=None,
-                              review_mode: bool = False) -> None:
+                              review_mode: bool = False) -> bool:
         """Start batch generation for long narration parts.
 
         If a part has a ``speaker`` and the speaker_voice_map contains a
@@ -3731,10 +4052,13 @@ class MainWindow(QMainWindow):
             user selects what to generate and presses Generate. The SAME
             pipeline is used either way; only auto-start differs.
         """
+        # P3.49: returns True when the batch actually started (the Scene
+        # chain needs to know); every existing caller ignores the value.
+        self._last_long_run_id = ""
         if self._engine is None or not self._engine.is_model_loaded:
             QMessageBox.warning(self, APP_NAME,
                                 "Load the model first.")
-            return
+            return False
 
         if speaker_voice_map is None:
             speaker_voice_map = {}
@@ -3764,6 +4088,7 @@ class MainWindow(QMainWindow):
             # P3.28 §6: allocate this activation's generation run id.
             generation_run = (allocate_generation_run(scene)
                               if scene is not None else None)
+            self._last_long_run_id = generation_run or ""
 
             # Add jobs — each BatchJob may have a different voice_id if the
             # part has a speaker mapped in speaker_voice_map.
@@ -3786,8 +4111,7 @@ class MainWindow(QMainWindow):
             if scene is not None:
                 recompute_scene_status(scene, generating=True)
                 if hasattr(self, "_sidebar") and self._active_project is not None:
-                    sidebar_scenes = [{"id": s.id, "name": s.name,
-                                       "status": s.status}
+                    sidebar_scenes = [self._scene_sidebar_entry(s)
                                       for s in self._get_sorted_scenes()]
                     self._sidebar.set_scenes(sidebar_scenes)
                 # P3.45.1: the run started AND the expected-slot structure
@@ -3806,7 +4130,7 @@ class MainWindow(QMainWindow):
                 scene=scene, scene_id=scene_id_full or "",
                 review_mode=review_mode)
             if self._batch_dialog is None:
-                return
+                return False
             # Log every BatchJob's prompt before starting — for verification
             # that tokens are present in each independent generation call.
             for i, job in enumerate(bm._jobs):
@@ -3837,7 +4161,7 @@ class MainWindow(QMainWindow):
                         self, APP_NAME,
                         "A batch generation is already running.\n\n"
                         "Wait for it to finish or press Stop first.")
-                    return
+                    return False
             # Force an immediate button refresh so the Start button disables
             # and Pause/Stop enable the instant the batch starts running.
             # Without this, the buttons only update when the first
@@ -3845,6 +4169,7 @@ class MainWindow(QMainWindow):
             self._batch_dialog._update_buttons()
             self._batch_dialog._refresh_table()
             self._batch_dialog._update_summary()
+            return not review_mode
         except Exception as exc:
             # Qt can swallow exceptions raised inside signal handlers, so we
             # log explicitly and surface the error to the user.
@@ -3853,6 +4178,7 @@ class MainWindow(QMainWindow):
                 self, APP_NAME,
                 "Failed to start long narration:\n{0}\n\n"
                 "See logs/application.log for details.".format(exc))
+            return False
 
     def _build_long_part_job(self, part, part_index, slot, scene,
                              scene_id_full, generation_run, base_params,
@@ -4026,8 +4352,7 @@ class MainWindow(QMainWindow):
             failed = bool(summary and getattr(summary, "failed", 0))
             recompute_scene_status(scene, last_run_failed=failed)
             if hasattr(self, "_sidebar"):
-                sidebar_scenes = [{"id": s.id, "name": s.name,
-                                   "status": s.status}
+                sidebar_scenes = [self._scene_sidebar_entry(s)
                                   for s in self._get_sorted_scenes()]
                 self._sidebar.set_scenes(sidebar_scenes)
             if self._batch_dialog is not None:
@@ -4046,6 +4371,19 @@ class MainWindow(QMainWindow):
                 getattr(summary, "skipped", "?"))
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning("P3.28: batch-completed recompute failed: %s", exc)
+        # P3.49: the Scene chain advances AFTER the normal per-Scene
+        # finalisation above (status recompute, sidebar, badges).
+        chain = getattr(self, "_scene_chain", None)
+        if chain is not None and chain.is_running:
+            run_id = ""
+            try:
+                jobs = self._batch_manager.jobs if self._batch_manager else []
+                runs = {getattr(j, "generation_run", "") for j in jobs}
+                if len(runs) == 1:
+                    run_id = next(iter(runs)) or ""
+            except Exception:
+                run_id = ""
+            chain.on_scene_finished(scene_id, run_id, summary)
 
     def _sync_block_status_badges(self) -> None:
         """P3.45.1: push the DERIVED per-block generation state into the
@@ -5611,7 +5949,7 @@ class MainWindow(QMainWindow):
             # list (which may be stale or missing scenes). Previously this
             # read getattr(self._sidebar, "_scenes", []) which could lose
             # scenes that weren't displayed yet.
-            sidebar_scenes = [{"id": s.id, "name": s.name, "status": s.status}
+            sidebar_scenes = [self._scene_sidebar_entry(s)
                               for s in self._get_sorted_scenes()]
             self._sidebar.set_scenes(sidebar_scenes)
             self._sidebar.set_active_scene(new_scene.id)
@@ -6144,7 +6482,7 @@ class MainWindow(QMainWindow):
         logger.info("Scene renamed: %s → %s", old_name, name)
         # P3.9: Refresh the sidebar scene list so the new name appears.
         if hasattr(self, "_sidebar") and self._active_project is not None:
-            sidebar_scenes = [{"id": s.id, "name": s.name, "status": s.status}
+            sidebar_scenes = [self._scene_sidebar_entry(s)
                               for s in self._get_sorted_scenes()]
             self._sidebar.set_scenes(sidebar_scenes)
             if self._active_scene is not None:
@@ -6390,6 +6728,11 @@ class MainWindow(QMainWindow):
         switching data loss bug.
         """
         if self._active_project is None:
+            return
+        # P3.49: while the Scene chain runs, only the chain switches.
+        if self._chain_blocks("switch Scenes"):
+            if self._active_scene is not None:
+                self._sidebar.set_active_scene(self._active_scene.id)
             return
         target = self._active_project.get_scene(scene_id)
         if target is None:
@@ -6875,6 +7218,8 @@ class MainWindow(QMainWindow):
         the current scene state first, then switches to the new project.
         The new Project is saved to disk via ProjectManager.
         """
+        if self._chain_blocks("create a project"):  # P3.49
+            return
         from PySide6.QtWidgets import QInputDialog
         name, ok = QInputDialog.getText(
             self, "New Project",
@@ -6972,6 +7317,8 @@ class MainWindow(QMainWindow):
         - The first Scene becomes active
         - Editor, controls, and sidebar are restored from the Scene state
         """
+        if self._chain_blocks("open a project"):  # P3.49
+            return
         from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
         # P3.1: First try to list native projects from ProjectManager
@@ -7223,7 +7570,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_sidebar"):
             self._sidebar.set_project(project.name)
             # P3.6: include scene status for the status badge
-            sidebar_scenes = [{"id": s.id, "name": s.name, "status": s.status}
+            sidebar_scenes = [self._scene_sidebar_entry(s)
                               for s in project.scenes]
             self._sidebar.set_scenes(sidebar_scenes)
             if project.scenes:
@@ -7471,6 +7818,8 @@ class MainWindow(QMainWindow):
         P3.23 (design record §68): if Scene generation is running, the
         assembly is blocked (prevents racing the batch writer).
         """
+        if self._chain_blocks("assemble Scenes"):  # P3.49
+            return
         if self._active_project is None:
             QMessageBox.information(self, APP_NAME,
                 "No active project.\n\nCreate or open a project first.")

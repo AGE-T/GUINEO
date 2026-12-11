@@ -305,9 +305,22 @@ class _SceneRow(QWidget):
         "partial":    ("tune", "#F59E0B"),          # amber — some slots covered
     }
 
+    # P3.49: Scene default-voice icon (same states as the pre-flight of
+    # Generate All Scenes; see ui.scene_chain.scene_voice_state).
+    _VOICE_ICON_PX = 18
+    _VOICE_STATES = {
+        "ok":      ("#10B981", "Default voice: {name}"),
+        "missing": ("#F59E0B", "No default voice \u2014 lines without a "
+                               "Character voice will get a random voice."),
+        "deleted": ("#EF4444", "This Scene's voice no longer exists \u2014 "
+                               "lines without a Character voice will get a "
+                               "random voice."),
+    }
+
     def __init__(self, scene_id: str, scene_name: str, parent=None,
                  subtitle: str = "", status: str = "",
-                 character_id: str = "", renameable: bool = False):
+                 character_id: str = "", renameable: bool = False,
+                 voice_state: str = "", voice_name: str = ""):
         super().__init__(parent)
         # WA_StyledBackground: ensures the stylesheet background-color is
         # actually painted on the widget.
@@ -317,6 +330,7 @@ class _SceneRow(QWidget):
         self._subtitle = subtitle or ""
         self._status = status or ""
         self._character_id = character_id or ""
+        self._voice_state = voice_state or ""
         self._is_active = False
         self._is_hovered = False
         # P3.47 #4: keyboard reachable (Tab), Enter/Space opens, F2 renames.
@@ -380,6 +394,26 @@ class _SceneRow(QWidget):
             self._sub_label = sub_label
         else:
             self._sub_label = None
+
+        # P3.49: default-voice icon (only when the caller knows the state).
+        self._voice_icon = None
+        if self._voice_state in self._VOICE_STATES:
+            color, tip = self._VOICE_STATES[self._voice_state]
+            vpx = self._VOICE_ICON_PX
+            vlabel = QLabel()
+            vlabel.setFixedSize(vpx, vpx)
+            vlabel.setAlignment(Qt.Alignment.AlignCenter)
+            vicon = IconRegistry.icon("record_voice_over", size=vpx, color=color)
+            if vicon and not vicon.isNull():
+                vlabel.setPixmap(vicon.pixmap(QSize(vpx, vpx)))
+            else:
+                vlabel.setText("\u25cf")
+                vlabel.setStyleSheet("color: %s;" % color)
+            vlabel.setToolTip(tip.format(name=voice_name or "set"))
+            vlabel.setStyleSheet(vlabel.styleSheet()
+                                 + "border: none; background: transparent;")
+            layout.addWidget(vlabel, 0)
+            self._voice_icon = vlabel
 
         # P3.11: Status indicator — Material icon from IconRegistry.
         # P3.44.4: 20px (was 16px) — clearly visible against the 44px row
@@ -476,6 +510,8 @@ class _SceneRow(QWidget):
             available -= self._STATUS_ICON_PX + 6
         if self._char_dot is not None:
             available -= 16  # 10px dot + 6px spacing
+        if getattr(self, "_voice_icon", None) is not None:
+            available -= self._VOICE_ICON_PX + 6
         if self._rename_btn is not None:
             # P3.44.4: 28px pencil button + 6px spacing.
             available -= self._RENAME_BTN_PX + 6
@@ -1636,7 +1672,9 @@ class Sidebar(QWidget):
             row = _SceneRow(entity_id, display_name, self,
                             subtitle=subtitle, status=status,
                             character_id=character_id,
-                            renameable=(current_context == "Scenes"))
+                            renameable=(current_context == "Scenes"),
+                            voice_state=entry.get("voice_state", ""),
+                            voice_name=entry.get("voice_name", ""))
             # P3.5 Final Correction: apply active state derived from
             # authoritative MainWindow state.
             if active_id is not None and entity_id == active_id:
@@ -1931,7 +1969,9 @@ class Sidebar(QWidget):
             for scene in self._scenes:
                 # P3.6: pass status if available for the status badge
                 row = _SceneRow(scene.get("id", ""), scene.get("name", "Untitled"),
-                                status=scene.get("status", ""))
+                                status=scene.get("status", ""),
+                                voice_state=scene.get("voice_state", ""),
+                                voice_name=scene.get("voice_name", ""))
                 row.clicked_signal.connect(self._on_scene_clicked)
                 self._scene_list_layout.insertWidget(
                     self._scene_list_layout.count() - 1, row)

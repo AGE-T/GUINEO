@@ -3636,3 +3636,33 @@ postpone it (2026-12-11). Design and prototype are kept in
 `docs/design/P3_47_3_scope_prototype.png`. Finding recorded there: a
 text selection never had its own scope; changes always apply to the
 whole block.
+
+## P3.49 round — Scene chain (Generate All Scenes)
+
+Design record: `docs/design/P3_49_SCENE_CHAIN.md` (approved 2026-12-11).
+Naming: the plan's P3.49 was "Platform"; the chain took this number on
+the user's reprioritisation, Platform moves to the next round.
+
+### Backlog 7: generate every Scene in one run: CLOSED
+
+**Fix**: "Generate All Scenes…" (Ctrl+Shift+G, Project menu, button
+next to Generate Long). Pre-flight window with readiness per Scene;
+Scenes run in sidebar order through the unchanged Generate Long path,
+each with its own settings; stop-and-ask on failed parts; save after
+every Scene; summary with Open Assemble. Voice icon on Scene rows
+(green / amber / red).
+
+### Generate Long during a running batch: NOT A BUG (by design)
+
+Starting Generate Long while a batch runs replaces the queue on purpose
+(P3.44.1 cross-contamination tests). Left unchanged; the Scene chain
+refuses to start while a batch runs.
+
+### Block badges not refreshed per finished part: CLOSED
+
+**Root cause**: `getattr()` on the asset dict always returned None.
+**Fix**: `asset.get("scene_id")`.
+
+**Gate (Windows 11, one process)**: 2139 passed, 1 xfailed
+(P3.46.0-W1), 49 subtests, 0 failed (9 min 15 s); all five
+tools/verify_*.py PASS (functional integrity 80/80).

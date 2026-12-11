@@ -282,6 +282,10 @@ class BatchSummary:
     total_wall_seconds: float = 0.0
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
+    # P3.49 (additive): True when the run ended because the user pressed
+    # Stop (or closed the Batch window). Lets the Scene chain tell a
+    # stopped run from a finished one; the counts alone cannot.
+    stopped: bool = False
 
     @property
     def is_finished(self) -> bool:
@@ -1283,6 +1287,7 @@ class BatchManager:
         the final change event is marshalled to the UI, so the final
         state is observable by the dialog BEFORE the final refresh.
         """
+        was_stopped = bool(self._stop_requested)   # P3.49
         self._running = False
         self._paused = False
         self._stop_requested = False
@@ -1294,6 +1299,7 @@ class BatchManager:
         self._run_jobs = None
         self._summary.finished_at = time.time()
         self._recompute_summary_locked()
+        self._summary.stopped = was_stopped
         logger.info("_finish_batch: completed=%d failed=%d skipped=%d",
                     self._summary.completed, self._summary.failed,
                     self._summary.skipped)
