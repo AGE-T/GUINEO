@@ -33,6 +33,10 @@ from ui.typography import Typography, IconSize, IconColor
 from ui.icon_registry import IconRegistry
 
 
+
+# P3.48: the pencil next to the Scene name (same as the Scene-row pencil).
+EDIT_ICON_PX = 20
+
 class ProjectSceneBar(QWidget):
     """Project and Scene context bar — second 56px navigation row.
 
@@ -170,23 +174,30 @@ class ProjectSceneBar(QWidget):
         self._scene_label.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self._scene_label.setCursor(Qt.CursorShape.PointingHandCursor)
         layout.addWidget(self._scene_label)
+        layout.addSpacing(4)
 
-        # Edit icon button — rendered at IconSize.SM (18px) in a 28x28 container
+        # Edit icon button — 20px pencil in a 28x28 container (P3.48:
+        # same size as the Scene-row pencil).
         self._edit_btn = QToolButton()
-        edit_icon = IconRegistry.icon("edit", size=IconSize.SM, color=IconColor.SECONDARY)
+        edit_icon = IconRegistry.icon("edit", size=EDIT_ICON_PX, color=IconColor.SECONDARY)
         if edit_icon:
             self._edit_btn.setIcon(edit_icon)
-            self._edit_btn.setIconSize(QSize(IconSize.SM, IconSize.SM))
+            self._edit_btn.setIconSize(QSize(EDIT_ICON_PX, EDIT_ICON_PX))
         else:
             self._edit_btn.setText("\u270E")
         self._edit_btn.setFixedSize(28, 28)
         self._edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        # P3.48 fix: padding/margin 0 — the theme's global QToolButton
+        # padding (6px 8px) plus the old 4px margin left an 8px content box
+        # on this 28px button, so Qt shrank the pencil to 8 x 8 px.
         self._edit_btn.setStyleSheet("""
             QToolButton {
                 background-color: transparent;
                 border: none;
+                border-radius: 5px;
                 color: #A0A0A0;
-                margin-left: 4px;
+                padding: 0px;
+                margin: 0px;
             }
             QToolButton:hover {
                 color: #d0bcff;

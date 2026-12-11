@@ -431,11 +431,15 @@ class _SceneRow(QWidget):
             btn.setFixedSize(self._RENAME_BTN_PX, self._RENAME_BTN_PX)
             btn.setToolTip("Rename Scene")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            # P3.48 fix: padding 0 — the theme's QToolButton padding
+            # (6px 8px) shrank the 20px pencil to fit a 12px box.
             btn.setStyleSheet("""
                 QToolButton {
                     background-color: transparent;
                     border: none;
                     border-radius: 5px;
+                    padding: 0px;
+                    margin: 0px;
                 }
                 QToolButton:hover {
                     background-color: #2E2E2E;
@@ -735,6 +739,8 @@ class _CharacterRow(QWidget):
                 background-color: transparent;
                 border: none;
                 border-radius: 4px;
+                padding: 0px;
+                margin: 0px;
             }
             QToolButton:hover {
                 background-color: #3a2222;

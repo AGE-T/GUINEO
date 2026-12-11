@@ -340,5 +340,67 @@ class TestIconsAndKeyboard(unittest.TestCase):
         row.close()
 
 
+# ---------------------------------------------------------------------------
+# P3.48 follow-up: the pencils stayed tiny under the real theme
+# ---------------------------------------------------------------------------
+def _glyph_size(widget):
+    """Bounding box of the pixels that differ from the corner pixel."""
+    img = widget.grab().toImage()
+    bg = img.pixelColor(1, 1)
+    xs, ys = [], []
+    for y in range(img.height()):
+        for x in range(img.width()):
+            c = img.pixelColor(x, y)
+            if (abs(c.red() - bg.red()) + abs(c.green() - bg.green())
+                    + abs(c.blue() - bg.blue())) > 40:
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        return (0, 0)
+    return (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
+
+
+class TestIconsUnderTheme(unittest.TestCase):
+    """The theme's global ``QToolButton { padding: 6px 8px }`` left an
+    8-12 px content box on the 28 px buttons, so Qt shrank the 18-20 px
+    pencil (user report: "extrém pici a ceruza ikon"). Rendered inside a
+    container that carries the REAL theme QSS."""
+
+    def _themed(self, widget):
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        from ui.theme import THEMES, generate_qss
+        host = QWidget()
+        host.setStyleSheet(generate_qss(THEMES["modern-dark"]))
+        QVBoxLayout(host).addWidget(widget)
+        host.resize(600, 60)
+        host.show()
+        _settle()
+        self.addCleanup(host.close)
+        return widget
+
+    def _assert_glyph(self, btn, minimum):
+        w, h = _glyph_size(btn)
+        self.assertGreaterEqual(
+            max(w, h), minimum,
+            "icon rendered at %sx%s px on a %sx%s button" % (
+                w, h, btn.width(), btn.height()))
+
+    def test_scene_bar_pencil(self):
+        from ui.panels.project_scene_bar import ProjectSceneBar
+        bar = self._themed(ProjectSceneBar())
+        self.assertEqual(bar._edit_btn.iconSize().width(), 20)
+        self._assert_glyph(bar._edit_btn, 14)
+
+    def test_scene_row_pencil(self):
+        from ui.panels.project_scene_sidebar import _SceneRow
+        row = self._themed(_SceneRow("s1", "Scene", renameable=True))
+        self._assert_glyph(row._rename_btn, 14)
+
+    def test_character_delete_icon(self):
+        from ui.panels.project_scene_sidebar import _CharacterRow
+        row = self._themed(_CharacterRow("c1", "Narrator", []))
+        self._assert_glyph(row._delete_btn, 11)
+
+
 if __name__ == "__main__":
     unittest.main()
