@@ -58,6 +58,7 @@ from engine.combined_audio import (
     assemble_combined_audio, AssemblySource, AssemblyResult,
     ffmpeg_available, build_combined_output_entry, is_combined_output_stale,
     sanitize_output_filename,
+    same_file_path,
 )
 from engine.logger import get_logger
 from ui.feedback import FeedbackDialog
@@ -899,7 +900,8 @@ class AssembleScenesDialog(QDialog):
             # Inform the user the name was sanitized (no silent rewriting).
             QMessageBox.information(
                 self, "Filename Adjusted",
-                "Path separators are not allowed in the filename.\n"
+                "Folders, the characters < > : \" | ? * and Windows device "
+                "names (CON, NUL, COM1 ...) cannot be used in the filename.\n"
                 "Using: {0}".format(safe_name))
             self._filename_edit.setText(safe_name)
         if not safe_name.lower().endswith(".wav"):
@@ -920,9 +922,9 @@ class AssembleScenesDialog(QDialog):
         output_path = os.path.join(out_dir, safe_name)
 
         # Never overwrite a SOURCE audio file (§47).
-        src_paths = {os.path.abspath(r.audio_path) for r in self._scene_rows
-                     if r.audio_path}
-        if os.path.abspath(output_path) in src_paths:
+        # P3.48: case-insensitive, link-resolved comparison (Windows).
+        if any(same_file_path(output_path, r.audio_path)
+               for r in self._scene_rows if r.audio_path):
             QMessageBox.critical(
                 self, "Unsafe Destination",
                 "The destination would overwrite a source Scene audio "

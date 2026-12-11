@@ -28,9 +28,19 @@ class SettingsDialog(QDialog):
 
     settings_changed = Signal()
 
-    def __init__(self, settings_manager, parent=None):
+    # Combo data value for "System default" (None is stored in settings).
+    SYSTEM_DEFAULT = "__system_default__"
+
+    def __init__(self, settings_manager, parent=None, device_lister=None,
+                 outputs_dir: str = ""):
+        """``device_lister``: callable returning the playback devices
+        (``Engine.list_output_devices``); None = only "System default".
+        ``outputs_dir``: the folder generated audio is written to (shown
+        read-only on the Paths tab)."""
         super().__init__(parent)
         self._settings = settings_manager
+        self._device_lister = device_lister
+        self._outputs_dir = outputs_dir or ""
         self.setWindowTitle("Settings")
         self.resize(600, 500)
         self.setMinimumSize(500, 400)
@@ -147,13 +157,23 @@ class SettingsDialog(QDialog):
         tab = QWidget()
         layout = QFormLayout(tab)
 
-        self._output_dir = QLineEdit()
-        output_browse = QPushButton("Browse...")
-        output_browse.clicked.connect(self._browse_output_dir)
+        # P3.48 (audit): the old editable "Output Directory" was never
+        # read — every save, provenance record and Assemble lookup uses
+        # <app>/outputs — and its Browse button computed the app root
+        # wrongly (ui/ instead of the app folder). Shown read-only now,
+        # with a button that opens the real folder.
+        self._output_dir = QLineEdit(self._outputs_dir or "outputs")
+        self._output_dir.setReadOnly(True)
+        self._output_dir.setToolTip(
+            "Generated audio is always saved in the application's\n"
+            "outputs folder (it moves with the application).")
+        self._open_output_btn = QPushButton("Open Folder")
+        self._open_output_btn.setEnabled(bool(self._outputs_dir))
+        self._open_output_btn.clicked.connect(self._open_output_dir)
         out_row = QHBoxLayout()
         out_row.addWidget(self._output_dir)
-        out_row.addWidget(output_browse)
-        layout.addRow("Output Directory:", out_row)
+        out_row.addWidget(self._open_output_btn)
+        layout.addRow("Output Folder:", out_row)
 
         info = QLabel("All paths are relative to the application directory.\n"
                       "The application is portable - no absolute paths are used.")
@@ -174,6 +194,15 @@ class SettingsDialog(QDialog):
         self._format.addItems(["wav"])
         self._format.setEnabled(False)  # only WAV currently
         layout.addRow("Default Output Format:", self._format)
+
+        # P3.48 #8: playback device. Stored by name + host API (indices
+        # change between restarts); takes effect from the next playback.
+        self._output_device = QComboBox()
+        self._output_device.setToolTip(
+            "Sound card / output used for playback in GUINEO.\n"
+            "Takes effect from the next playback.\n"
+            "If the device is unplugged, the system default is used.")
+        layout.addRow("Output Device:", self._output_device)
 
         # P3.16B: Renamed to clarify this is PLAYBACK volume only (does not
         # affect generated WAV amplitude).
@@ -347,8 +376,8 @@ class SettingsDialog(QDialog):
         self._auto_play.setChecked(gen.auto_play)
         self._normalize.setChecked(gen.normalize_output)
 
-        # Paths
-        self._output_dir.setText(s.get("audio", "output_directory", "outputs"))
+        # Audio output device (P3.48 #8)
+        self._fill_output_devices(s.get("audio", "output_device", None))
 
         # Audio (P3.16B: _audio_auto_play removed — duplicate of generation.auto_play)
         self._volume.setValue(int(s.get("audio", "volume", 1.0) * 100))
@@ -378,9 +407,13 @@ class SettingsDialog(QDialog):
         s.set("application", "theme", self._app_theme.currentText())
         s.set("application", "check_for_model_on_startup", self._check_model.isChecked())
 
-        # Generation
-        from engine.models import GenerationParameters
-        params = GenerationParameters(
+        # Generation — P3.48 (audit): start from the CURRENT parameters so
+        # fields this dialog does not show (seed, Allow SFX, output format)
+        # survive a Save. Building a fresh GenerationParameters reset the
+        # seed to random and Allow SFX to its default.
+        import dataclasses
+        params = dataclasses.replace(
+            s.get_generation_parameters(),
             temperature=float(self._temperature.value()),
             top_p=float(self._top_p.value()),
             top_k=int(self._top_k.value()),
@@ -391,8 +424,8 @@ class SettingsDialog(QDialog):
         )
         s.set_generation_parameters(params)
 
-        # Paths
-        s.set("audio", "output_directory", self._output_dir.text() or "outputs")
+        # Audio output device (P3.48 #8)
+        s.set("audio", "output_device", self.selected_output_device())
 
         # Audio (P3.16B: audio.auto_play removed — duplicate)
         s.set("audio", "volume", self._volume.value() / 100.0)
@@ -433,7 +466,10 @@ class SettingsDialog(QDialog):
                 GenerationParameters().to_dict())
             self._settings.set_section("audio", {
                 "output_directory": "outputs", "default_format": "wav",
-                "auto_play": True, "volume": 1.0})
+                "auto_play": True, "volume": 1.0,
+                "concatenate_silence_ms": 300,
+                "concatenate_randomize": True,
+                "output_device": None})
             self._settings.set_section("performance", {
                 "keep_model_loaded": True,
                 "release_tensors_after_generation": True,
@@ -445,19 +481,57 @@ class SettingsDialog(QDialog):
             self._load_values()
             self.settings_changed.emit()
 
-    def _browse_output_dir(self) -> None:
-        """Open a folder picker for the output directory."""
-        from PySide6.QtWidgets import QFileDialog
+    def _open_output_dir(self) -> None:
+        """Open the real outputs folder in the system file manager."""
         import os
-        current = self._output_dir.text() or "outputs"
-        app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        start_dir = os.path.join(app_root, current)
-        chosen = QFileDialog.getExistingDirectory(
-            self, "Select Output Directory", start_dir)
-        if chosen:
-            # Store as relative path if inside app root
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        if self._outputs_dir and os.path.isdir(self._outputs_dir):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self._outputs_dir))
+
+    # ------------------------------------------------------------------
+    # Output device (P3.48 #8)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def device_label(dev: dict) -> str:
+        api = dev.get("hostapi") or ""
+        return "{0} ({1})".format(dev["name"], api) if api else dev["name"]
+
+    def _fill_output_devices(self, saved) -> None:
+        combo = self._output_device
+        combo.clear()
+        combo.addItem("System default", self.SYSTEM_DEFAULT)
+        devices = []
+        if self._device_lister is not None:
             try:
-                rel = os.path.relpath(chosen, app_root)
-                self._output_dir.setText(rel)
-            except ValueError:
-                self._output_dir.setText(chosen)
+                devices = list(self._device_lister() or [])
+            except Exception:
+                devices = []
+        for dev in devices:
+            label = self.device_label(dev)
+            if dev.get("is_default"):
+                label += "  \u2014 current default"
+            combo.addItem(label, {"name": dev["name"],
+                                  "hostapi": dev.get("hostapi", "")})
+        if not (isinstance(saved, dict) and saved.get("name")):
+            combo.setCurrentIndex(0)
+            return
+        for i in range(1, combo.count()):
+            data = combo.itemData(i)
+            if (data["name"] == saved["name"]
+                    and data["hostapi"] == saved.get("hostapi", "")):
+                combo.setCurrentIndex(i)
+                return
+        # The saved device is not connected now: keep it selectable and
+        # visible instead of silently switching the setting to default.
+        combo.addItem(self.device_label(saved) + "  \u2014 not connected",
+                      {"name": saved["name"],
+                       "hostapi": saved.get("hostapi", "")})
+        combo.setCurrentIndex(combo.count() - 1)
+
+    def selected_output_device(self):
+        """The device to store: ``{"name", "hostapi"}`` or None."""
+        data = self._output_device.currentData()
+        if not isinstance(data, dict):
+            return None
+        return {"name": data["name"], "hostapi": data.get("hostapi", "")}

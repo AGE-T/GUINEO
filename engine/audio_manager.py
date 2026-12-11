@@ -67,6 +67,12 @@ class AudioManager:
         # Master volume (linear gain 0.0 - 1.0). Applied to every new
         # playback; live-adjustable via set_volume() during playback.
         self._volume: float = 1.0
+        # P3.48 #8: chosen playback device, stored by NAME + host API (a
+        # PortAudio index changes between restarts). None = system default.
+        self._output_device: Optional[dict] = None
+        # Called (UI thread: play() runs there) with a user-facing message
+        # when the chosen device is gone and the default is used instead.
+        self._device_notice_callback: Optional[Callable[[str], None]] = None
 
     @property
     def outputs_dir(self) -> str:
@@ -553,6 +559,125 @@ class AudioManager:
     # ------------------------------------------------------------------
     # Playback (seekable, with position tracking)
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Output device (P3.48 #8)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _sounddevice():
+        import sounddevice as sd
+        return sd
+
+    # On Windows every device is listed 3-4 times (MME with names cut at
+    # 31 characters, DirectSound, WASAPI, WDM-KS). DirectSound has the
+    # full names and resamples our 24 kHz mono stream; WASAPI shared mode
+    # refuses it ("Invalid sample rate", measured). One clean list:
+    _PREFERRED_HOSTAPI = "Windows DirectSound"
+    _HIDDEN_DEVICES = {"Primary Sound Driver",
+                       "Microsoft Sound Mapper - Output"}
+
+    def list_output_devices(self) -> list:
+        """The playback devices offered to the user: one entry per device
+        (DirectSound on Windows, otherwise the default device's host API).
+        Dicts with ``name``, ``hostapi``, ``index``, ``is_default``."""
+        devices = self._all_output_devices()
+        if not devices:
+            return []
+        default = next((d for d in devices if d["is_default"]), None)
+        apis = {d["hostapi"] for d in devices}
+        if self._PREFERRED_HOSTAPI in apis:
+            api = self._PREFERRED_HOSTAPI
+        elif default is not None:
+            api = default["hostapi"]
+        else:
+            api = devices[0]["hostapi"]
+        chosen = [dict(d) for d in devices
+                  if d["hostapi"] == api and d["name"] not in self._HIDDEN_DEVICES]
+        if default is not None:
+            # MME cuts names at 31 characters: match by prefix.
+            prefix = default["name"]
+            for d in chosen:
+                d["is_default"] = (d["name"] == prefix
+                                   or d["name"].startswith(prefix))
+        return chosen
+
+    def _all_output_devices(self) -> list:
+        """Every output device of every host API: dicts with ``name``,
+        ``hostapi``, ``index`` and ``is_default``. Empty if sounddevice is
+        missing or the query fails (never raises)."""
+        try:
+            sd = self._sounddevice()
+            devices = sd.query_devices()
+            hostapis = sd.query_hostapis()
+            try:
+                default_out = sd.default.device[1]
+            except Exception:
+                default_out = -1
+        except Exception as exc:
+            logger.warning("audio_manager: device query failed: %s", exc)
+            return []
+        result = []
+        for index, dev in enumerate(devices):
+            try:
+                if int(dev.get("max_output_channels", 0)) <= 0:
+                    continue
+                api_index = int(dev.get("hostapi", -1))
+                api = hostapis[api_index]["name"] if 0 <= api_index < len(hostapis) else ""
+                result.append({
+                    "name": str(dev.get("name", "")),
+                    "hostapi": str(api),
+                    "index": index,
+                    "is_default": index == default_out,
+                })
+            except Exception:
+                continue
+        return result
+
+    def set_output_device(self, spec: Optional[dict]) -> None:
+        """Choose the playback device (``{"name", "hostapi"}``) or None for
+        the system default. Takes effect from the NEXT playback."""
+        if spec and isinstance(spec, dict) and spec.get("name"):
+            self._output_device = {"name": str(spec["name"]),
+                                   "hostapi": str(spec.get("hostapi", ""))}
+        else:
+            self._output_device = None
+
+    def get_output_device(self) -> Optional[dict]:
+        return dict(self._output_device) if self._output_device else None
+
+    def set_device_notice_callback(
+            self, callback: Optional[Callable[[str], None]]) -> None:
+        self._device_notice_callback = callback
+
+    def _notify_device(self, message: str) -> None:
+        logger.warning("audio_manager: %s", message)
+        cb = self._device_notice_callback
+        if cb is not None:
+            try:
+                cb(message)
+            except Exception:
+                pass
+
+    def resolve_output_device(self) -> Optional[int]:
+        """PortAudio index of the chosen device, or None (system default).
+
+        A device that is no longer present resolves to None and the user
+        is told so."""
+        spec = self._output_device
+        if not spec:
+            return None
+        devices = self._all_output_devices()
+        for dev in devices:
+            if dev["name"] == spec["name"] and dev["hostapi"] == spec["hostapi"]:
+                return dev["index"]
+        # Same name under another host API is still the same hardware.
+        for dev in devices:
+            if dev["name"] == spec["name"]:
+                return dev["index"]
+        self._notify_device(
+            "Audio device \"{0}\" is not available — playing on the system "
+            "default device.".format(spec["name"]))
+        return None
+
     def play(self, samples, sample_rate: int = HIGGS_SAMPLE_RATE,
              start_position_sec: float = 0.0) -> None:
         """Play a waveform through the default audio output.
@@ -581,12 +706,32 @@ class AudioManager:
             # updates or natural-finish events.
             self._current_playback.position_callback = self._position_callback
             self._current_playback.finished_callback = self._finished_callback
+            device = self.resolve_output_device()
             try:
                 self._current_playback.start(
-                    arr, sample_rate, start_position_sec)
+                    arr, sample_rate, start_position_sec, device=device)
             except Exception as exc:
-                logger.error("Playback failed to start: %s", exc)
-                self._current_playback = None
+                if device is None:
+                    logger.error("Playback failed to start: %s", exc)
+                    self._current_playback = None
+                    return
+                # P3.48 #8: the chosen device refused the stream (unplugged
+                # between the query and the open, exclusive use, format):
+                # fall back to the system default once.
+                self._notify_device(
+                    "Audio device \"{0}\" could not be opened — playing on "
+                    "the system default device.".format(
+                        (self._output_device or {}).get("name", "?")))
+                try:
+                    self._current_playback.stop()
+                except Exception:
+                    pass
+                try:
+                    self._current_playback.start(
+                        arr, sample_rate, start_position_sec, device=None)
+                except Exception as exc2:
+                    logger.error("Playback failed to start: %s", exc2)
+                    self._current_playback = None
 
     def pause_playback(self) -> None:
         """Pause playback. Use resume_playback() to continue."""
@@ -740,6 +885,7 @@ class _PlaybackHandle:
         self._sample_rate: int = 0
         self._position: int = 0  # current read cursor (in samples)
         self._stream = None  # sd.OutputStream
+        self._device: Optional[int] = None  # P3.48 #8 (None = default)
         self._state: str = "stopped"  # "stopped", "playing", "paused"
         self._lock = threading.RLock()
         self._stop_flag = threading.Event()
@@ -754,10 +900,13 @@ class _PlaybackHandle:
     # Lifecycle
     # ------------------------------------------------------------------
     def start(self, samples, sample_rate: int,
-              start_position_sec: float = 0.0) -> None:
-        """Start playback from a given position."""
+              start_position_sec: float = 0.0,
+              device: Optional[int] = None) -> None:
+        """Start playback from a given position on ``device`` (PortAudio
+        index; None = system default)."""
         import sounddevice as sd
 
+        self._device = device
         self._samples = samples
         self._sample_rate = sample_rate
         self._position = max(
@@ -771,6 +920,7 @@ class _PlaybackHandle:
             channels=1,
             dtype='float32',
             callback=self._audio_callback,
+            device=device,
         )
         self._stream.start()
 
@@ -812,6 +962,7 @@ class _PlaybackHandle:
                     channels=1,
                     dtype='float32',
                     callback=self._audio_callback,
+                    device=self._device,
                 )
                 self._stream.start()
         except Exception as exc:

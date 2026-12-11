@@ -140,7 +140,8 @@ class TestSettingsSingleConnect(unittest.TestCase):
         class FakeSettingsDialog(QObject):
             settings_changed = Signal()
 
-            def __init__(self, settings, parent=None):
+            def __init__(self, settings, parent=None, **kwargs):
+                # P3.48: MainWindow also passes device_lister / outputs_dir.
                 super().__init__(parent)
                 created.append(self)
 

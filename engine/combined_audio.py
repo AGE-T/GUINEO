@@ -340,11 +340,40 @@ def sanitize_output_filename(filename: str) -> str:
     # Remove path separators / nulls that survived (defence in depth).
     for ch in ("/", "\\", "\x00"):
         name = name.replace(ch, "_")
-    name = name.strip()
+    # P3.48 (audit): characters Windows refuses in a file name, and
+    # control characters. Previously they reached the write and failed
+    # with an OS error ("C:" also produced an NTFS alternate data stream
+    # name such as "a:b.wav").
+    name = "".join("_" if (c in _WINDOWS_FORBIDDEN or ord(c) < 32) else c
+                   for c in name)
+    # Windows silently drops trailing dots and spaces.
+    name = name.strip().rstrip(". ")
     # Reject names that are only dots / empty.
     if not name or set(name) <= {".", " "}:
         return ""
+    # Reserved device names (CON, NUL, COM1, ...), also with an
+    # extension ("con.wav"), would open the device instead of a file.
+    stem = name.split(".", 1)[0].strip().upper()
+    if stem in _WINDOWS_RESERVED:
+        name = "_" + name
     return name
+
+
+_WINDOWS_FORBIDDEN = set('<>:"|?*')
+_WINDOWS_RESERVED = (
+    {"CON", "PRN", "AUX", "NUL"}
+    | {"COM%d" % i for i in range(1, 10)}
+    | {"LPT%d" % i for i in range(1, 10)})
+
+
+def same_file_path(a: str, b: str) -> bool:
+    """True when two paths name the same file on this OS (case-insensitive
+    on Windows, symlinks/``..`` resolved). P3.48 (audit): the Assemble
+    dialog compared plain ``abspath`` strings, so ``Scene01.WAV`` vs
+    ``scene01.wav`` slipped past the never-overwrite-a-source guard."""
+    def norm(p):
+        return os.path.normcase(os.path.realpath(os.path.abspath(p)))
+    return norm(a) == norm(b)
 
 
 def assemble_combined_audio(

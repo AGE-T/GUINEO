@@ -797,6 +797,22 @@ class MainWindow(QMainWindow):
             lambda pos, dur: self._playback_position_signal.emit(pos, dur))
         self._engine.set_playback_finished_callback(
             self._playback_finished_signal.emit)
+        # P3.48 #8: the chosen playback device is missing -> the default
+        # device plays; tell the user (play() runs on the UI thread).
+        self._engine.set_output_device_notice_callback(
+            self._on_output_device_notice)
+
+    def _on_output_device_notice(self, message: str) -> None:
+        """P3.48 #8: status-bar note when playback falls back to the
+        system default device. Ignored off the UI thread (logged by the
+        engine either way)."""
+        from PySide6.QtCore import QThread
+        if QThread.currentThread() is not self.thread():
+            return
+        try:
+            self._status_bar.showMessage(message, 8000)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Model loading
@@ -6729,7 +6745,11 @@ class MainWindow(QMainWindow):
         if self._engine is None:
             return
         from ui.panels.settings_dialog import SettingsDialog
-        dialog = SettingsDialog(self._engine._settings, self)
+        import os as _os
+        dialog = SettingsDialog(
+            self._engine._settings, self,
+            device_lister=self._engine.list_output_devices,
+            outputs_dir=_os.path.join(self._engine.app_root, "outputs"))
         dialog.settings_changed.connect(self._on_settings_changed)
         dialog.raise_()
         dialog.activateWindow()

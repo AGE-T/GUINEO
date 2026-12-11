@@ -677,10 +677,30 @@ class Engine:
     # ------------------------------------------------------------------
     # Audio playback
     # ------------------------------------------------------------------
+    # P3.48 #8 — playback output device
+    def list_output_devices(self) -> list:
+        """Playback devices (name, hostapi, index, is_default)."""
+        return self._audio.list_output_devices()
+
+    def set_output_device_notice_callback(self, callback) -> None:
+        """``callback(message)`` when the chosen device is missing and the
+        system default is used instead (runs on the calling thread)."""
+        self._audio.set_device_notice_callback(callback)
+
+    def _apply_output_device_setting(self) -> None:
+        """Read ``audio.output_device`` before each playback, so a change
+        in Settings takes effect from the next playback."""
+        try:
+            spec = self._settings.get("audio", "output_device", None)
+        except Exception:
+            spec = None
+        self._audio.set_output_device(spec if isinstance(spec, dict) else None)
+
     def play_audio(self, path: str) -> None:
         """Play an audio file from the outputs directory."""
         try:
             samples, sr = self._audio.load_wav(path)
+            self._apply_output_device_setting()
             self._audio.play(samples, sr)
             self._event_bus.emit(Event(EventType.PLAYBACK_STARTED, path))
         except Exception as exc:
@@ -695,6 +715,7 @@ class Engine:
         """
         try:
             samples, sr = self._audio.load_wav(path)
+            self._apply_output_device_setting()
             self._audio.play(samples, sr,
                              start_position_sec=start_position_sec)
             self._event_bus.emit(Event(EventType.PLAYBACK_STARTED, path))
