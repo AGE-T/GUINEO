@@ -19,29 +19,36 @@ happens on your machine — no cloud, no telemetry.
 <a id="english"></a>
 
 <a id="whats-new"></a>
-## What's new in P3.45.9
+## What's new in P3.46.2
 
-P3.45.9 is a focused **success-icon sizing correction**: the GUINEO
-"OK" mascot badge on every confirmation/positive-feedback dialog now
-displays at **80 logical pixels** — it read as too small at the previous
-48 despite sufficient available space (80 is the largest of the reviewed
-48/64/80 mock-ups).
+P3.46.2 is the first release of the P3.46 stability round (P3.46.0 –
+P3.46.2). It closes the critical and high findings of the P3.45.9 audit
+that affect everyday use; generation and the Batch workflow are
+unchanged.
 
-- **One constant changed.** `ui/feedback.py::_SUCCESS_ICON_SIZE`: 48 → 80
-  logical pixels. The artwork itself is untouched — byte-identical ok3.png
-  (SHA-256 pinned) — and the resolution mechanism is unchanged: aspect
-  preserved (the 236×234 badge renders as 80×~79, never stretched),
-  high-DPI aware (the physical raster doubles at 2× scaling, the displayed
-  logical size stays 80), cached, with the stock-icon fallback intact.
-- **Verified on the real dialog at runtime** on the modern-dark and light
-  themes plus a 2× display-scaling render: the badge is clearly prominent,
-  undistorted, nothing clips or overlaps, the dialog height is unchanged,
-  and the OK button behaves exactly as before. Error/warning/question and
-  neutral dialogs keep their stock semantic icons.
-- **3 new regression tests** in
-  `tests/test_p3_45_6_closeout_notification_icon.py` (now 20): the 80
-  logical-pixel target pin (a revert to 48/64 fails), the high-DPI logical
-  target, and the real laid-out dialog geometry.
+- **No more lost work on close.** GUINEO now tracks real unsaved changes
+  and asks *Save / Discard / Cancel* when you close the window with
+  unsaved edits. The status bar no longer claims "Changes Saved" after a
+  Scene switch when nothing was written.
+- **Crash-safe saving.** Projects, Scenes, voice profiles, history,
+  presets and settings are written atomically; projects, Scenes and voice
+  profiles keep the previous valid version as `.bak` and are recovered
+  from it (with a notice) if a file is ever damaged.
+- **Text typed at a block boundary is no longer lost.** Text typed at the
+  end or start of a block now belongs to that block, so Generate Long
+  synthesizes it; Generate Long warns before skipping text that belongs
+  to no block.
+- **Portable projects on Windows.** Stored paths are saved in a portable
+  form, so export and re-import keep every audio file and reference.
+- **Pinned model.** The model and its audio codec are pinned to exact
+  revisions and checked file by file (SHA-256) before the model's code
+  runs; the codec now loads offline from `models\`.
+- **New updater.** `update.bat` verifies the release checksum, installs the
+  complete release (assets included), removes obsolete program files,
+  keeps a verified backup and rolls back automatically on error — see
+  [Updating](#updating). **Coming from P3.46.1 or older: extract this ZIP
+  over your GUINEO folder once.**
+- **Test suite green on Windows** (2050 tests).
 
 Older release notes: every phase has its full implementation record under
 `docs/design/` and the dated history in `DEVELOPMENT_LOG.txt`; the
@@ -49,7 +56,7 @@ Older release notes: every phase has its full implementation record under
 
 ## Contents
 
-1. [What's new in P3.45.9](#whats-new)
+1. [What's new in P3.46.2](#whats-new)
 2. [What is GUINEO?](#what-is-guineo)
 3. [Installation](#installation)
 4. [Updating](#updating)
@@ -113,7 +120,8 @@ first run and works offline afterwards.
 version), an NVIDIA GPU with CUDA support, about 12 GB of free disk space,
 and an internet connection for the first run.
 
-1. Download the latest release ZIP (`GUINEO_P3.45.9_current.zip`) from the
+1. Download the latest release ZIP (`GUINEO_P3.46.2_current.zip` and its
+   `.sha256` checksum file) from the
    repository's [Releases page](https://github.com/AGE-T/GUINEO/releases) or
    the `releases/` folder of the
    [GitHub repository](https://github.com/AGE-T/GUINEO) and extract the
@@ -714,7 +722,7 @@ status bar and the Help → About dialog. About also displays the full
 environment (Python, PyTorch, Transformers, Qt, CUDA, GPU, model,
 precision) and offers a **Copy Debug Info** button.
 
-The current development phase is **P3.45.9** (Success-Icon Sizing)
+The current development phase is **P3.46.2** (Stability: updater and pinned model)
 — see [Release history](#release-history).
 
 <a id="release-history"></a>
@@ -722,12 +730,13 @@ The current development phase is **P3.45.9** (Success-Icon Sizing)
 
 A concise summary of the recent development phases. The complete, dated
 history is [`DEVELOPMENT_LOG.txt`](DEVELOPMENT_LOG.txt) (in Hungarian), and
-every delivered version ZIP is preserved in the repository's `releases/`
-folder on [GitHub](https://github.com/AGE-T/GUINEO).
+the most recent release ZIPs (with their `.sha256` checksum files) are
+kept in the repository's `releases/` folder on [GitHub](https://github.com/AGE-T/GUINEO).
 
 | Phase | Focus |
 |---|---|
-| **P3.45.9** (current) | Success-icon display size 48 → 80 logical px (focused correction; artwork verbatim, mechanism unchanged; 20-test icon suite) |
+| **P3.46.2** (current) | Stability round: save on close + honest saved state, crash-safe JSON with `.bak` recovery, block-boundary text ownership, portable stored paths, pinned model/codec revisions (SHA-256), new updater (checksum, full file set, backup + rollback); 2050-test suite green on Windows |
+| P3.45.9 | Success-icon display size 48 → 80 logical px (focused correction; artwork verbatim, mechanism unchanged; 20-test icon suite) |
 | P3.45.8 | Narration-integrity closure: `content_sha` fingerprints, fail-closed Re-add Missing + Scene Combine covered-slot validation; `tests/test_p3_45_8_content_identity_integrity.py` (35 regressions) |
 | P3.45.7 | Success-icon artwork swap (ok3 badge, verbatim) |
 | P3.45.6 | Final stability & narration integrity: stop race, block-range gate, startup restoration, gutter layout, preview/token parity; release cleanup, Combine A–D regressions, notification success icon |

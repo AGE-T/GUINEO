@@ -22,31 +22,39 @@ V3)** modelljére építve. Minden feldolgozás a saját gépeden történik —
 # HU | Magyar
 
 <a id="ujdonsagok"></a>
-## Újdonságok a P3.45.9-ben
+## Újdonságok a P3.46.2-ben
 
-A P3.45.9 fókuszált **sikeres-ikon méretkorrekció**: a GUINEO „OK”
-kabalajelvény a megerősítő/pozitív visszajelzési párbeszédeken mostantól
-**80 logikai pixelen** jelenik meg — a korábbi 48-nál vizuálisan túl
-kicsinek hatott annak ellenére, hogy elegendő hely állt rendelkezésre
-(a 80 az áttekintett 48/64/80 makettek közül a legnagyobb).
+A P3.46.2 a P3.46 stabilitási kör (P3.46.0 – P3.46.2) első kiadása. A
+P3.45.9-es audit mindennapi használatot érintő kritikus és magas
+súlyosságú hibáit zárja le; a generálás és a Batch munkafolyamat nem
+változott.
 
-- **Egy konstans változott.** `ui/feedback.py::_SUCCESS_ICON_SIZE`:
-  48 → 80 logikai pixel. Maga a grafika érintetlen — byte-azonos
-  ok3.png (SHA-256 pin) —, és a feloldási mechanizmus változatlan:
-  méretarány megtartva (a 236×234 jelvény 80×~79-ként jelenik meg,
-  sosem nyújtva), nagy-DPI-tudatos (a fizikai raszter 2× skálánál
-  duplázódik, a megjelenített logikai méret 80 marad), cache-elt,
-  a stock-ikon fallback érintetlen.
-- **A valódi párbeszéden futásidejű ellenőrizve** modern-dark és light
-  témán, plusz egy 2× kijelzőskálás renderen: a jelvény tisztán
-  hangsúlyos, nem torzult, semmi nem vágódik le és nem fed át, a
-  párbeszéd magassága változatlan, az OK gomb pontosan a régi módon
-  viselkedik. A hiba/figyelmeztetés/kérdés és semleges párbeszédek
-  stock szemantikus ikonjai változatlanok.
-- **3 új regressziós teszt** a
-  `tests/test_p3_45_6_closeout_notification_icon.py`-ban (most 20):
-  a 80 logikai pixel célszint pin (48/64-re visszavétel elbukik), a
-  nagy-DPI logikai cél, és a valódi kinézett párbeszédgeometria.
+- **Nincs több elveszett munka bezáráskor.** A GUINEO most a valódi
+  mentetlen változásokat követi, és bezáráskor *Save / Discard / Cancel*
+  kérdést tesz fel. Az állapotsor jelenetváltás után nem írja ki
+  tévesen, hogy „Changes Saved”.
+- **Összeomlásbiztos mentés.** A projektek, jelenetek, hangprofilok,
+  előzmények, presetek és beállítások atomikusan íródnak; a projektek,
+  jelenetek és hangprofilok előző érvényes változata `.bak`-ként
+  megmarad, és sérült fájl esetén abból áll helyre (értesítéssel).
+- **A blokkhatárra gépelt szöveg nem vész el.** A blokk végére vagy
+  elejére gépelt szöveg ahhoz a blokkhoz tartozik, így a Generate Long
+  felolvassa; ha szöveg egyik blokkhoz sem tartozik, a Generate Long
+  előbb figyelmeztet.
+- **Hordozható projektek Windowson.** A tárolt útvonalak hordozható
+  formában mentődnek, így exportálás és újraimportálás után minden
+  hangfájl és referencia megmarad.
+- **Rögzített modell.** A modell és a hangkodek pontos revízióra van
+  rögzítve, és a modell kódjának futtatása előtt fájlonként (SHA-256)
+  ellenőrzésre kerül; a kodek mostantól offline, a `models\` mappából
+  töltődik be.
+- **Új frissítő.** Az `update.bat` ellenőrzi a kiadás ellenőrzőösszegét,
+  a teljes kiadást telepíti (az erőforrásokkal együtt), eltávolítja az
+  elavult programfájlokat, ellenőrzött biztonsági mentést készít, és
+  hiba esetén automatikusan visszaállít — lásd [Frissítés](#frissítés).
+  **P3.46.1-ről vagy régebbiről: ezt a ZIP-et egyszer csomagold ki a
+  GUINEO mappádba.**
+- **A tesztkészlet Windowson zöld** (2050 teszt).
 
 Régebbi kiadási jegyzetek: minden fázis teljes implementációs
 jegyzőkönyve a `docs/design/` mappában és a dátumozott történet a
@@ -55,7 +63,7 @@ táblázat összefoglalja a közeli fázisokat.
 
 ## Tartalom
 
-1. [Újdonságok a P3.45.9-ben](#ujdonsagok)
+1. [Újdonságok a P3.46.2-ben](#ujdonsagok)
 2. [Mi a GUINEO?](#mi-a-guineo)
 3. [Telepítés](#telepítés)
 4. [Frissítés](#frissítés)
@@ -121,7 +129,8 @@ verziót), NVIDIA GPU CUDA-támogatással, kb. 12 GB szabad lemezterület,
 internetkapcsolat az első futtatáshoz.
 
 1. Töltsd le a legújabb kiadás ZIP-jét
-   (`GUINEO_P3.45.9_current.zip`) a tároló
+   (`GUINEO_P3.46.2_current.zip`, a `.sha256`
+   ellenőrzőösszeg-fájllal együtt) a tároló
    [Kiadások oldaláról](https://github.com/AGE-T/GUINEO/releases) vagy a
    [GitHub-tároló](https://github.com/AGE-T/GUINEO) `releases/` mappájából,
    és csomagold ki a GUINEO mappát tetszőleges helyre (pl. `C:\GUINEO`).
@@ -716,7 +725,7 @@ a Help → About ablakban látszik. Az About emellett a teljes környezetet
 mutatja (Python, PyTorch, Transformers, Qt, CUDA, GPU, modell, pontosság),
 és **Copy Debug Info** gombot ad.
 
-A jelenlegi fejlesztési fázis a **P3.45.9** (Sikeres-Ikon Méretezése)
+A jelenlegi fejlesztési fázis a **P3.46.2** (Stabilitás: frissítő és rögzített modell)
 — lásd [Kiadástörténet](#kiadasok).
 
 <a id="kiadasok"></a>
@@ -724,12 +733,13 @@ A jelenlegi fejlesztési fázis a **P3.45.9** (Sikeres-Ikon Méretezése)
 
 A közeli fejlesztési fázisok rövid összefoglalója. A teljes, dátumozott
 történet a [`DEVELOPMENT_LOG.txt`](DEVELOPMENT_LOG.txt) fájlban található,
-és minden leszállított verzió-ZIP megőrzésre került a GitHub-tároló
-`releases/` mappájában: [AGE-T/GUINEO](https://github.com/AGE-T/GUINEO).
+és a legutóbbi kiadási ZIP-ek (a `.sha256` ellenőrzőösszeg-fájlokkal) a GitHub-tároló
+`releases/` mappájában találhatók: [AGE-T/GUINEO](https://github.com/AGE-T/GUINEO).
 
 | Fázis | Téma |
 |---|---|
-| **P3.45.9** (aktuális) | Sikeres-ikon megjelenítési méret 48 → 80 logikai px (fókuszált korrekció; grafika verbatim, mechanizmus változatlan; 20 tesztes ikoncsomag) |
+| **P3.46.2** (aktuális) | Stabilitási kör: mentés bezáráskor + valós mentési állapot, összeomlásbiztos JSON `.bak` helyreállítással, blokkhatár-szöveg tulajdonlása, hordozható tárolt útvonalak, rögzített modell-/kodekrevízió (SHA-256), új frissítő (ellenőrzőösszeg, teljes fájlkészlet, mentés + visszaállítás); 2050 tesztes készlet zöld Windowson |
+| P3.45.9 | Sikeres-ikon megjelenítési méret 48 → 80 logikai px (fókuszált korrekció; grafika verbatim, mechanizmus változatlan; 20 tesztes ikoncsomag) |
 | P3.45.8 | Narráció-integritási zárás: `content_sha` ujjelenyomatok, fail-closed Re-add Missing + Scene Combine fedett-slot validáció; `tests/test_p3_45_8_content_identity_integrity.py` (35 regresszió) |
 | P3.45.7 | Sikeres-ikon grafikacsere (ok3 jelvény, verbatim) |
 | P3.45.6 | Végső stabilitás és narráció-integritás: stop-verseny, blokk-tartomány kapu, indítási visszaállítás, gutter-elrendezés, előnézet/token-paritás; kiadástisztítás, Combine A–D regressziók, értesítési sikeres-ikon |
