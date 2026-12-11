@@ -5534,3 +5534,47 @@ GATE (Windows 11, egy folyamat): 2068 sikeres, 1 xfailed,
 
 P3.47 #1, #2, #4 ITT ÁLL MEG. NYITOTT: #3 Selection / Whole Block
 hatókör — előbb tervdokumentum és jóváhagyott képernyőkép-prototípus.
+
+P3.48 — MUNKAFOLYAMAT 2. KÖR (#8, #9) + DIALÓGUS-JAVÍTÁSOK
+(2026-12-11)
+
+#8 HANGKIMENETI ESZKÖZ VÁLASZTÁSA
+Settings > Audio > Output Device. A választás név + driver (host API)
+alapján tárolódik, nem sorszámmal (az újraindításkor változhat), és a
+következő lejátszástól érvényes. Windowson eszközönként egy bejegyzés
+látszik (DirectSound: teljes név, és a 24 kHz-es hangot átmintázza; a
+WASAPI ezt elutasítja — a gépen mérve). Ha a választott eszköz
+nincs csatlakoztatva vagy nem nyitható meg, a rendszer alapértelmezett
+eszköze szól, és az állapotsor jelzi. A nem csatlakoztatott, elmentett
+eszköz a Settingsben látható marad („not connected”), mentéskor nem
+vész el.
+
+#9 GYORSIKONOK A FELSŐ SORBAN
+A felhasználó választása szerint (B: felső ikonsor) két új ikon az
+Export után: Generation History (óra) és Assemble Scenes (hanghullám).
+A meglévő ablakokat nyitják, a meglévő kezelőkön át; az oldalsáv és a
+menük elérési pontjai változatlanok.
+
+DIALÓGUS-JAVÍTÁSOK (audit)
+- A Settings mentése nullázta a seedet és az Allow SFX-et; most a
+  meglévő paraméterekből indul.
+- Az Output Directory mezőt a program sosem olvasta (minden az
+  <app>/outputs mappába kerül), a Browse gomb pedig rossz app-mappát
+  számolt. Most csak olvasható, a valódi mappát mutatja, Open Folder
+  gombbal.
+- Assemble fájlnév: a Windowson tiltott karakterek, a záró pont/szóköz
+  és a CON/NUL/COM1 nevek kezelése; a forrásfájl-védelem kis- és
+  nagybetűtől függetlenül hasonlít.
+
+FELHASZNÁLÓI JELZÉS: APRÓ CERUZA IKON
+A téma globális QToolButton-paddingje a 28 px-es gombokon 8–12 px-re
+zsugorította a ceruzát (felül a Scene neve mellett és a Scene-sorokon).
+A P3.47 #4 tesztjei téma nélkül futottak, ezért nem vették észre.
+Javítás: padding 0 a kis ikongombokon; új tesztek a valódi témával.
+
+P3.47 #3 (Selection / Whole Block) a felhasználó döntése alapján
+elhalasztva; a terv és a prototípus megmarad.
+
+TESZTEK: tests/test_p3_48_workflow2.py (28) + TestIconsUnderTheme (3).
+GATE (Windows 11, egy folyamat): 2099 sikeres, 1 xfailed,
+49 alteszt, 0 hiba (9 perc 6 mp); mind az öt tools/verify_*.py PASS.

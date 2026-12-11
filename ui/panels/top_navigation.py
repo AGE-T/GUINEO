@@ -304,6 +304,35 @@ class TopNavigation(QWidget):
             self._export_btn.setText("E")
         action_layout.addWidget(self._export_btn)
 
+        # P3.48 #9: quick access to the EXISTING Generation History and
+        # Assemble windows (same handlers as the sidebar History header,
+        # the View/File menus and the sidebar Assemble Audio button).
+        sep2 = QFrame()
+        sep2.setFrameShape(QFrame.Shape.VLine)
+        sep2.setStyleSheet("color: #333333;")
+        sep2.setFixedWidth(1)
+        sep2.setFixedHeight(20)
+        action_layout.addWidget(sep2)
+
+        self._history_btn = IconButton("Generation History (Ctrl+H)")
+        history_icon = IconRegistry.icon("schedule", size=IconSize.LG,
+                                         color=IconColor.DEFAULT)
+        if history_icon:
+            self._history_btn.setIcon(history_icon)
+        else:
+            self._history_btn.setText("H")
+        action_layout.addWidget(self._history_btn)
+
+        self._assemble_btn = IconButton(
+            "Assemble Scenes \u2192 Combined Audio (Ctrl+Shift+A)")
+        assemble_icon = IconRegistry.icon("graphic_eq", size=IconSize.LG,
+                                          color=IconColor.DEFAULT)
+        if assemble_icon:
+            self._assemble_btn.setIcon(assemble_icon)
+        else:
+            self._assemble_btn.setText("A")
+        action_layout.addWidget(self._assemble_btn)
+
         # Generate — large orange gradient CTA
         self._generate_btn = QPushButton()
         gen_icon = IconRegistry.icon("play_arrow", size=IconSize.LG, color=IconColor.WHITE)
@@ -469,6 +498,14 @@ class TopNavigation(QWidget):
     def connect_export(self, callback: Callable) -> None:
         """Connect the Export button click to a callback."""
         self._export_btn.clicked.connect(callback)
+
+    def connect_history(self, callback: Callable) -> None:
+        """P3.48 #9: connect the Generation History icon."""
+        self._history_btn.clicked.connect(callback)
+
+    def connect_assemble(self, callback: Callable) -> None:
+        """P3.48 #9: connect the Assemble Scenes icon."""
+        self._assemble_btn.clicked.connect(callback)
 
     def connect_undo(self, callback: Callable) -> None:
         """Connect the Undo button click to a callback."""

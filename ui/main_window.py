@@ -455,6 +455,9 @@ class MainWindow(QMainWindow):
         # Undo/Redo: delegate to the editor's QTextEdit undo/redo stack.
         # The NarrationEditor wraps a QPlainTextEdit which has built-in
         # undo/redo via document().undo()/document().redo().
+        # P3.48 #9: top-bar quick icons reuse the existing handlers.
+        self._top_nav.connect_history(self._focus_history)
+        self._top_nav.connect_assemble(self._on_assemble_scenes)
         self._top_nav.connect_undo(self._on_undo)
         self._top_nav.connect_redo(self._on_redo)
 

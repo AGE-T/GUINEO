@@ -3593,3 +3593,46 @@ tools/verify_*.py PASS (functional integrity 80/80). New
 
 #1, #2, #4 CLOSED. Open: #3 Selection / Whole Block scope (design doc
 and approved screenshot prototype first).
+
+## P3.48 round — Workflow round 2 (#8, #9) + dialog audit fixes
+
+Design record: `docs/design/P3_48_WORKFLOW2.md`.
+
+### #8 No playback device choice: CLOSED
+
+**Fix**: Settings > Audio > Output Device (stored by name + host API,
+applied from the next playback, DirectSound list on Windows, fallback to
+the system default with a status-bar notice).
+
+### #9 History / Assemble quick icons: CLOSED
+
+**Fix**: two top-bar icons after Export, wired to the existing
+`_focus_history` and `_on_assemble_scenes`.
+
+### Audit: Settings Save reset seed and Allow SFX: CLOSED
+
+### Audit: dead Output Directory + wrong app root in Browse: CLOSED
+
+**Fix**: read-only field showing the real `<app>/outputs`, Open Folder
+button; the never-read setting is no longer written.
+
+### Audit: Assemble filename filter (Windows names, CON, normcase): CLOSED
+
+### User report: tiny pencil icons (top bar, Scene rows): CLOSED
+
+**Root cause**: theme `QToolButton` padding shrank the icon on 28 px
+buttons; P3.47 #4 tests ran without the theme. **Fix**: padding 0 on
+the small icon buttons; themed render tests.
+
+**Gate (Windows 11, one process)**: 2099 passed, 1 xfailed
+(P3.46.0-W1), 49 subtests, 0 failed (9 min 6 s); all five
+tools/verify_*.py PASS (functional integrity 80/80).
+
+### Deferred
+
+P3.47 #3 (Selection / Whole Block scope indicator): the user decided to
+postpone it (2026-12-11). Design and prototype are kept in
+`docs/design/P3_47_3_SCOPE_INDICATOR.md` and
+`docs/design/P3_47_3_scope_prototype.png`. Finding recorded there: a
+text selection never had its own scope; changes always apply to the
+whole block.

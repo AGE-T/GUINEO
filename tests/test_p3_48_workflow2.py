@@ -347,5 +347,66 @@ class TestAssembleFilename(unittest.TestCase):
         self.assertFalse(same_file_path(a, os.path.join(tmp, "Scene02.wav")))
 
 
+class TestTopBarQuickIcons(unittest.TestCase):
+    """#9: Generation History and Assemble icons in the top bar open the
+    EXISTING windows through the existing handlers."""
+
+    @classmethod
+    def setUpClass(cls):
+        from engine.engine import Engine
+        from ui.main_window import MainWindow
+        cls.tmp = tempfile.mkdtemp(prefix="guineo_p348_nav_")
+        cls.calls = []
+        cls._patchers = [
+            patch.object(MainWindow, "_focus_history",
+                         lambda self: cls.calls.append("history")),
+            patch.object(MainWindow, "_on_assemble_scenes",
+                         lambda self: cls.calls.append("assemble")),
+            patch.object(MainWindow, "_offer_model_load", lambda self: None),
+        ]
+        for p in cls._patchers:
+            p.start()
+        cls.engine = Engine(app_root=cls.tmp)
+        cls.win = MainWindow(cls.engine)
+
+    @classmethod
+    def tearDownClass(cls):
+        for p in cls._patchers:
+            p.stop()
+        cls.win.close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        self.calls.clear()
+
+    def test_icons_present_with_tooltips(self):
+        nav = self.win._top_nav
+        self.assertIn("Generation History", nav._history_btn.toolTip())
+        self.assertIn("Assemble Scenes", nav._assemble_btn.toolTip())
+        for btn in (nav._history_btn, nav._assemble_btn):
+            self.assertFalse(btn.icon().isNull())
+            self.assertGreaterEqual(min(btn.width(), btn.height()), 32)
+
+    def test_icons_sit_between_export_and_generate(self):
+        nav = self.win._top_nav
+        lay = nav._export_btn.parentWidget().layout()
+        order = [lay.indexOf(w) for w in (nav._export_btn, nav._history_btn,
+                                          nav._assemble_btn, nav._generate_btn)]
+        self.assertEqual(order, sorted(order))
+
+    def test_history_icon_uses_existing_handler(self):
+        self.win._top_nav._history_btn.click()
+        self.assertEqual(self.calls, ["history"])
+
+    def test_assemble_icon_uses_existing_handler(self):
+        self.win._top_nav._assemble_btn.click()
+        self.assertEqual(self.calls, ["assemble"])
+
+    def test_sidebar_entry_points_still_work(self):
+        self.win._sidebar.open_history_view_requested.emit()
+        self.win._sidebar.assemble_audio_requested.emit()
+        self.assertEqual(self.calls, ["history", "assemble"])
+
+
 if __name__ == "__main__":
     unittest.main()
