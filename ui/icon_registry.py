@@ -267,13 +267,37 @@ class IconRegistry:
         if not renderer.isValid():
             return None
 
-        pixmap = QPixmap(size, size)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        renderer.render(painter)
-        painter.end()
-        return QIcon(pixmap)
+        # P3.47 #4 (audit HiDPI): one raster per device-pixel ratio. A
+        # single size x size pixmap was upscaled (blurred) on 150 % / 200 %
+        # Windows scaling. QIcon picks the raster matching the target
+        # paint device; each one carries its devicePixelRatio so the
+        # LOGICAL size stays ``size``.
+        icon = QIcon()
+        for dpr in cls._device_pixel_ratios():
+            side = max(1, int(round(size * dpr)))
+            pixmap = QPixmap(side, side)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            renderer.render(painter)
+            painter.end()
+            pixmap.setDevicePixelRatio(dpr)
+            icon.addPixmap(pixmap)
+        return icon
+
+    @staticmethod
+    def _device_pixel_ratios():
+        """1.0, 1.5, 2.0 plus every connected screen's own ratio."""
+        ratios = {1.0, 1.5, 2.0}
+        try:
+            from PySide6.QtGui import QGuiApplication
+            app = QGuiApplication.instance()
+            if app is not None:
+                for screen in QGuiApplication.screens():
+                    ratios.add(round(float(screen.devicePixelRatio()), 2))
+        except Exception:  # pragma: no cover - no GUI available
+            pass
+        return sorted(r for r in ratios if 0.5 <= r <= 4.0)
 
     @classmethod
     def _placeholder(cls, size: int, color: str) -> QIcon:

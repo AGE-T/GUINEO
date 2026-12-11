@@ -3553,3 +3553,43 @@ tools/verify_*.py PASS (functional integrity 80/80).
 
 Parts A (model pin) and B (updater) CLOSED. Open: the clean-machine
 P3.45.9 → P3.46.2 test with the real release ZIP (user step).
+
+## P3.47 round — UX round 1 (#1, #2, #4)
+
+Design record: `docs/design/P3_47_UX_ROUND1.md`.
+
+### #1 Active Scene scrolled out of view in the sidebar: CLOSED
+
+**Fix**: `Sidebar.reveal_active_rows()` scrolls the active row of the
+Scene / Character context list and of Recents into view after a Scene
+switch, a list rebuild and a viewport resize; a visible row does not
+move the list.
+
+### #2 No default-voice warning; state leak into a new project: CLOSED
+
+**Root cause (leak)**: `_on_new_project` and the no-Scenes branch of
+`_load_native_project` only cleared the text; the previous Scene's
+voice, emotion, prosody, parameters and blocks stayed in the panels and
+were saved into the new project.
+
+**Fix**: both paths load the new Scene through `_load_scene_state`.
+Friendly view shows an amber warning under the voice card when the
+Scene has no default voice or its voice profile was deleted, with a
+"Select Voice" button.
+
+### #4 Blurry icons on HiDPI, small targets, no keyboard on rows: CLOSED
+
+**Fix**: `IconRegistry` renders one raster per device-pixel ratio
+(1, 1.5, 2 and each screen's own); row action buttons ≥ 28 px; Scene
+and Character rows are focusable, Enter/Space activate, F2 renames, Esc
+cancels the inline Character rename.
+
+**Gate (Windows 11, one process)**: 2068 passed, 1 xfailed
+(P3.46.0-W1), 49 subtests, 0 failed (9 min 0 s); all five
+tools/verify_*.py PASS (functional integrity 80/80). New
+`tests/test_p3_47_ux_round1.py`: 18 tests.
+
+### P3.47 status
+
+#1, #2, #4 CLOSED. Open: #3 Selection / Whole Block scope (design doc
+and approved screenshot prototype first).

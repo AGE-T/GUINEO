@@ -5492,3 +5492,45 @@ KAPU (Windows 11, egy folyamat): 2050 sikeres, 1 xfail (P3.46.0-W1),
 
 P3.46.2 ITT ÁLL MEG. NYITOTT: tiszta gépes próba a valódi kiadási
 ZIP-pel (felhasználói lépés).
+
+P3.47 — UX 1. KÖR (#1, #2, #4)
+(2026-12-11)
+
+#1 AZ AKTÍV JELENET MINDIG LÁTSZIK AZ OLDALSÁVBAN
+HIBA: hosszú listában jelenetváltás, lista-újraépítés vagy
+ablakátméretezés után az aktív sor kicsúszhatott a látható részből.
+JAVÍTÁS: Sidebar.reveal_active_rows() — az aktív sort (Scene /
+Character lista és Recents) a látható részbe görgeti; ha már látszik,
+a lista nem mozdul. Jelenetváltáskor, lista-újraépítéskor és
+átméretezéskor fut.
+
+#2 FIGYELMEZTETÉS ALAPÉRTELMEZETT HANG NÉLKÜL + ÁLLAPOTSZIVÁRGÁS
+HIBA: ha a jelenetnek nem volt hangja (vagy a hangprofilt törölték),
+semmi nem jelezte; a Character-hang nélküli sorok így véletlen hangot
+kaptak. Új projekt létrehozásakor (és jelenet nélküli projekt
+megnyitásakor) csak a szöveg törlődött: az előző jelenet hangja,
+érzelme, prozódiája, paraméterei és blokkjai a panelen maradtak, és a
+következő mentés beírta őket az új projektbe.
+JAVÍTÁS: a Friendly nézetben borostyán figyelmeztetés a hangkártya
+alatt ("No default voice …" / "This Scene's voice no longer exists …")
+"Select Voice" gombbal. Az új projekt első jelenete a
+_load_scene_state-en át töltődik be, mint az új jelenet; csak a
+szerkesztőmódot örökli.
+
+#4 IKONOK, KATTINTÁSI CÉLOK, BILLENTYŰZET
+- Az ikonok minden méretaránynál (1x, 1,5x, 2x és a képernyő saját
+  aránya) élesen renderelődnek; korábban 150 %/200 % skálázásnál
+  elmosódtak.
+- A sorok kis gombjai legalább 28 px-esek (a Character törlés gomb
+  26-ról 28-ra nőtt).
+- A Scene és Character sorok Tab-bal elérhetők, Enter/Szóköz megnyit
+  vagy kiválaszt, F2 átnevez, Esc megszakítja a Character
+  átnevezését. A fókuszált sor kiemelt.
+
+TESZTEK: tests/test_p3_47_ux_round1.py, 18 teszt (a #1 és #2 tesztjei
+a régi kódon elbuknak).
+GATE (Windows 11, egy folyamat): 2068 sikeres, 1 xfailed,
+49 alteszt, 0 hiba (9 perc 0 mp); mind az öt tools/verify_*.py PASS.
+
+P3.47 #1, #2, #4 ITT ÁLL MEG. NYITOTT: #3 Selection / Whole Block
+hatókör — előbb tervdokumentum és jóváhagyott képernyőkép-prototípus.

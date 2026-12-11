@@ -398,7 +398,9 @@ class TestScopeGuard(_SidebarBase):
         row = _CharacterRow("c1", "Engineer", [])
         self.addCleanup(row.deleteLater)
         btn = row._delete_btn
-        self.assertEqual((btn.width(), btn.height()), (26, 26))
+        # P3.47 #4: the delete button grew to the 28 px click target
+        # (ROW_ACTION_BTN_PX); the icon and row metrics are unchanged.
+        self.assertEqual((btn.width(), btn.height()), (28, 28))
         self.assertEqual((btn.iconSize().width(), btn.iconSize().height()),
                          (16, 16))
         self.assertEqual(row.height(), 44)

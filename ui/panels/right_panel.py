@@ -384,6 +384,10 @@ class RightPanel(QWidget):
         self._advanced.set_voice_info(voice)
         self._friendly.set_voice_info(voice)
 
+    def voice_warning_kind(self) -> str:
+        """P3.47 #2: the Friendly default-voice warning state."""
+        return self._friendly.voice_warning_kind()
+
     def populate_voices(self, voices):
         self._advanced.populate_voices(voices)
 
@@ -904,7 +908,75 @@ class FriendlyView(QWidget):
         card_layout.addWidget(self._change_voice_btn)
 
         s_layout.addWidget(self._voice_card)
+
+        # P3.47 #2: missing / deleted default voice warning. Shown under
+        # the card from the LOADED Scene's voice (see set_voice_info).
+        self._voice_warning = QFrame()
+        self._voice_warning.setObjectName("VoiceWarning")
+        self._voice_warning.setStyleSheet(f"""
+            QFrame#VoiceWarning {{
+                background-color: rgba(245, 158, 11, 0.12);
+                border: 1px solid rgba(245, 158, 11, 0.55);
+                border-radius: 8px;
+            }}
+        """)
+        # Text on top, button under it (right-aligned): the right panel
+        # is narrow, a side-by-side button would squeeze the text.
+        warn_layout = QVBoxLayout(self._voice_warning)
+        warn_layout.setContentsMargins(8, 6, 8, 6)
+        warn_layout.setSpacing(4)
+        self._voice_warning_label = QLabel("")
+        self._voice_warning_label.setWordWrap(True)
+        self._voice_warning_label.setFont(Typography.metadata_sm())
+        self._voice_warning_label.setStyleSheet(
+            "color: #F59E0B; background: transparent; border: none;")
+        warn_layout.addWidget(self._voice_warning_label)
+        self._voice_warning_btn = QPushButton("Select Voice")
+        self._voice_warning_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._voice_warning_btn.setFont(Typography.metadata_sm())
+        self._voice_warning_btn.setMinimumHeight(28)
+        self._voice_warning_btn.setStyleSheet("""
+            QPushButton {
+                background-color: transparent;
+                color: #F59E0B;
+                border: 1px solid #F59E0B;
+                border-radius: 6px;
+                padding: 2px 8px;
+            }
+            QPushButton:hover { background-color: rgba(245, 158, 11, 0.18); }
+        """)
+        self._voice_warning_btn.clicked.connect(self.change_voice_clicked.emit)
+        warn_layout.addWidget(self._voice_warning_btn, 0,
+                              Qt.AlignmentFlag.AlignRight)
+        self._voice_warning.setVisible(False)
+        self._voice_warning_kind = ""
+        s_layout.addWidget(self._voice_warning)
         return section
+
+    # P3.47 #2 — wording of the default-voice warning.
+    VOICE_WARNING_TEXT = {
+        "missing": ("No default voice for this Scene. Lines without a "
+                    "Character voice will get a random voice."),
+        "deleted": ("This Scene's voice no longer exists. Lines without a "
+                    "Character voice will get a random voice."),
+    }
+
+    def _update_voice_warning(self, voice) -> None:
+        if voice is not None:
+            kind = ""
+        elif self._voice_id:
+            kind = "deleted"
+        else:
+            kind = "missing"
+        self._voice_warning_kind = kind
+        if not hasattr(self, "_voice_warning"):
+            return
+        self._voice_warning_label.setText(self.VOICE_WARNING_TEXT.get(kind, ""))
+        self._voice_warning.setVisible(bool(kind))
+
+    def voice_warning_kind(self) -> str:
+        """P3.47 #2: "" (voice OK), "missing" or "deleted"."""
+        return self._voice_warning_kind
 
     def _build_emotion_style(self) -> QWidget:
         section = QWidget()
@@ -1756,6 +1828,9 @@ class FriendlyView(QWidget):
             if not self._set_avatar_pixmap(voice):
                 self._set_avatar_text(
                     voice.name[0].upper() if voice.name else "?")
+        # P3.47 #2: callers set the voice id first, then the info; a
+        # None profile with an id means the profile was deleted.
+        self._update_voice_warning(voice)
 
     def _set_avatar_text(self, text: str) -> None:
         self._avatar.setText(text)

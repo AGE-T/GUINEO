@@ -249,6 +249,11 @@ class _NavItemButton(QWidget):
             self._update_style()
 
 
+# P3.47 #4: one click-target token for the small row action buttons
+# (rename pencil, delete): at least 28 x 28 logical px.
+ROW_ACTION_BTN_PX = 28
+
+
 class _SceneRow(QWidget):
     """A row in the Recents or Context list.
 
@@ -278,7 +283,7 @@ class _SceneRow(QWidget):
     # elide budget in _elide_text so the geometry never drifts.
     _STATUS_ICON_PX = 20    # status badge icon + box
     _RENAME_ICON_PX = 20    # rename pencil icon
-    _RENAME_BTN_PX = 28     # rename pencil button (28x28)
+    _RENAME_BTN_PX = ROW_ACTION_BTN_PX  # rename pencil button (28x28)
 
     # P3.11: Scene status → icon name + color mapping.
     # Uses the canonical IconRegistry (Material Symbols Outlined SVGs).
@@ -314,6 +319,8 @@ class _SceneRow(QWidget):
         self._character_id = character_id or ""
         self._is_active = False
         self._is_hovered = False
+        # P3.47 #4: keyboard reachable (Tab), Enter/Space opens, F2 renames.
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         # P3.34: taller, more comfortable rows (user-requested 44-56px
         # band). Two-line rows (with subtitle) get a little extra room.
         if self._subtitle:
@@ -504,7 +511,7 @@ class _SceneRow(QWidget):
             if self._sub_label is not None:
                 self._sub_label.setStyleSheet(
                     "color: #d0bcff; font-size: 12px; opacity: 0.8; border: none; background: transparent;")
-        elif self._is_hovered:
+        elif self._is_hovered or self.hasFocus():
             self.setStyleSheet("""
                 _SceneRow {
                     background-color: rgba(53, 53, 52, 0.5);
@@ -540,6 +547,27 @@ class _SceneRow(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked_signal.emit(self._scene_id)
+
+    # P3.47 #4 — keyboard access
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.clicked_signal.emit(self._scene_id)
+            event.accept()
+            return
+        if key == Qt.Key.Key_F2 and self._rename_btn is not None:
+            self.rename_requested.emit(self._scene_id)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._update_style()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._update_style()
 
     def enterEvent(self, event):
         self._is_hovered = True
@@ -599,6 +627,8 @@ class _CharacterRow(QWidget):
         self._is_active = False
         self._is_hovered = False
         self._editing = False
+        # P3.47 #4: keyboard reachable (Tab), Enter/Space selects, F2 renames.
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFixedHeight(44)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
@@ -645,6 +675,8 @@ class _CharacterRow(QWidget):
         """)
         self._name_edit.returnPressed.connect(self._commit_rename)
         self._name_edit.editingFinished.connect(self._commit_rename_safe)
+        # P3.47 #4: Esc cancels the inline rename.
+        self._name_edit.installEventFilter(self)
         self._name_edit.hide()
         layout.addWidget(self._name_edit, 1)
 
@@ -695,7 +727,7 @@ class _CharacterRow(QWidget):
             self._delete_btn.setIconSize(QSize(16, 16))
         else:
             self._delete_btn.setText("\u2715")
-        self._delete_btn.setFixedSize(26, 26)
+        self._delete_btn.setFixedSize(ROW_ACTION_BTN_PX, ROW_ACTION_BTN_PX)
         self._delete_btn.setToolTip("Delete Character")
         self._delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._delete_btn.setStyleSheet("""
@@ -786,6 +818,37 @@ class _CharacterRow(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self.selected.emit(self._character_id)
 
+    # P3.47 #4 — keyboard access
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.selected.emit(self._character_id)
+            event.accept()
+            return
+        if key == Qt.Key.Key_F2:
+            self.start_rename()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def eventFilter(self, obj, event):
+        from PySide6.QtCore import QEvent as _QEvent
+        if (obj is getattr(self, "_name_edit", None)
+                and event.type() == _QEvent.Type.KeyPress
+                and event.key() == Qt.Key.Key_Escape and self._editing):
+            self._cancel_rename()
+            self.setFocus()
+            return True
+        return super().eventFilter(obj, event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._update_style()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._update_style()
+
     def enterEvent(self, event):
         self._is_hovered = True
         if not self._is_active:
@@ -815,7 +878,7 @@ class _CharacterRow(QWidget):
             self._name_label.setStyleSheet(
                 "color: #d0bcff; font-weight: 600; border: none; "
                 "background: transparent;")
-        elif self._is_hovered:
+        elif self._is_hovered or self.hasFocus():
             self.setStyleSheet("""
                 _CharacterRow {
                     background-color: rgba(53, 53, 52, 0.5);
@@ -1116,6 +1179,8 @@ class Sidebar(QWidget):
         self._scene_list_layout.addStretch()
 
         self._scene_scroll.setWidget(self._scene_container)
+        # P3.47 #1: keep the active row visible after a resize.
+        self._scene_scroll.viewport().installEventFilter(self)
         # The scroll area (with its content) sits INSIDE the static
         # panel surface — stretch 0: the panel never grows to consume
         # the sidebar (P3.6 compact contract).
@@ -1215,6 +1280,8 @@ class Sidebar(QWidget):
         self._context_list_layout.addStretch()
 
         self._context_scroll.setWidget(self._context_container)
+        # P3.47 #1: keep the active row visible after a resize.
+        self._context_scroll.viewport().installEventFilter(self)
         layout.addWidget(self._context_scroll, 1)  # P3.6: STRETCHES to fill
 
         # ---- P3.24 UX Correction: Assemble Audio — prominent bottom action ----
@@ -1581,6 +1648,8 @@ class Sidebar(QWidget):
         # state branch above for the full rationale).
         self._context_container.adjustSize()
         self._context_scroll.updateGeometry()
+        # P3.47 #1: scroll the active row into view.
+        self._schedule_reveal_active()
 
     def _on_character_row_selected(self, character_id: str) -> None:
         """P3.24: a character management row was clicked — select it.
@@ -1750,6 +1819,84 @@ class Sidebar(QWidget):
     # ------------------------------------------------------------------
     # Public API — Scene management
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # P3.47 #1 — keep the active row visible
+    # ------------------------------------------------------------------
+    _REVEAL_MARGIN = 6
+
+    @staticmethod
+    def _row_entity_id(widget):
+        for attr in ("_scene_id", "_character_id"):
+            value = getattr(widget, attr, None)
+            if value:
+                return value
+        return None
+
+    def _find_row(self, layout, entity_id):
+        if not entity_id:
+            return None
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            widget = item.widget() if item is not None else None
+            if widget is not None and self._row_entity_id(widget) == entity_id:
+                return widget
+        return None
+
+    def reveal_active_rows(self) -> None:
+        """Scroll each list so its active row is inside the viewport.
+
+        ``ensureWidgetVisible`` only scrolls when the row is (partly)
+        outside the viewport, so a visible row and the user's own scroll
+        position are left alone. Selection is never changed here.
+        """
+        pairs = (
+            ("_scene_scroll", "_scene_container", "_scene_list_layout",
+             getattr(self, "_active_scene_id", None)),
+            ("_context_scroll", "_context_container", "_context_list_layout",
+             getattr(self, "_context_active_id", None)),
+        )
+        for scroll_name, container_name, layout_name, active in pairs:
+            scroll = getattr(self, scroll_name, None)
+            container = getattr(self, container_name, None)
+            layout = getattr(self, layout_name, None)
+            if scroll is None or container is None or layout is None:
+                continue
+            row = self._find_row(layout, active)
+            if row is None:
+                continue
+            container.adjustSize()
+            scroll.ensureWidgetVisible(row, 0, self._REVEAL_MARGIN)
+
+    def _schedule_reveal_active(self) -> None:
+        """Reveal now, and once more after the layout has settled.
+
+        Freshly inserted rows get their final geometry only after the
+        event loop runs (the same effect P3.34 handles for the panel
+        height), so a single synchronous call can scroll to a stale
+        position. The timer is a child of the sidebar.
+        """
+        self.reveal_active_rows()
+        timer = getattr(self, "_reveal_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(0)
+            timer.timeout.connect(self.reveal_active_rows)
+            self._reveal_timer = timer
+        timer.start()
+
+    def eventFilter(self, obj, event):
+        from PySide6.QtCore import QEvent as _QEvent
+        if event.type() == _QEvent.Type.Resize:
+            # Both scroll areas exist only after __init__ finished; early
+            # resize events during construction are simply ignored.
+            watched = [getattr(self, name, None)
+                       for name in ("_scene_scroll", "_context_scroll")]
+            if all(w is not None for w in watched) and obj in [
+                    w.viewport() for w in watched]:
+                self._schedule_reveal_active()
+        return super().eventFilter(obj, event)
+
     def set_project(self, project: str) -> None:
         """Set the current project name (updates context)."""
         self._current_project = project
@@ -1800,6 +1947,8 @@ class Sidebar(QWidget):
             if item and item.widget() and isinstance(item.widget(), _SceneRow):
                 row = item.widget()
                 row.set_active(row._scene_id == scene_id)
+        # P3.47 #1: the highlighted row must also be on screen.
+        self._schedule_reveal_active()
 
     def _on_scene_clicked(self, scene_id: str) -> None:
         """Handle scene row click."""

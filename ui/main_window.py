@@ -6871,6 +6871,12 @@ class MainWindow(QMainWindow):
         # Create a new Project entity
         new_project = Project(name=name)
         initial_scene = Scene(name="01 Untitled", status="draft")
+        # P3.47 #2: same workflow continuity as New Scene — the editor
+        # mode carries over; nothing else does.
+        try:
+            initial_scene.editor_mode = self._editor.editor_mode_name
+        except Exception:
+            pass
         new_project.add_scene(initial_scene)
 
         # Save to disk via ProjectManager
@@ -6910,7 +6916,12 @@ class MainWindow(QMainWindow):
                 {"id": initial_scene.id, "name": self._current_scene}
             ])
             self._sidebar.set_active_scene(initial_scene.id)
-        self._editor.clear_text()
+        # P3.47 #2 (audit: state leak into a new project): load the new
+        # Scene's (empty) state exactly like New Scene does. Previously
+        # only clear_text() ran, so the previous Scene's voice, emotion,
+        # prosody, parameters and blocks stayed in the panels and the
+        # next save wrote them into the new project.
+        self._load_scene_state(initial_scene)
 
         self._status_bar.showMessage(
             "Project '{0}' created with scene '{1}'".format(
@@ -7176,7 +7187,9 @@ class MainWindow(QMainWindow):
             project.add_scene(default_scene)
             self._active_scene = default_scene
             self._current_scene = default_scene.name
-            self._editor.clear_text()
+            # P3.47 #2: a project without Scenes must not inherit the
+            # previous Scene's state either.
+            self._load_scene_state(default_scene)
 
         # Update UI
         if hasattr(self, "_project_scene_bar"):
