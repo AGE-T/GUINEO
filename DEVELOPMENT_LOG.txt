@@ -5451,3 +5451,44 @@ KAPU (Windows 11, egy folyamat): 2018 sikeres, 1 xfail (P3.46.0-W1),
 35 alteszt, 0 hiba (9 perc 22 mp); mind az öt tools/verify_*.py PASS.
 
 P3.46.2 / A ITT ÁLL MEG. KÖVETKEZŐ: P3.46.2 / B — ÚJ FRISSÍTŐ.
+
+P3.46.2 / B — ÚJ FRISSÍTŐ
+(2026-12-11)
+
+HIBA (audit H1, H2, H3, H12): az update.bat PowerShell 5.1 alatt nem
+működött (hiányzó Add-Type); futás közben felülírta önmagát; a ZIP
+bejegyzéseit ellenőrzés nélkül írta ki (zip-slip), hash-ellenőrzés
+nem volt, és átnevezett ZIP-et várt; csak .py/.txt/.bat/.md/.yaml
+fájlt vett át (az assetek sosem frissültek), a törölt fájlokat nem
+törölte, és nem volt visszaállítás.
+
+JAVÍTÁS:
+- Új tools/guineo_update.py (csak standard library): SHA-256
+  ellenőrzés a <zip>.sha256 vagy checksums.txt alapján; staging
+  mappába bontás bejegyzésenkénti containment-ellenőrzéssel; a teljes
+  fájlkészlet; az upstreamben törölt fájlok törlése (csak a kiadás
+  saját mappáiban vagy az előző telepítési manifest szerint);
+  ellenőrzött biztonsági mentés (_update_backups, az utolsó 3), hiba
+  esetén automatikus visszaállítás.
+- Az update.bat csak indító: a frissítőt %TEMP%-be másolja, onnan
+  futtatja (-I), egyetlen előre beolvasott blokkból; PowerShell nincs.
+- Az adatmappákhoz (settings, voices, projects, outputs, presets,
+  logs, models, venv) nem nyúl.
+- Átmenet P3.46.1-ről vagy régebbiről: egyszer kézzel kibontani a
+  ZIP-et a mappába (README EN/HU/START_HERE).
+
+VALÓDI WINDOWS-PRÓBA (cmd /c update.bat): a P3.45.9 ZIP-ből
+kibontott, szóközös útvonalú telepítés + felhasználói adatok ->
+a mostani fa kiadása: checksum OK, 324 csere + 15 új fájl, kilépési
+kód 0, minden fájl bájtra egyezik, a felhasználói adatok érintetlenek,
+az ideiglenes másolat törölte magát.
+
+TESZTEK: új tests/test_p3_46_2_updater.py (33 teszt, 14 alteszt). A
+P3.37 README/update.bat-tesztek a régi SpeechStudio_clean.zip helyett
+az új szerződést rögzítik.
+
+KAPU (Windows 11, egy folyamat): 2050 sikeres, 1 xfail (P3.46.0-W1),
+49 alteszt, 0 hiba (8 perc 51 mp); mind az öt tools/verify_*.py PASS.
+
+P3.46.2 ITT ÁLL MEG. NYITOTT: tiszta gépes próba a valódi kiadási
+ZIP-pel (felhasználói lépés).

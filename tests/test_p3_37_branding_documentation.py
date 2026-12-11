@@ -203,7 +203,6 @@ class TestDocumentation(unittest.TestCase):
             text = _read(path)
             stripped = text
             for allowed in (
-                "SpeechStudio_clean.zip",          # update process contract
                 "SpeechStudio.py",                 # entry-point file name
                 "development name SpeechStudio",   # EN historical note
                 "development name *SpeechStudio*", # EN historical note (emphasis)
@@ -338,8 +337,10 @@ class TestDocumentation(unittest.TestCase):
         self.assertNotIn("- Dark (default), Light, Synthwave", text)
         self.assertNotIn("100ms crossfade", text)
         self.assertNotIn("auto-concatenation", text)
-        # The update contract keeps its technical file names.
-        self.assertIn("SpeechStudio_clean.zip", text)
+        # P3.46.2: the update takes the release ZIP + its .sha256
+        # unrenamed (the SpeechStudio_clean.zip rename is retired).
+        self.assertNotIn("SpeechStudio_clean.zip", text)
+        self.assertIn(".zip.sha256", text)
         self.assertIn("SpeechStudio.py", text)
         self.assertIn(KOFI_URL, text)
 
@@ -571,18 +572,20 @@ class TestRebrandSafety(unittest.TestCase):
         self.assertIn("GUINEO requires Python", boot)
 
     def test_update_script_keeps_technical_contract(self):
+        # P3.46.2 / B: update.bat is now a thin launcher for
+        # tools/guineo_update.py (audit H1-H3, H12). The GUINEO branding
+        # and the user-data guarantee stay; the old renamed-zip contract
+        # (SpeechStudio_clean.zip, extension filter) is gone on purpose.
         upd = _read(os.path.join(_ROOT, "update.bat"))
-        # User-facing header is GUINEO …
-        self.assertIn("GUINEO Safe Update", upd)
-        self.assertIn("You can now launch GUINEO with launch.bat", upd)
-        # … but the technical contract (zip name, entry point, path strip
-        # rule, preserved-folder list) is untouched.
-        self.assertIn('SpeechStudio_clean.zip', upd)
-        self.assertIn("SpeechStudio.py", upd)
-        self.assertIn("'^SpeechStudio/'", upd)
-        for folder in ("settings/", "voices/", "outputs/", "presets/", "models/"):
-            self.assertIn(folder, upd)
-
+        self.assertIn("GUINEO - Safe Update", upd)
+        self.assertNotIn("SpeechStudio_clean.zip", upd)
+        self.assertIn(r"tools\guineo_update.py", upd)
+        tool = _read(os.path.join(_ROOT, "tools", "guineo_update.py"))
+        self.assertIn("You can now launch GUINEO with launch.bat", tool)
+        self.assertIn('"SpeechStudio.py"', tool)
+        for folder in ("settings", "voices", "outputs", "presets", "models",
+                       "projects"):
+            self.assertIn('"{0}"'.format(folder), tool)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

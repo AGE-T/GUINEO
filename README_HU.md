@@ -149,16 +149,32 @@ fenti linkről, és ellenőrizd, hogy a „Add Python to PATH" be van-e pipálva
 
 Új verzióra frissítés **adatvesztés nélkül**:
 
-1. Töltsd le az új verzió ZIP fájlját a GitHub-tároló `releases/` mappájából
-   ([AGE-T/GUINEO](https://github.com/AGE-T/GUINEO)), és nevezd át
-   **`SpeechStudio_clean.zip`**-re.
-2. Helyezd a GUINEO mappába (a `SpeechStudio.py` mellé).
+1. Töltsd le az új verzió ZIP fájlját (`GUINEO_<verzió>_current.zip`) **és
+   az ellenőrzőösszeg-fájlját** (`GUINEO_<verzió>_current.zip.sha256`) a
+   GitHub-tároló `releases/` mappájából
+   ([AGE-T/GUINEO](https://github.com/AGE-T/GUINEO)). Ne nevezd át őket.
+2. Helyezd mindkettőt a GUINEO mappába (a `SpeechStudio.py` mellé).
 3. Zárd be a futó GUINEO-t.
 4. Futtasd a **`update.bat`** fájlt.
 
-A szkript biztonsági másolatot készít a régi forráskódról, majd **kizárólag
-a forrásfájlokat** cseréli ki. Az összes személyes adata megmarad:
-`settings\`, `voices\`, `outputs\`, `presets\`, `models\`.
+A frissítő (`tools\guineo_update.py`, az `update.bat` indítja):
+
+- ellenőrzi a ZIP SHA-256 ellenőrzőösszegét, sérült vagy ismeretlen fájlt
+  nem telepít;
+- a **teljes** kiadást telepíti, az ikonokkal, betűkészletekkel és egyéb
+  erőforrásokkal együtt, és eltávolítja azokat a programfájlokat, amelyeket
+  az új verzió már nem tartalmaz;
+- minden lecserélt vagy törölt fájlról ellenőrzött biztonsági másolatot
+  készít az `_update_backups\` mappába (az utolsó 3 frissítésről), és hiba
+  esetén automatikusan visszaállítja.
+
+Az összes személyes adat megmarad: `settings\`, `voices\`, `projects\`,
+`outputs\`, `presets\`, `logs\`, `models\` és a `venv\`.
+
+**Frissítés P3.46.1-ről vagy régebbiről (egyszer):** a régi `update.bat` az
+új formátumot nem tudja telepíteni. Zárd be a GUINEO-t, és egyszer csomagold
+ki az új ZIP-et a GUINEO mappába, a fájlokat felülírva (a ZIP nem tartalmaz
+adatmappát). Ettől kezdve az `update.bat`-ot használd.
 
 **Soha ne töröld ki a teljes mappát az újracsomagoláshoz** — mindig az
 `update.bat`-ot használd.

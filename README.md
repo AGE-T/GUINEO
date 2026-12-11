@@ -142,16 +142,30 @@ from the link above and make sure “Add Python to PATH” is ticked.
 
 To update to a new version **without losing your data**:
 
-1. Download the new release ZIP from the repository's `releases/` folder on
-   [GitHub](https://github.com/AGE-T/GUINEO) and rename it to
-   **`SpeechStudio_clean.zip`**.
-2. Place it in the GUINEO folder (next to `SpeechStudio.py`).
+1. Download the new release ZIP (`GUINEO_<version>_current.zip`) **and its
+   checksum file** (`GUINEO_<version>_current.zip.sha256`) from the
+   repository's `releases/` folder on [GitHub](https://github.com/AGE-T/GUINEO).
+   Do not rename them.
+2. Place both in the GUINEO folder (next to `SpeechStudio.py`).
 3. Close GUINEO if it is running.
 4. Run **`update.bat`**.
 
-The script backs up your current source code, then replaces **only the
-source files**. All personal data is preserved: `settings\`, `voices\`,
-`outputs\`, `presets\`, `models\`.
+The updater (`tools\guineo_update.py`, started by `update.bat`):
+
+- verifies the ZIP's SHA-256 checksum and refuses a damaged or unknown file;
+- installs the **complete** release, including icons, fonts and other
+  assets, and removes program files the new version no longer ships;
+- keeps a verified backup of every replaced or removed file in
+  `_update_backups\` (the last 3 updates) and restores it automatically if
+  anything goes wrong.
+
+All personal data is preserved: `settings\`, `voices\`, `projects\`,
+`outputs\`, `presets\`, `logs\`, `models\` and the `venv\`.
+
+**Updating from P3.46.1 or older (once):** the old `update.bat` cannot
+install the new format. Close GUINEO and extract the new ZIP over the
+GUINEO folder once, replacing the files (the ZIP contains no data
+folders). From then on, use `update.bat`.
 
 **Never delete the whole folder and re-extract** — always use `update.bat`.
 

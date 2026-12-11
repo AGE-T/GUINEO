@@ -1,151 +1,73 @@
 @echo off
 REM ============================================================
-REM GUINEO - Safe Source-Only Update Script
-REM ============================================================
+REM  GUINEO - Safe Update (P3.46.2)
+REM ------------------------------------------------------------
+REM  1. Close GUINEO.
+REM  2. Put the downloaded release ZIP (GUINEO_<version>_current.zip)
+REM     AND its checksum file (GUINEO_<version>_current.zip.sha256)
+REM     into this folder.
+REM  3. Double-click update.bat.
 REM
-REM This script updates ONLY the Python source code from the
-REM SpeechStudio_clean.zip, while PRESERVING all your personal
-REM data:
-REM   - settings\settings.json     (theme, project, volume)
-REM   - settings\history\          (all your history entries)
-REM   - voices\                    (your voice profiles)
-REM   - outputs\                   (your generated audio)
-REM   - presets\                   (your saved presets)
-REM   - models\                    (the 8GB Higgs model - DO NOT LOSE!)
+REM  The update is done by tools\guineo_update.py (Python standard
+REM  library only). This script only starts it, from a copy in %TEMP%,
+REM  so no file that is being replaced is running.
 REM
-REM USAGE:
-REM   1. Place SpeechStudio_clean.zip in the SAME folder as this script
-REM      (i.e., in F:\test\SpeechStudioRX\)
-REM   2. Close the GUINEO application if it is running.
-REM   3. Double-click update.bat (or run it from a command prompt).
+REM  It verifies the SHA-256 checksum, installs the complete release
+REM  (code and assets), removes files the release no longer ships,
+REM  keeps a verified backup in _update_backups\ and restores it
+REM  automatically if anything goes wrong.
 REM
-REM The script will:
-REM   - Back up your current source code to _backup_source\ (just in case)
-REM   - Extract ONLY .py, .txt, .bat, .md files from the zip
-REM   - Skip all data folders (settings, voices, outputs, presets, models)
-REM
+REM  Your data is never touched: settings, voices, projects, outputs,
+REM  presets, logs, the model (models\) and the venv.
 REM ============================================================
 
-setlocal enabledelayedexpansion
-
+setlocal
 set "APP_ROOT=%~dp0"
 set "APP_ROOT=%APP_ROOT:~0,-1%"
-set "ZIP_FILE=%APP_ROOT%\SpeechStudio_clean.zip"
-set "BACKUP_DIR=%APP_ROOT%\_backup_source_%date:~-4,4%%date:~-10,2%%date:~-7,2%_%time:~0,2%%time:~3,2%"
+cd /d "%APP_ROOT%"
 
-echo.
-echo ============================================================
-echo  GUINEO Safe Update
-echo ============================================================
-echo  App root: %APP_ROOT%
-echo  Zip file: %ZIP_FILE%
-echo.
-
-REM --- Check that the zip exists ---
-if not exist "%ZIP_FILE%" (
-    echo ERROR: SpeechStudio_clean.zip not found in:
-    echo   %APP_ROOT%
-    echo.
-    echo Place the zip file in the same folder as this script
-    echo and run it again.
-    echo.
+if not exist "%APP_ROOT%\tools\guineo_update.py" (
+    echo [GUINEO] tools\guineo_update.py is missing. This update.bat
+    echo [GUINEO] needs the P3.46.2 or newer install. To move from an
+    echo [GUINEO] older version, extract the new ZIP over this folder
+    echo [GUINEO] once; your data folders are not in the ZIP.
     pause
     exit /b 1
 )
 
-REM --- Check that we're in the right place (SpeechStudio.py should exist) ---
-if not exist "%APP_ROOT%\SpeechStudio.py" (
-    echo ERROR: SpeechStudio.py not found in:
-    echo   %APP_ROOT%
-    echo.
-    echo This script must be placed in the GUINEO application root
-    echo (the folder that contains SpeechStudio.py, engine\, ui\, etc.).
-    echo.
+REM --- Pick a Python: the app venv first, then Python 3.11 ---
+set "PYEXE="
+if exist "%APP_ROOT%\venv\Scripts\python.exe" set "PYEXE=%APP_ROOT%\venv\Scripts\python.exe"
+if not defined PYEXE (
+    py -3.11 --version >nul 2>nul && set "PYEXE=py -3.11"
+)
+if not defined PYEXE (
+    where python >nul 2>nul && set "PYEXE=python"
+)
+if not defined PYEXE (
+    echo [GUINEO] Python was not found. Run launch.bat once first.
     pause
     exit /b 1
 )
 
-echo Step 1: Backing up current source code...
-echo   Backup location: %BACKUP_DIR%
-mkdir "%BACKUP_DIR%" 2>nul
-
-REM Backup source folders (engine, ui, tools, spec, docs, research)
-for %%D in (engine ui tools spec docs research) do (
-    if exist "%APP_ROOT%\%%D" (
-        xcopy "%APP_ROOT%\%%D" "%BACKUP_DIR%\%%D\" /E /I /Q /Y >nul 2>&1
-    )
-)
-
-REM Backup top-level source files
-for %%F in (SpeechStudio.py bootstrap.py requirements.txt launch.bat README_START_HERE.txt) do (
-    if exist "%APP_ROOT%\%%F" copy "%APP_ROOT%\%%F" "%BACKUP_DIR%\%%F" >nul 2>&1
-)
-
-echo   Done.
-echo.
-
-echo Step 2: Extracting source code from zip (data folders preserved)...
-echo   Extracting: .py .txt .bat .md .yaml .json (config only, NOT settings.json)
-echo.
-
-REM Use PowerShell to do a selective extraction — it's more reliable than
-REM the built-in unzip for filtering by extension and excluding paths.
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ErrorActionPreference = 'Stop';" ^
-  "$zip = [System.IO.Compression.ZipFile]::OpenRead('%ZIP_FILE%');" ^
-  "$appRoot = '%APP_ROOT%';" ^
-  "$extracted = 0;" ^
-  "$skipped = 0;" ^
-  "foreach ($entry in $zip.Entries) {" ^
-  "  $name = $entry.FullName;" ^
-  "  if ($name -match '/$') { continue; }" ^
-  "  $rel = $name -replace '^SpeechStudio/', '';" ^
-  "  if (-not $rel) { continue; }" ^
-  "  $skip = $false;" ^
-  "  foreach ($excl in @('settings/', 'voices/', 'outputs/', 'presets/', 'models/', 'logs/', 'temp/', '.cache/', '__pycache__/')) {" ^
-  "    if ($rel -like ($excl + '*')) { $skip = $true; break; }" ^
-  "  }" ^
-  "  if ($skip) { $skipped++; continue; }" ^
-  "  $ext = [System.IO.Path]::GetExtension($name);" ^
-  "  if ($ext -notin @('.py', '.txt', '.bat', '.md', '.yaml', '.yml')) {" ^
-  "    $skipped++; continue;" ^
-  "  }" ^
-  "  $dest = Join-Path $appRoot $rel;" ^
-  "  $destDir = [System.IO.Path]::GetDirectoryName($dest);" ^
-  "  if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null; }" ^
-  "  [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true);" ^
-  "  $extracted++;" ^
-  "}" ^
-  "$zip.Dispose();" ^
-  "Write-Host ('  Extracted: ' + $extracted + ' files');" ^
-  "Write-Host ('  Skipped (data/cache): ' + $skipped + ' files');"
-
+REM --- Run the updater from a temporary copy ---
+set "UPD=%TEMP%\guineo_update_%RANDOM%%RANDOM%.py"
+copy /y "%APP_ROOT%\tools\guineo_update.py" "%UPD%" >nul
 if errorlevel 1 (
-    echo.
-    echo ERROR: Extraction failed. See the messages above.
-    echo Your source code backup is at: %BACKUP_DIR%
-    echo.
+    echo [GUINEO] Could not copy the updater to %TEMP%.
     pause
     exit /b 1
 )
 
-echo.
-echo ============================================================
-echo  Update complete!
-echo ============================================================
-echo.
-echo  Your personal data was preserved:
-echo    - settings\settings.json  (theme, project, volume)
-echo    - settings\history\       (history entries)
-echo    - voices\                 (voice profiles)
-echo    - outputs\                (generated audio)
-echo    - presets\                (saved presets)
-echo    - models\                 (the Higgs model)
-echo.
-echo  Source code backup: %BACKUP_DIR%
-echo  (safe to delete after you verify the update works)
-echo.
-echo  You can now launch GUINEO with launch.bat
-echo.
-pause
-endlocal
+REM The whole block below is parsed BEFORE it runs, so cmd never reads
+REM this file again after the updater has replaced it (audit H2).
+REM The temporary copy deletes itself (--remove-self); "exit /b" returns
+REM the updater's own exit code.
+(
+    if "%PYEXE%"=="py -3.11" (
+        py -3.11 -I "%UPD%" --app-root "%APP_ROOT%" --pause --remove-self
+    ) else (
+        "%PYEXE%" -I "%UPD%" --app-root "%APP_ROOT%" --pause --remove-self
+    )
+    exit /b
+)

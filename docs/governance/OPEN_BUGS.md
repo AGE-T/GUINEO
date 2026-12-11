@@ -3525,7 +3525,31 @@ torch/transformers import and passes the pinned local codec as
 tools/verify_*.py PASS (functional integrity 80/80). New
 `tests/test_p3_46_2_model_pin.py`: 29 tests.
 
+## P3.46.2 round — audit H1, H2, H3, H12: the new updater
+
+Design record: `docs/design/P3_46_2_UPDATER.md`.
+
+### Audit H1, H2, H3, H12 — broken, unsafe, incomplete update.bat: CLOSED
+
+**Root cause**: a PowerShell one-liner without `Add-Type` (fails on PS
+5.1), extracting over the running `.bat`, with no containment or
+checksum check, an extension filter that never shipped assets, no
+upstream deletion and no rollback.
+
+**Fix**: new stdlib-only `tools/guineo_update.py` — SHA-256 against
+`<zip>.sha256` / `checksums.txt`; staged extraction with per-entry
+containment (no `..`, absolute, drive, symlink entries); full file set;
+upstream deletions limited to the release's own folders or the previous
+install manifest; verified backup in `_update_backups/` (last 3) and
+automatic rollback. `update.bat` only starts a `%TEMP%` copy of it from
+one pre-parsed block. User data folders are never touched. Transition
+from P3.46.1 or older: extract the ZIP over the folder once (READMEs).
+
+**Gate (Windows 11, one process)**: 2050 passed, 1 xfailed
+(P3.46.0-W1), 49 subtests, 0 failed (8 min 51 s); all five
+tools/verify_*.py PASS (functional integrity 80/80).
+
 ### P3.46.2 status
 
-Part A (model pin) CLOSED. Part B — the new updater (audit H1–H3, H12)
-— is next.
+Parts A (model pin) and B (updater) CLOSED. Open: the clean-machine
+P3.45.9 → P3.46.2 test with the real release ZIP (user step).

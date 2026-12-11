@@ -49,21 +49,29 @@ SUBSEQUENT RUNS:
 HOW TO UPDATE (IMPORTANT):
   To update GUINEO to a new version WITHOUT losing your data:
 
-  1. Download the new version ZIP and rename it to SpeechStudio_clean.zip
-  2. Place it in the GUINEO folder (next to SpeechStudio.py)
+  1. Download the new version ZIP (GUINEO_<version>_current.zip) AND its
+     checksum file (GUINEO_<version>_current.zip.sha256). Do not rename.
+  2. Place both in the GUINEO folder (next to SpeechStudio.py)
   3. Close the GUINEO application if it is running
   4. Double-click update.bat
 
-  The update script:
-  - Backs up your current source code (to _backup_source_*)
-  - Extracts ONLY the .py/.txt/.bat/.md/.yaml source files
+  The updater:
+  - Verifies the ZIP's SHA-256 checksum (refuses a damaged file)
+  - Installs the complete release (code AND icons/fonts/assets) and
+    removes program files the new version no longer ships
+  - Keeps a verified backup in _update_backups\ (last 3 updates) and
+    restores it automatically if anything goes wrong
   - PRESERVES your personal data:
       * settings\settings.json  (theme, project, volume, window layout)
       * settings\history\       (history entries)
       * voices\                 (voice profiles)
+      * projects\               (your projects)
       * outputs\                (generated audio)
       * presets\                (saved presets)
       * models\                 (the ~9 GB Higgs model)
+
+  Updating from P3.46.1 or older (once): extract the new ZIP over the
+  GUINEO folder, replacing the files. From then on, use update.bat.
   - NEVER delete the whole folder and re-extract! Use update.bat.
 
 KEYBOARD SHORTCUTS:
