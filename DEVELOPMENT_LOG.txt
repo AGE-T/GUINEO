@@ -5672,3 +5672,14 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Összefűzés után a legutolsó hang jelenjen meg az alsó lejátszó sávban.
 - Az alsó lejátszó sávban látszódjon az épp betöltött fájl neve, a
   letisztult dizájnhoz illő formában.
+
+2026-12-13 — Egységes szerkesztő-eszközsáv (felhasználói kérés)
+- A nézetváltó (Plain Text / Narration Blocks / Preview) egyetlen
+  szegmentált kapcsoló lett.
+- A Raw, a keresés (nagyító ikon az emoji helyett), a Re-detect és az
+  All Scenes egységes sötétszürke hátteret kapott, mert a mozgó háttér
+  előtt az átlátszó gombok nehezen olvashatók voltak.
+- Minden elem 28 px magas, 8 px lekerekítésű; csak a két generáló gomb
+  színes. A működés nem változott.
+- Ellenőrzés: a 10 érintett tesztfájl zöld (383); a teljes tesztkört a
+  felhasználó kérésére nem futtattuk (csak stílusmódosítás).

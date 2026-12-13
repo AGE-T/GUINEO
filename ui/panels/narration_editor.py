@@ -932,6 +932,56 @@ class BlockAwarePlainTextEdit(CodeEditor):
     # the _BlockGutterWidget handles all painting and click handling.
 
 
+TOOLBAR_CONTROL_H = 28
+
+# One stylesheet for the editor toolbar (user request 2026-12-13). Tools
+# sit on a solid dark grey so their labels stay readable over the moving
+# ambient background; only the two generate actions carry colour.
+EDITOR_TOOLBAR_QSS = """
+QWidget#EditorToolbar { background: transparent; }
+QFrame#ModeSwitch {
+    background: #1C1C1C; border: 1px solid #3A3A3A; border-radius: 8px;
+}
+QPushButton#ModeSegment {
+    background: transparent; color: #B8B8B8; border: none;
+    border-radius: 6px; padding: 0 12px; font-size: 12px; font-weight: 600;
+}
+QPushButton#ModeSegment:hover { color: #FFFFFF; background: #2A2A2A; }
+QPushButton#ModeSegment:checked { background: #CDB8F5; color: #24183F; }
+QPushButton#ToolButton, QToolButton#ToolButton {
+    background: #262626; color: #E8E8E8; border: 1px solid #3A3A3A;
+    border-radius: 8px; padding: 0 10px; font-size: 12px; font-weight: 600;
+}
+QToolButton#ToolButton { padding: 0; }
+QPushButton#ToolButton:hover, QToolButton#ToolButton:hover {
+    background: #303030; border-color: #4A4A4A;
+}
+QPushButton#ToolButton:checked, QToolButton#ToolButton:checked {
+    background: #CDB8F5; color: #24183F; border-color: #CDB8F5;
+}
+QFrame#ToolbarDivider { background: #4A4A4A; border: none; }
+QPushButton#PrimaryAction {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #F97316, stop:1 #EA580C);
+    color: #FFFFFF; border: none; border-radius: 8px;
+    padding: 0 14px; font-size: 12px; font-weight: 700;
+}
+QPushButton#PrimaryAction:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #FB8A3C, stop:1 #F06A1E);
+}
+QPushButton#SecondaryAction {
+    background: #262626; color: #FFFFFF; border: 2px solid #F97316;
+    border-radius: 8px; padding: 0 12px; font-size: 12px; font-weight: 700;
+}
+QPushButton#SecondaryAction:hover { background: #33251B; }
+QPushButton#PrimaryAction:disabled, QPushButton#SecondaryAction:disabled,
+QPushButton#ToolButton:disabled {
+    background: #2A2A2A; color: #666666; border: 1px solid #3A3A3A;
+}
+"""
+
+
 class NarrationEditor(QWidget):
     """The main prompt editor with three modes."""
 
@@ -998,63 +1048,89 @@ class NarrationEditor(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # Mode toggle bar
-        mode_bar = QHBoxLayout()
+        # Editor toolbar (user request 2026-12-13): one style for the whole
+        # bar instead of radio buttons, a checkbox, an emoji and three
+        # different button styles. Three groups, every control 28 px high
+        # with an 8 px radius: a segmented view switch, the tools on a
+        # solid dark-grey background (the ambient background behind the
+        # bar moves, so transparent buttons were hard to read), and the
+        # two generate actions. Behaviour and attribute names unchanged.
+        from PySide6.QtCore import QSize
+        from ui.icon_registry import IconRegistry
+        bar = QWidget()
+        bar.setObjectName("EditorToolbar")
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        bar.setStyleSheet(EDITOR_TOOLBAR_QSS)
+        mode_bar = QHBoxLayout(bar)
         mode_bar.setContentsMargins(8, 8, 8, 8)
-        mode_bar.setSpacing(16)
+        mode_bar.setSpacing(8)
+
+        def _icon(name, color="#E8E8E8"):
+            ic = IconRegistry.icon(name, size=16, color=color)
+            return ic if ic and not ic.isNull() else None
+
+        def _toggle_icon(name):
+            """Light icon when off, dark when checked (lavender fill)."""
+            from PySide6.QtGui import QIcon
+            off, on = _icon(name), _icon(name, "#24183F")
+            if off is None or on is None:
+                return None
+            ic = QIcon()
+            ic.addPixmap(off.pixmap(16, 16), QIcon.Mode.Normal, QIcon.State.Off)
+            ic.addPixmap(on.pixmap(16, 16), QIcon.Mode.Normal, QIcon.State.On)
+            return ic
+
+        def _sized(btn):
+            btn.setFixedHeight(TOOLBAR_CONTROL_H)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            return btn
 
         self._mode_group = QButtonGroup(self)
         self._mode_group.setExclusive(True)
+        switch = QFrame()
+        switch.setObjectName("ModeSwitch")
+        switch.setFixedHeight(TOOLBAR_CONTROL_H + 4)
+        sw_lay = QHBoxLayout(switch)
+        sw_lay.setContentsMargins(2, 2, 2, 2)
+        sw_lay.setSpacing(2)
 
-        # Mode tabs use Typography.body_lg() (16px) + DemiBold for prominence.
-        # Previously they used the default QRadioButton font (small, thin).
-        self._plain_btn = QRadioButton("Plain Text")
+        def _segment(text, mode):
+            btn = _sized(QPushButton(text))
+            btn.setObjectName("ModeSegment")
+            btn.setCheckable(True)
+            self._mode_group.addButton(btn, mode)
+            sw_lay.addWidget(btn)
+            return btn
+
+        self._plain_btn = _segment("Plain Text", self.MODE_PLAIN)
+        self._blocks_btn = _segment("Narration Blocks", self.MODE_BLOCKS)
+        self._preview_btn = _segment("Preview", self.MODE_PREVIEW)
+        # Checked before the signals are wired, as before: the editor
+        # widgets do not exist yet.
         self._plain_btn.setChecked(True)
-        self._plain_btn.setFont(Typography.body_lg())
-        self._plain_btn.setStyleSheet(
-            f"QRadioButton {{ color: {Palette.TEXT_PRIMARY}; font-weight: 600; spacing: 6px; }}"
-            f"QRadioButton::indicator {{ width: 16px; height: 16px; }}"
-        )
-        self._plain_btn.toggled.connect(
-            lambda checked: checked and self._set_mode(self.MODE_PLAIN))
-        self._mode_group.addButton(self._plain_btn, self.MODE_PLAIN)
-        mode_bar.addWidget(self._plain_btn)
-
-        self._blocks_btn = QRadioButton("Narration Blocks")
-        self._blocks_btn.setFont(Typography.body_lg())
-        self._blocks_btn.setStyleSheet(
-            f"QRadioButton {{ color: {Palette.TEXT_PRIMARY}; font-weight: 600; spacing: 6px; }}"
-            f"QRadioButton::indicator {{ width: 16px; height: 16px; }}"
-        )
-        self._blocks_btn.toggled.connect(
-            lambda checked: checked and self._set_mode(self.MODE_BLOCKS))
-        self._mode_group.addButton(self._blocks_btn, self.MODE_BLOCKS)
-        mode_bar.addWidget(self._blocks_btn)
-
-        self._preview_btn = QRadioButton("Preview")
-        self._preview_btn.setFont(Typography.body_lg())
-        self._preview_btn.setStyleSheet(
-            f"QRadioButton {{ color: {Palette.TEXT_PRIMARY}; font-weight: 600; spacing: 6px; }}"
-            f"QRadioButton::indicator {{ width: 16px; height: 16px; }}"
-        )
-        self._preview_btn.toggled.connect(
-            lambda checked: checked and self._set_mode(self.MODE_PREVIEW))
-        self._mode_group.addButton(self._preview_btn, self.MODE_PREVIEW)
-        mode_bar.addWidget(self._preview_btn)
+        for btn, mode in ((self._plain_btn, self.MODE_PLAIN),
+                          (self._blocks_btn, self.MODE_BLOCKS),
+                          (self._preview_btn, self.MODE_PREVIEW)):
+            btn.toggled.connect(
+                lambda checked, m=mode: checked and self._set_mode(m))
+        mode_bar.addWidget(switch)
 
         mode_bar.addStretch()
 
         # NOTE: The "Read Tokens" button and its signal have been REMOVED.
         # The current UX is Managed Mode (SpeechStudio owns prompt state)
-        # vs Raw Mode (user owns prompt state). There is no "import inline
-        # tokens into semantic state" workflow. Users who want literal
-        # Higgs tokens must use Raw Mode. See ADR 003 §1 and §8.
+        # vs Raw Mode (user owns prompt state). See ADR 003 §1 and §8.
 
-        # Raw-mode checkbox: when checked, the user is editing the literal
-        # Higgs prompt (no block detection, no PromptBuilder involvement).
-        self._raw_mode_cb = QCheckBox("Raw Mode")
+        # Raw mode toggle: when on, the user is editing the literal Higgs
+        # prompt (no block detection, no PromptBuilder involvement).
+        self._raw_mode_cb = _sized(QPushButton(" Raw"))
+        self._raw_mode_cb.setObjectName("ToolButton")
+        self._raw_mode_cb.setCheckable(True)
+        if _toggle_icon("code"):
+            self._raw_mode_cb.setIcon(_toggle_icon("code"))
+            self._raw_mode_cb.setIconSize(QSize(16, 16))
         self._raw_mode_cb.setToolTip(
-            "Edit the literal Higgs prompt (no block detection).\n"
+            "Raw Mode: edit the literal Higgs prompt (no block detection).\n"
             "Use this for advanced users who want full control over tokens.\n\n"
             "Effect on Generate Long:\n"
             "  When Raw Mode is ON, the Long Narration splitter will NOT\n"
@@ -1068,68 +1144,60 @@ class NarrationEditor(QWidget):
         mode_bar.addWidget(self._raw_mode_cb)
 
         # Search button (toggles the SearchReplaceBar)
-        self._search_btn = QToolButton()
-        self._search_btn.setText("\U0001f50d")
+        self._search_btn = _sized(QToolButton())
+        self._search_btn.setObjectName("ToolButton")
+        self._search_btn.setFixedWidth(TOOLBAR_CONTROL_H)
+        if _toggle_icon("search"):
+            self._search_btn.setIcon(_toggle_icon("search"))
+            self._search_btn.setIconSize(QSize(16, 16))
+        else:
+            self._search_btn.setText("\u2315")
         self._search_btn.setToolTip("Show search/replace bar (Ctrl+F)")
         self._search_btn.setCheckable(True)
         self._search_btn.clicked.connect(self._on_toggle_search)
         mode_bar.addWidget(self._search_btn)
 
-        self._analyze_btn = QPushButton("Re-detect")
+        self._analyze_btn = _sized(QPushButton(" Re-detect"))
+        self._analyze_btn.setObjectName("ToolButton")
+        if _icon("refresh"):
+            self._analyze_btn.setIcon(_icon("refresh"))
+            self._analyze_btn.setIconSize(QSize(16, 16))
         self._analyze_btn.setVisible(False)
         self._analyze_btn.clicked.connect(self._on_analyze_again)
         mode_bar.addWidget(self._analyze_btn)
 
-        # Generate Long Narration button — orange gradient CTA
-        self._generate_long_btn = QPushButton("▶ Generate Long")
+        divider = QFrame()
+        divider.setObjectName("ToolbarDivider")
+        divider.setFixedSize(1, 18)
+        mode_bar.addWidget(divider)
+
+        # Generate Long Narration button — orange CTA
+        self._generate_long_btn = _sized(QPushButton(" Generate Long"))
+        self._generate_long_btn.setObjectName("PrimaryAction")
+        if _icon("play_arrow", "#FFFFFF"):
+            self._generate_long_btn.setIcon(_icon("play_arrow", "#FFFFFF"))
+            self._generate_long_btn.setIconSize(QSize(16, 16))
         self._generate_long_btn.setToolTip(
             "Split text into safe parts and generate all at once.\n"
             "Each part gets 0.5s silence at the end.")
-        self._generate_long_btn.setStyleSheet(
-            "QPushButton {{"
-            "  background: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
-            "    stop:0 #F97316, stop:1 #EA580C);"
-            "  color: #FFFFFF;"
-            "  border: none;"
-            "  border-radius: 8px;"
-            "  padding: 8px 16px;"
-            "  font-weight: bold;"
-            "}}"
-            "QPushButton:hover {{"
-            "  opacity: 0.9;"
-            "}}"
-            "QPushButton:pressed {{"
-            "  opacity: 0.8;"
-            "}}"
-            "QPushButton:disabled {{"
-            "  background-color: {bg_surface};"
-            "  color: {text_disabled};"
-            "  border: 1px solid {border};"
-            "}}".format(
-                bg_surface=Palette.BG_SURFACE,
-                text_disabled=Palette.TEXT_DISABLED,
-                border=Palette.BORDER))
         self._generate_long_btn.clicked.connect(
             self.generate_long_requested.emit)
         mode_bar.addWidget(self._generate_long_btn)
 
         # P3.49: Scene chain — every Scene of the project, in order.
-        self._generate_all_btn = QPushButton("\u25b6\u25b6 All Scenes")
+        self._generate_all_btn = _sized(QPushButton(" All Scenes"))
+        self._generate_all_btn.setObjectName("SecondaryAction")
+        if _icon("skip_next", "#FFFFFF"):
+            self._generate_all_btn.setIcon(_icon("skip_next", "#FFFFFF"))
+            self._generate_all_btn.setIconSize(QSize(16, 16))
         self._generate_all_btn.setToolTip(
             "Generate All Scenes (Ctrl+Shift+G): every Scene with all its "
             "blocks, one after another.")
-        self._generate_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._generate_all_btn.setStyleSheet(
-            "QPushButton { background: transparent; color: #FFFFFF;"
-            " border: 2px solid #F97316; border-radius: 8px;"
-            " padding: 3px 11px; font-weight: 600; }"
-            "QPushButton:hover { background: rgba(249,115,22,0.16); }"
-            "QPushButton:disabled { color: #555555; border-color: #444444; }")
         self._generate_all_btn.clicked.connect(
             self.generate_all_scenes_requested.emit)
         mode_bar.addWidget(self._generate_all_btn)
 
-        layout.addLayout(mode_bar)
+        layout.addWidget(bar)
 
         # P3.20: Block action toolbar REMOVED — was duplicate of the
         # properties panel buttons + context menu. All functions remain

@@ -358,3 +358,22 @@ text and a 2 px orange border.
 Gate: 2166 passed, 1 xfailed, 49 subtests (9 min 06 s); all five
 tools/verify_*.py PASS. After the button change: the 10 Assemble/button
 test files, 382 passed.
+
+### 7.6 Unified editor toolbar (user request 2026-12-13)
+
+One stylesheet (`EDITOR_TOOLBAR_QSS`, `narration_editor.py`) for the bar
+above the editor; every control 28 px high, 8 px radius, 12 px text:
+- view switch: the three radio buttons became one segmented control
+  (checkable buttons in the same exclusive `QButtonGroup`);
+- tools on a solid dark grey (#262626) — the ambient background moves,
+  transparent buttons were hard to read: Raw (checkable button with a
+  code icon, replaces the checkbox), Search (search icon instead of the
+  emoji), Re-detect (refresh icon); checked tools turn lavender with a
+  dark icon;
+- divider, then Generate Long (orange gradient) and All Scenes (dark
+  grey, 2 px orange border, white text).
+New icons `search.svg` and `code.svg` come from the same Material Symbols
+Outlined set as the existing ones. Attribute names and behaviour are
+unchanged. Screenshot: `P3_49_editor_toolbar.png`. Checked with the 10
+toolbar-related test files (383 passed); the full suite was not rerun
+for this style-only change (user's instruction).
