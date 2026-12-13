@@ -805,3 +805,88 @@ class TestCpuModeWarning(unittest.TestCase):
         import inspect
         src = inspect.getsource(ModelManager)
         self.assertIn("device=(device or \"\")", src)
+
+
+# ---------------------------------------------------------------------------
+def _load_bootstrap():
+    import importlib.util
+    saved = dict(os.environ)
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "guineo_bootstrap_p349", os.path.join(
+                os.path.dirname(__file__), "..", "bootstrap.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+class TestBootstrapGpuDetection(unittest.TestCase):
+    """2026-12-13: driver 621.14 prints a new nvidia-smi header; the old
+    parser found nothing and the CPU build of PyTorch was installed on an
+    RTX 5070 machine."""
+
+    NEW = ("| NVIDIA-SMI 621.14                 KMD Version: 621.14        "
+           "CUDA UMD Version: 13.5     |\n")
+    OLD = ("| NVIDIA-SMI 545.84       Driver Version: 545.84       "
+           "CUDA Version: 12.3     |\n")
+
+    @classmethod
+    def setUpClass(cls):
+        import logging
+        cls.b = _load_bootstrap()
+        cls.log = logging.getLogger("p349-bootstrap-test")
+
+    def test_parse_new_and_old_header(self):
+        self.assertEqual(self.b._parse_nvidia_smi_header(self.NEW),
+                         ("621.14", (13, 5)))
+        self.assertEqual(self.b._parse_nvidia_smi_header(self.OLD),
+                         ("545.84", (12, 3)))
+        self.assertEqual(self.b._parse_nvidia_smi_header("garbage"),
+                         (None, None))
+
+    def _detect(self, header, query_rows=None):
+        def fake_run(cmd, **kw):
+            if cmd == ["nvidia-smi"]:
+                return SimpleNamespace(returncode=0, stdout=header)
+            field = cmd[1].split("=", 1)[1]
+            row = (query_rows or {}).get(field)
+            return SimpleNamespace(returncode=0 if row else 1,
+                                   stdout=(row or "") + "\n")
+        with patch.object(self.b.subprocess, "run", fake_run):
+            return (self.b._detect_driver_cuda_version(self.log),
+                    self.b._detect_compute_capability(self.log))
+
+    def test_new_driver_selects_cu132(self):
+        cuda, cap = self._detect(self.NEW, {"compute_cap": "12.0"})
+        self.assertEqual(cuda, (13, 5))
+        self.assertEqual(
+            self.b._select_pytorch_cuda_index(cuda, self.log, cap), "cu132")
+
+    def test_old_gpu_on_cuda13_driver_stays_on_cuda12_wheels(self):
+        self.assertEqual(
+            self.b._select_pytorch_cuda_index((13, 5), self.log, (6, 1)),
+            "cu128")
+
+    def test_cuda_12_drivers_unchanged(self):
+        sel = self.b._select_pytorch_cuda_index
+        self.assertEqual(sel((12, 8), self.log), "cu128")
+        self.assertEqual(sel((12, 3), self.log), "cu121")
+        self.assertIsNone(sel(None, self.log))
+
+    def test_header_without_cuda_uses_query_and_driver_map(self):
+        cuda, _ = self._detect("| NVIDIA-SMI something odd |\n",
+                               {"driver_version": "575.10"})
+        self.assertEqual(cuda, (12, 8))
+
+    def test_unrecognised_output_never_means_cpu(self):
+        cuda, _ = self._detect("| NVIDIA-SMI ??? |\n")
+        self.assertIsNotNone(cuda, "nvidia-smi ran: never fall back to CPU")
+
+    def test_no_nvidia_smi_means_cpu(self):
+        def missing(cmd, **kw):
+            raise FileNotFoundError
+        with patch.object(self.b.subprocess, "run", missing):
+            self.assertIsNone(self.b._detect_driver_cuda_version(self.log))

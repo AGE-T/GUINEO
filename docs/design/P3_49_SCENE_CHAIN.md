@@ -304,3 +304,30 @@ applies the new defaults.
 
 Not documented anywhere: behaviour above temperature 1.0; the limits
 above are measurement plus judgement, not a listening test.
+
+### 7.4 Bootstrap GPU detection fixed (user go-ahead 2026-12-13)
+
+- `_parse_nvidia_smi_header` reads both header formats ("Driver Version
+  / CUDA Version" and the new "KMD Version / CUDA UMD Version").
+- When no CUDA level is printed: the driver version (header or
+  `--query-gpu=driver_version`) is mapped conservatively; if nvidia-smi
+  runs but prints nothing recognisable, CUDA 12.6 is assumed — a machine
+  with nvidia-smi never silently gets the CPU wheel again.
+- Wheel indices: cu132 and cu130 added (measured: cu132 serves torch
+  2.15.0 + torchaudio 2.11.1; cu128 stops at 2.11, cu129 at 2.9). CUDA 13
+  wheels have no kernels below compute capability 7.5, so such GPUs are
+  kept on the newest CUDA 12 index (`--query-gpu=compute_cap`).
+- On this machine: driver 621.14 → CUDA 13.5, compute 12.0 → cu132.
+- The app venv was switched from `2.15.0+cpu` to `2.15.0+cu132` (same
+  versions, exact pins); a fresh install gets it through `ensure_torch`,
+  which already replaced a CPU build once an NVIDIA driver is detected.
+
+Tests: `TestBootstrapGpuDetection` (7).
+
+Measured after the switch (real model, RTX 5070, bf16, zero-shot, ~150
+characters, 1.0 / 0.95 / 80 / 2048): load 16.7 s, 7.6 GB VRAM (peak 8.5
+GB); RTF 2.70 (first run, warm-up), then 1.88 and 1.84. CPU before:
+RTF 14–39. About 73 ms per 40 ms audio step, while reading 8 GB of
+weights once per step needs about 12 ms on this card: most of the step
+time is overhead (Python, kernel launches, a host sync per step in the
+sampler). This is the starting point for the inference round (R1).

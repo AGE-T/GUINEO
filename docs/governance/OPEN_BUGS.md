@@ -3677,10 +3677,11 @@ tools/verify_*.py PASS (functional integrity 80/80).
 - **Sampling defaults/limits: CHANGED** (user decision): 1.0 / 0.95 / 80
   / 2048; maxima 1.5 / 1.0 / 300 / 4096; one table in
   `engine.models.PARAM_LIMITS`.
-- **OPEN — bootstrap installs CPU PyTorch on new NVIDIA drivers.**
-  `bootstrap._detect_driver_cuda_version` does not parse the new
+- **Bootstrap installed CPU PyTorch on new NVIDIA drivers: CLOSED.**
+  `bootstrap._detect_driver_cuda_version` did not parse the new
   nvidia-smi header (`KMD Version` / `CUDA UMD Version`), so a GPU
-  machine gets the CPU wheel (seen on RTX 5070, driver 621.14). Fix
-  waiting for the user's go-ahead (re-downloads PyTorch).
+  machine got the CPU wheel (RTX 5070, driver 621.14). Both formats are
+  parsed now, cu132/cu130 indices added (gated on compute capability
+  >= 7.5), and an unrecognised nvidia-smi output no longer means CPU.
 
 **Gate (follow-up)**: 2147 passed, 7 failed (old default/range expectations), 1 xfailed, 49 subtests (8 min 59 s); the 7 tests updated to the new values and rerun with their 5 files: 195 passed; all five tools/verify_*.py PASS (functional integrity 80/80).

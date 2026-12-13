@@ -151,6 +151,13 @@ REQUIRED_PYTHON = (3, 11)
 # A wheel tagged cuXYZ runs on any driver that supports CUDA X.YZ or newer.
 PYTORCH_CUDA_INDICES = [
     # (driver CUDA version threshold, PyTorch wheel index name, human label)
+    # P3.49: CUDA 13 indices added. Measured 2026-12-13: cu132 serves the
+    # newest torch (2.15.0 + torchaudio 2.11.1); cu128 stops at 2.11 and
+    # cu129 at 2.9, so a CUDA 13 driver must not fall through to them.
+    # CUDA 13 wheels dropped GPUs below compute capability 7.5 — see
+    # CUDA13_MIN_COMPUTE_CAP.
+    (13, 2, "cu132", "CUDA 13.2"),
+    (13, 0, "cu130", "CUDA 13.0"),
     (12, 8, "cu128", "CUDA 12.8"),
     (12, 6, "cu126", "CUDA 12.6"),
     (12, 4, "cu124", "CUDA 12.4"),
@@ -158,6 +165,9 @@ PYTORCH_CUDA_INDICES = [
     (11, 8, "cu118", "CUDA 11.8"),
 ]
 PYTORCH_INDEX_URL_BASE = "https://download.pytorch.org/whl/"
+# CUDA 13 PyTorch wheels no longer ship kernels for Maxwell/Pascal/Volta
+# (compute capability < 7.5); such GPUs stay on the newest CUDA 12 index.
+CUDA13_MIN_COMPUTE_CAP = (7, 5)
 # Minimum torch version that ships the Higgs Audio V3 compatible CUDA kernels
 # and supports Python 3.11 on Windows. 2.7+ is verified against the cu128
 # index. We let pip pick the newest compatible patch release.
@@ -353,6 +363,76 @@ def ensure_virtualenv(logger):
 # ---------------------------------------------------------------------------
 # Stage 3: Dependency validation
 # ---------------------------------------------------------------------------
+def _parse_nvidia_smi_header(output):
+    """Parse ``(driver_version, (cuda_major, cuda_minor))`` from nvidia-smi.
+
+    Handles both header formats:
+      old:  NVIDIA-SMI 545.84   Driver Version: 545.84   CUDA Version: 12.3
+      new:  NVIDIA-SMI 621.14   KMD Version: 621.14      CUDA UMD Version: 13.5
+    P3.49: the old parser only knew the first form, so on a driver with the
+    new header (seen: 621.14, RTX 5070) it found nothing and the CPU build
+    of PyTorch was installed on a GPU machine. Either value may be None.
+    """
+    import re
+    driver = None
+    cuda = None
+    m = re.search(r"(?:Driver|KMD) Version:\s*(\d+(?:\.\d+)+)", output or "")
+    if m:
+        driver = m.group(1)
+    m = re.search(r"CUDA(?: UMD)? Version:\s*(\d+)\.(\d+)", output or "")
+    if m:
+        cuda = (int(m.group(1)), int(m.group(2)))
+    return driver, cuda
+
+
+def _cuda_from_driver_version(driver_version):
+    """Conservative CUDA level for a driver version when nvidia-smi does
+    not print one (safety net; under-estimating only picks an older,
+    still compatible wheel index)."""
+    try:
+        major = int(str(driver_version).split(".")[0])
+    except (TypeError, ValueError):
+        return None
+    if major >= 580:
+        return (13, 0)
+    if major >= 570:
+        return (12, 8)
+    if major >= 545:
+        return (12, 3)
+    if major >= 535:
+        return (12, 2)
+    return (11, 8)
+
+
+def _query_nvidia_smi(fields):
+    """``nvidia-smi --query-gpu=<fields>`` first row as a list, or None."""
+    try:
+        proc = subprocess.run(
+            ["nvidia-smi", "--query-gpu=" + fields,
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    return [v.strip() for v in proc.stdout.strip().splitlines()[0].split(",")]
+
+
+def _detect_compute_capability(logger):
+    """(major, minor) compute capability of GPU 0, or None if unknown."""
+    row = _query_nvidia_smi("compute_cap")
+    if not row:
+        return None
+    try:
+        major, minor = row[0].split(".")
+        cap = (int(major), int(minor))
+    except (ValueError, IndexError):
+        return None
+    logger.info("GPU compute capability: %s.%s", cap[0], cap[1])
+    return cap
+
+
 def _detect_driver_cuda_version(logger):
     """Return the maximum CUDA version supported by the installed NVIDIA driver.
 
@@ -360,61 +440,45 @@ def _detect_driver_cuda_version(logger):
     NVIDIA GPU or driver is present. The returned tuple is (major, minor), for
     example (12, 8) for a driver that supports CUDA 12.8.
 
-    The CUDA version is parsed from the nvidia-smi header line which looks like:
-        NVIDIA-SMI 545.84                  Driver Version: 545.84   CUDA Version: 12.3
+    The header is parsed in both the old ("Driver Version / CUDA Version")
+    and the new ("KMD Version / CUDA UMD Version") format; when no CUDA
+    level is printed, the driver version (header or --query-gpu) is mapped
+    conservatively.
     """
-    nvidia_smi = "nvidia-smi"
     try:
-        # Run nvidia-smi without query flags - the header contains the CUDA version.
         proc = subprocess.run(
-            [nvidia_smi],
-            capture_output=True, text=True, timeout=10,
+            ["nvidia-smi"], capture_output=True, text=True, timeout=10,
         )
-        if proc.returncode != 0 or not proc.stdout.strip():
-            return None
-
-        output = proc.stdout
-
-        # Parse the driver version from the header.
-        import re
-        driver_match = re.search(r"Driver Version:\s*(\d+\.\d+)", output)
-        if driver_match:
-            driver_version = driver_match.group(1)
-            logger.info("NVIDIA driver version: %s", driver_version)
-
-        # Parse the CUDA version from the header.
-        cuda_match = re.search(r"CUDA Version:\s*(\d+)\.(\d+)", output)
-        if cuda_match:
-            major = int(cuda_match.group(1))
-            minor = int(cuda_match.group(2))
-            logger.info("Driver supports CUDA %s.%s", major, minor)
-            return (major, minor)
-
-        # If we can't parse the CUDA version, fall back to the driver version
-        # mapping. This shouldn't happen with a working nvidia-smi, but it's
-        # a safety net.
-        if driver_match:
-            driver_major = int(driver_version.split(".")[0])
-            # Approximate mapping: driver 570+ = CUDA 12.8, 545+ = CUDA 12.3
-            if driver_major >= 570:
-                return (12, 8)
-            elif driver_major >= 545:
-                return (12, 3)
-            elif driver_major >= 535:
-                return (12, 2)
-            else:
-                return (11, 8)
-
-        return None
-
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
     except Exception as exc:  # noqa: BLE001
         logger.warning("nvidia-smi query failed: %s", exc)
         return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+
+    driver_version, cuda = _parse_nvidia_smi_header(proc.stdout)
+    if driver_version is None:
+        row = _query_nvidia_smi("driver_version")
+        driver_version = row[0] if row else None
+    if driver_version:
+        logger.info("NVIDIA driver version: %s", driver_version)
+    if cuda is not None:
+        logger.info("Driver supports CUDA %s.%s", cuda[0], cuda[1])
+        return cuda
+    if driver_version:
+        cuda = _cuda_from_driver_version(driver_version)
+        if cuda is not None:
+            logger.info("CUDA level not printed; assuming CUDA %s.%s from "
+                        "driver %s.", cuda[0], cuda[1], driver_version)
+        return cuda
+    # nvidia-smi ran but printed neither value: an NVIDIA GPU is present,
+    # so prefer a widely compatible CUDA wheel over the CPU build.
+    logger.warning("nvidia-smi output not recognised; assuming CUDA 12.6.")
+    return (12, 6)
 
 
-def _select_pytorch_cuda_index(driver_cuda, logger):
+def _select_pytorch_cuda_index(driver_cuda, logger, compute_cap=None):
     """Pick the highest PyTorch CUDA wheel index the driver can run.
 
     PyTorch cuXYZ wheels run on any driver that supports CUDA X.YZ or newer, so
@@ -427,6 +491,9 @@ def _select_pytorch_cuda_index(driver_cuda, logger):
         return None  # CPU build
 
     for major, minor, index_name, label in PYTORCH_CUDA_INDICES:
+        if (major >= 13 and compute_cap is not None
+                and tuple(compute_cap) < CUDA13_MIN_COMPUTE_CAP):
+            continue    # CUDA 13 wheels have no kernels for this GPU
         # Driver supports this CUDA version if driver >= threshold.
         if (driver_cuda[0], driver_cuda[1]) >= (major, minor) or \
            driver_cuda[0] > major:
@@ -492,7 +559,9 @@ def ensure_torch(logger):
     """
     venv_python = get_venv_python()
     driver_cuda = _detect_driver_cuda_version(logger)
-    index_name = _select_pytorch_cuda_index(driver_cuda, logger)
+    compute_cap = (_detect_compute_capability(logger)
+                   if driver_cuda is not None else None)
+    index_name = _select_pytorch_cuda_index(driver_cuda, logger, compute_cap)
 
     # Check if torch is already installed.
     if _is_torch_installed():

@@ -5633,8 +5633,12 @@ nincs. Piros: egy szükséges hang törölve lett.
 LASSÚ GENERÁLÁS: CPU
 A lánc semmit nem változtatott a generáláson. A modell CPU-n futott
 (RTF 14–39), mert a venvben CPU-s PyTorch van. Ok: az új NVIDIA driver
-(621.14) más fejlécet ír ki, ezt a bootstrap nem ismeri fel. A
-javítás (PyTorch újratöltése) a felhasználó döntésére vár.
+(621.14) más fejlécet ír ki, ezt a bootstrap nem ismeri fel. JAVÍTVA
+(a felhasználó jóváhagyásával): a bootstrap mindkét fejléc-formátumot
+felismeri; új CUDA 13-as csomagforrások (cu132, cu130), a 7.5 alatti
+compute capability-jű GPU-k a CUDA 12-es csomagokon maradnak; ha az
+nvidia-smi fut, soha többé nem lesz csendben CPU-s telepítés. Az app
+venv-jében a PyTorch 2.15.0+cpu → 2.15.0+cu132 (ugyanaz a verzió).
 Új: ha a modell CPU-n fut, az állapotsorban piros „CPU MODE” felirat
 jelenik meg.
 
