@@ -3685,3 +3685,18 @@ tools/verify_*.py PASS (functional integrity 80/80).
   >= 7.5), and an unrecognised nvidia-smi output no longer means CPU.
 
 **Gate (follow-up)**: 2147 passed, 7 failed (old default/range expectations), 1 xfailed, 49 subtests (8 min 59 s); the 7 tests updated to the new values and rerun with their 5 files: 195 passed; all five tools/verify_*.py PASS (functional integrity 80/80).
+
+## Backlog — user requests 2026-12-13 (recorded, not started)
+
+- **OPEN — Loudness normalisation after a long generation.** After a
+  long run (Generate Long / Generate All Scenes) offer a normalisation
+  step afterwards, possibly in the Assemble (music/combine) window.
+  Most useful when several voices are used and they come out at
+  different energy levels. (Related, still unconfirmed: the −14 dB
+  target question.)
+- **OPEN — Combine shows the newest audio in the bottom player.** After
+  combining, the latest file (the combined result) should be loaded in
+  the bottom transport bar.
+- **OPEN — File name in the bottom player.** The bottom transport bar
+  should show the name of the file currently loaded, in a form that
+  fits the clean design.

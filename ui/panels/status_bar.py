@@ -9,7 +9,7 @@ UI Specification, section 18:
 from __future__ import annotations
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QStatusBar, QLabel, QWidget, QHBoxLayout,
@@ -116,6 +116,26 @@ class StatusBar(QStatusBar):
         self._voice_label = QLabel("Voice: None")
         self.addWidget(self._voice_label)
 
+        # Temporary messages get their own label. QStatusBar paints its
+        # message text under the normal widgets and hides them only at the
+        # moment the message is shown; any widget shown afterwards (status
+        # updates during generation) was drawn over the text — user report
+        # 2026-12-13, "Generating…" under "Model: loaded".
+        self._message_text = ""
+        self._message_label = QLabel("")
+        self._message_label.setObjectName("StatusMessage")
+        self._message_label.setStyleSheet(
+            "QLabel#StatusMessage { color: %s; }" % Palette.TEXT_PRIMARY)
+        self._message_label.setMinimumWidth(0)
+        self._message_label.setVisible(False)
+        self._message_sep = self._make_sep()
+        self._message_sep.setVisible(False)
+        self.addWidget(self._message_sep)
+        self.addWidget(self._message_label, 1)
+        self._message_timer = QTimer(self)
+        self._message_timer.setSingleShot(True)
+        self._message_timer.timeout.connect(self.clearMessage)
+
         # Right-aligned: generation time
         self._time_label = QLabel("")
         self.addPermanentWidget(self._time_label)
@@ -126,6 +146,28 @@ class StatusBar(QStatusBar):
         self._version_label.setStyleSheet("color: %s;" % Palette.TEXT_DISABLED)
         self.addPermanentWidget(self._make_sep())
         self.addPermanentWidget(self._version_label)
+
+    # ------------------------------------------------------------------
+    # Temporary messages (same API as QStatusBar, own label)
+    # ------------------------------------------------------------------
+    def showMessage(self, text: str, timeout: int = 0) -> None:  # noqa: N802
+        text = text or ""
+        self._message_text = text
+        self._message_label.setText(text)
+        self._message_label.setToolTip(text)
+        self._message_label.setVisible(bool(text))
+        self._message_sep.setVisible(bool(text))
+        self._message_timer.stop()
+        if text and timeout and timeout > 0:
+            self._message_timer.start(int(timeout))
+        self.messageChanged.emit(text)
+
+    def clearMessage(self) -> None:  # noqa: N802
+        if self._message_text:
+            self.showMessage("")
+
+    def currentMessage(self) -> str:  # noqa: N802
+        return self._message_text
 
     def _make_sep(self) -> QLabel:
         sep = QLabel("|")

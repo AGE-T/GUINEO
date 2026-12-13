@@ -89,7 +89,10 @@ class RightPanel(QWidget):
         )
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        # 1 px sides/top keep children off the border; 8 px at the bottom
+        # keeps the scroll area (content and scroll bar) inside the 12 px
+        # rounded corners — user report 2026-12-13, content stuck out.
+        layout.setContentsMargins(1, 1, 1, 8)
         layout.setSpacing(0)
 
         # --- Tab bar (transparent — parent's surface shows through) ---

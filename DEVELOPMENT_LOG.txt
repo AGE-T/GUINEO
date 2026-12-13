@@ -5652,3 +5652,23 @@ kódon kívüli valószínűség T ≤ 1.5-nél legfeljebb 3,7%, ezt a Top P 0.9
 úgyis levágja). Az AI Freedom „Wild” szint 1.5 / 1.0 / 300 lett.
 
 GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed, 49 alteszt (8 perc 59 mp); a 7 teszt az új értékekre igazítva, az 5 fájl újrafuttatva: 195 sikeres; mind az öt tools/verify_*.py PASS.
+
+2026-12-13 — Lekerekítések és állapotsor-átfedés (felhasználói jelzés)
+- Állapotsor: az ideiglenes üzenet (pl. „Generating…”) a Model/CUDA
+  feliratok alá rajzolódott. Most saját feliratban jelenik meg, nem lóg
+  össze semmivel.
+- Jobb panel: a tartalom és a csúszka nem lóg ki a lekerekített aljon.
+- Narration Blocks: a Block Properties panel lekerekített kártya lett.
+- Táblázatok (pl. Generate All Scenes): a fejléc követi a felső
+  lekerekítést, a sorok és a csúszka nem lógnak ki alul.
+- Gombok: az Assemble ablak gombja ugyanolyan, mint a nagy Assemble
+  Audio gomb; az All Scenes felirat fehér, a narancs keret vastagabb.
+- Teljes tesztkör: 2166 sikeres, 1 várt hiba, 0 hibás; a verify
+  eszközök mind PASS.
+
+2026-12-13 — Felírt kérések (backlog, még nem kezdtük el)
+- Normalizálás nagy generálás után (akár az összefűző/zenei ablakban),
+  főleg több, eltérő energiájú hang esetén.
+- Összefűzés után a legutolsó hang jelenjen meg az alsó lejátszó sávban.
+- Az alsó lejátszó sávban látszódjon az épp betöltött fájl neve, a
+  letisztult dizájnhoz illő formában.

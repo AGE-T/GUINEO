@@ -1120,10 +1120,10 @@ class NarrationEditor(QWidget):
             "blocks, one after another.")
         self._generate_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._generate_all_btn.setStyleSheet(
-            "QPushButton { background: transparent; color: #F97316;"
-            " border: 1px solid #F97316; border-radius: 8px;"
-            " padding: 4px 12px; font-weight: 600; }"
-            "QPushButton:hover { background: rgba(249,115,22,0.12); }"
+            "QPushButton { background: transparent; color: #FFFFFF;"
+            " border: 2px solid #F97316; border-radius: 8px;"
+            " padding: 3px 11px; font-weight: 600; }"
+            "QPushButton:hover { background: rgba(249,115,22,0.16); }"
             "QPushButton:disabled { color: #555555; border-color: #444444; }")
         self._generate_all_btn.clicked.connect(
             self.generate_all_scenes_requested.emit)
@@ -1207,9 +1207,15 @@ class NarrationEditor(QWidget):
         )
 
         panel = QFrame()
+        panel.setObjectName("BlockPropertiesPanel")
         panel.setFrameShape(QFrame.Shape.StyledPanel)
+        # The plain QFrame rule still styles the child rows (unchanged);
+        # the panel itself is a rounded card like the other panels instead
+        # of a square strip at the bottom (user report 2026-12-13).
         panel.setStyleSheet(
-            "QFrame {{ background-color: {0}; border-top: 1px solid {1}; }}".format(
+            "QFrame {{ background-color: {0}; border-top: 1px solid {1}; }}"
+            "QFrame#BlockPropertiesPanel {{ border: 1px solid {1};"
+            " border-radius: 12px; }}".format(
                 Palette.BG_SURFACE, Palette.BORDER))
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(8, 4, 8, 4)

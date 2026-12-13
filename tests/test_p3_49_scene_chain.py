@@ -890,3 +890,60 @@ class TestBootstrapGpuDetection(unittest.TestCase):
             raise FileNotFoundError
         with patch.object(self.b.subprocess, "run", missing):
             self.assertIsNone(self.b._detect_driver_cuda_version(self.log))
+
+
+# ---------------------------------------------------------------------------
+class TestRoundedCornersAndStatusMessage(unittest.TestCase):
+    """User report 2026-12-13: a status message drawn under the status
+    labels, and square content poking out of rounded panels."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_status_message_has_own_label_and_hides_nothing(self):
+        from ui.panels.status_bar import StatusBar
+        from engine.models import ModelStatus
+        bar = StatusBar(); bar.resize(1200, 30); bar.show()
+        bar.showMessage("Generating part 3 / 12", 0)
+        bar.update_model_status(ModelStatus(model_loaded=True,
+                                            cuda_available=True))
+        self.app.processEvents()
+        self.assertEqual(bar.currentMessage(), "Generating part 3 / 12")
+        self.assertTrue(bar._message_label.isVisible())
+        self.assertTrue(bar._model_label.isVisible())
+        msg_x = bar._message_label.geometry().left()
+        self.assertGreaterEqual(msg_x, bar._voice_label.geometry().right())
+        bar.clearMessage(); self.app.processEvents()
+        self.assertEqual(bar.currentMessage(), "")
+        self.assertFalse(bar._message_label.isVisible())
+        bar.close()
+
+    def test_status_message_timeout_clears(self):
+        from ui.panels.status_bar import StatusBar
+        bar = StatusBar()
+        bar.showMessage("short", 1)
+        self.assertTrue(bar._message_timer.isActive())
+        bar._message_timer.timeout.emit()
+        self.assertEqual(bar.currentMessage(), "")
+
+    def test_right_panel_keeps_off_the_rounded_bottom(self):
+        from ui.panels.right_panel import RightPanel
+        m = RightPanel().layout().contentsMargins()
+        self.assertGreaterEqual(m.bottom(), 6)
+        self.assertGreaterEqual(min(m.left(), m.right()), 1)
+
+    def test_block_properties_panel_is_rounded(self):
+        from ui.panels.narration_editor import NarrationEditor
+        panel = NarrationEditor()._properties_panel
+        self.assertEqual(panel.objectName(), "BlockPropertiesPanel")
+        self.assertIn("#BlockPropertiesPanel", panel.styleSheet())
+        self.assertIn("border-radius: 12px", panel.styleSheet())
+
+    def test_table_header_and_padding_follow_rounded_frame(self):
+        from ui.theme import generate_qss, THEMES
+        qss = generate_qss(THEMES["modern-dark"])
+        self.assertIn("QHeaderView::section:horizontal:first", qss)
+        self.assertIn("border-top-left-radius: 11px", qss)
+        self.assertIn("padding: 0px 1px 8px 1px", qss)

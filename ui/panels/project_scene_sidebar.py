@@ -60,6 +60,31 @@ from ui.typography import (
 )
 from ui.icon_registry import IconRegistry
 
+# Purple gradient of the Assemble Audio action; the Assemble dialog's
+# confirm button uses the same style (user request 2026-12-13).
+ASSEMBLE_BUTTON_QSS = """
+    QPushButton {
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+            stop:0 #7C5CD6, stop:1 #6247AA);
+        color: #FFFFFF;
+        border: none;
+        border-radius: 8px;
+        padding: 8px 14px;
+    }
+    QPushButton:hover {
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+            stop:0 #8A6BE0, stop:1 #6F53BC);
+    }
+    QPushButton:pressed {
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+            stop:0 #6A4CC0, stop:1 #553E96);
+    }
+    QPushButton:disabled {
+        background: #3A3A3A;
+        color: #777777;
+    }
+"""
+
 
 # Additional SVG icons for Library section
 SVG_RECORD_VOICE_OVER = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 9c0-1.66 1.34-3 3-3s3 1.34 3 3-1.34 3-3 3-3-1.34-3-3zM3 19c0-3.31 5.37-6 9-6 1.61 0 3.11.42 4.35 1.15C14.87 14.71 14 16.23 14 18c0 .69.12 1.35.34 1.97C13.29 20.62 12.04 21 9 21c-3.63 0-9-2.69-9-6zm17.7-4.41l-1.41 1.41-2.79-2.79-2.79 2.79-1.41-1.41 2.79-2.79L12.3 9.7l1.41-1.41 2.79 2.79 2.79-2.79 1.41 1.41-2.79 2.79 2.79 2.79z"/></svg>'
@@ -1347,24 +1372,7 @@ class Sidebar(QWidget):
         self._assemble_btn.setToolTip(
             "Combine the generated audio of selected Scenes into one file "
             "(WAV / MP3)")
-        self._assemble_btn.setStyleSheet("""
-            QPushButton {
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #7C5CD6, stop:1 #6247AA);
-                color: #FFFFFF;
-                border: none;
-                border-radius: 8px;
-                padding: 8px 14px;
-            }
-            QPushButton:hover {
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #8A6BE0, stop:1 #6F53BC);
-            }
-            QPushButton:pressed {
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #6A4CC0, stop:1 #553E96);
-            }
-        """)
+        self._assemble_btn.setStyleSheet(ASSEMBLE_BUTTON_QSS)
         self._assemble_btn.clicked.connect(self.assemble_audio_requested.emit)
         layout.addWidget(self._assemble_btn, 0)  # pinned at the bottom
 

@@ -776,6 +776,31 @@ def generate_qss(p: ThemePalette) -> str:
         font-weight: 600;
         {text_transform}
     }}
+    /* Rounded table frame (user report 2026-12-13): the header sections
+       and the rows were painted square over the 12 px corners. The header
+       follows the top corners; 1 px side / 8 px bottom padding keeps the
+       rows and the scroll bars inside the bottom corners. */
+    QTableWidget, QTableView {{
+        padding: 0px 1px 8px 1px;
+    }}
+    QHeaderView {{
+        background-color: transparent;
+        border: none;
+    }}
+    QHeaderView::section:horizontal:first {{
+        border-top-left-radius: 11px;
+    }}
+    QHeaderView::section:horizontal:last {{
+        border-top-right-radius: 11px;
+    }}
+    QHeaderView::section:horizontal:only-one {{
+        border-top-left-radius: 11px;
+        border-top-right-radius: 11px;
+    }}
+    QTableCornerButton::section {{
+        background-color: transparent;
+        border: none;
+    }}
 
     /* ---- Progress bar — DESIGN.md: thin track, purple fill ---- */
     QProgressBar {{

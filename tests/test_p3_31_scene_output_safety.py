@@ -473,13 +473,13 @@ class TestR3CombineTakesOver(_MWHarness):
         self.assertEqual(res["label"], "Combined v02")
 
     def test_combine_status_message_announces_takeover(self):
-        from PySide6.QtWidgets import QStatusBar
         self.cover_scene()
         self.stale_combined()
         self.scene.selected_output = {"kind": "scene_combined",
                                       "id": "comb1"}
         self.win._combine_scene(self.scene)
-        msg = QStatusBar.currentMessage(self.win._status_bar)
+        # StatusBar keeps temporary messages in its own label (2026-12-13).
+        msg = self.win._status_bar.currentMessage()
         self.assertIn("Scene output \u2192 Combined v02", msg)
 
 

@@ -681,15 +681,23 @@ class AssembleScenesDialog(QDialog):
         cancel_btn.setMinimumWidth(90)
         cancel_btn.clicked.connect(self.reject)
         button_row.addWidget(cancel_btn)
-        self._assemble_btn = QPushButton("Assemble")
-        self._assemble_btn.setMinimumWidth(110)
-        self._assemble_btn.setStyleSheet(
-            "QPushButton {{ background-color: {0}; color: #FFFFFF; "
-            "border: none; border-radius: 4px; padding: 8px 16px; "
-            "font-weight: bold; }}"
-            "QPushButton:hover {{ background-color: {1}; }}"
-            "QPushButton:disabled {{ background-color: {2}; }}".format(
-                Palette.ACCENT, Palette.ACCENT_PRESSED, Palette.TEXT_DISABLED))
+        # Same look as the sidebar's Assemble Audio action (icon, font,
+        # purple gradient) — user request 2026-12-13.
+        from PySide6.QtCore import QSize
+        from ui.typography import Typography, IconSize, IconColor
+        from ui.icon_registry import IconRegistry
+        from ui.panels.project_scene_sidebar import ASSEMBLE_BUTTON_QSS
+        self._assemble_btn = QPushButton("  Assemble")
+        asm_icon = IconRegistry.icon("graphic_eq", size=IconSize.SM,
+                                     color=IconColor.WHITE)
+        if asm_icon and not asm_icon.isNull():
+            self._assemble_btn.setIcon(asm_icon)
+            self._assemble_btn.setIconSize(QSize(IconSize.SM, IconSize.SM))
+        self._assemble_btn.setFont(Typography.cta_main())
+        self._assemble_btn.setMinimumWidth(130)
+        self._assemble_btn.setMinimumHeight(36)
+        self._assemble_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._assemble_btn.setStyleSheet(ASSEMBLE_BUTTON_QSS)
         self._assemble_btn.clicked.connect(self._on_assemble)
         button_row.addWidget(self._assemble_btn)
         layout.addLayout(button_row)

@@ -331,3 +331,30 @@ RTF 14–39. About 73 ms per 40 ms audio step, while reading 8 GB of
 weights once per step needs about 12 ms on this card: most of the step
 time is overhead (Python, kernel launches, a host sync per step in the
 sampler). This is the starting point for the inference round (R1).
+
+### 7.5 Rounded corners and the status message (user report 2026-12-13)
+
+- Status bar: a temporary message ("Generating…") was painted by
+  QStatusBar under the status labels; labels shown during the message
+  covered it. `StatusBar.showMessage/clearMessage/currentMessage` now use
+  an own label after the voice label (same API, timeout kept).
+- Right panel: layout margins 1/1/1/8 keep the scroll area (content and
+  scroll bar) inside the 12 px corners.
+- Narration editor: the Block Properties panel is a rounded card
+  (`#BlockPropertiesPanel`) instead of a square strip at the bottom; the
+  child rows keep their style.
+- Tables (theme, e.g. Generate All Scenes): header sections follow the
+  top corners (11 px), 1 px side / 8 px bottom padding keeps rows and
+  scroll bars inside the bottom corners.
+
+Screenshot: `P3_49_rounded_corners_after.png`. Tests:
+`TestRoundedCornersAndStatusMessage` (5).
+
+Buttons (user request, same day): the Assemble dialog's confirm button
+uses the sidebar's Assemble Audio style (`ASSEMBLE_BUTTON_QSS`: purple
+gradient, waveform icon, CTA font); the *All Scenes* button has white
+text and a 2 px orange border.
+
+Gate: 2166 passed, 1 xfailed, 49 subtests (9 min 06 s); all five
+tools/verify_*.py PASS. After the button change: the 10 Assemble/button
+test files, 382 passed.
