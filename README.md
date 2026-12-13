@@ -19,36 +19,38 @@ happens on your machine — no cloud, no telemetry.
 <a id="english"></a>
 
 <a id="whats-new"></a>
-## What's new in P3.46.2
+## What's new in P3.49
 
-P3.46.2 is the first release of the P3.46 stability round (P3.46.0 –
-P3.46.2). It closes the critical and high findings of the P3.45.9 audit
-that affect everyday use; generation and the Batch workflow are
-unchanged.
+P3.49 collects the P3.47 – P3.49 rounds: workflow improvements, the
+Scene chain, and GPU detection for new NVIDIA drivers. The single-Scene
+Generate Long path and the Batch workflow are unchanged.
 
-- **No more lost work on close.** GUINEO now tracks real unsaved changes
-  and asks *Save / Discard / Cancel* when you close the window with
-  unsaved edits. The status bar no longer claims "Changes Saved" after a
-  Scene switch when nothing was written.
-- **Crash-safe saving.** Projects, Scenes, voice profiles, history,
-  presets and settings are written atomically; projects, Scenes and voice
-  profiles keep the previous valid version as `.bak` and are recovered
-  from it (with a notice) if a file is ever damaged.
-- **Text typed at a block boundary is no longer lost.** Text typed at the
-  end or start of a block now belongs to that block, so Generate Long
-  synthesizes it; Generate Long warns before skipping text that belongs
-  to no block.
-- **Portable projects on Windows.** Stored paths are saved in a portable
-  form, so export and re-import keep every audio file and reference.
-- **Pinned model.** The model and its audio codec are pinned to exact
-  revisions and checked file by file (SHA-256) before the model's code
-  runs; the codec now loads offline from `models\`.
-- **New updater.** `update.bat` verifies the release checksum, installs the
-  complete release (assets included), removes obsolete program files,
-  keeps a verified backup and rolls back automatically on error — see
-  [Updating](#updating). **Coming from P3.46.1 or older: extract this ZIP
-  over your GUINEO folder once.**
-- **Test suite green on Windows** (2050 tests).
+- **Generate All Scenes (Scene chain).** *Generate → Generate All
+  Scenes* (Ctrl+Shift+G) or the *▶▶ All Scenes* button runs Generate Long
+  for several set-up Scenes one after another. A pre-flight list shows
+  each Scene's readiness (complete Scenes are ticked by default); the
+  chain saves after each Scene, stops and asks on errors, and can be
+  stopped from the status bar.
+- **Scene voice icon.** Each Scene row in the sidebar shows whether
+  every block has a voice (Character voices count); the tooltip names
+  what is missing.
+- **CPU mode is never silent.** If the model runs on the CPU, a red
+  *CPU MODE* strip appears in the status bar (generation is 15–40×
+  slower there).
+- **GPU detection fixed.** `bootstrap.py` reads the new nvidia-smi
+  header of recent NVIDIA drivers and selects CUDA 13 PyTorch wheels
+  (cu132 / cu130); before, such machines got the CPU build. Older GPUs
+  (compute capability below 7.5) stay on CUDA 12 wheels.
+- **Sampling defaults and limits.** Defaults follow the model's
+  recommended range (temperature 1.0, top-p 0.95, top-k 80, max new
+  tokens 2048); the controls are limited to what is useful (temperature
+  ≤ 1.5, top-k ≤ 300, max new tokens ≤ 4096). Use *Settings → Reset to
+  Defaults* to adopt them.
+- **Workflow.** Settings → Audio → Output Device; History and Assemble
+  icons in the top bar; the active Scene stays visible in the sidebar; a
+  warning when a Scene has no default voice; sharp icons at 150 % / 200 %
+  and keyboard navigation in the sidebar; Settings and Assemble fixes.
+- **Test suite green on Windows** (2150+ tests).
 
 Older release notes: every phase has its full implementation record under
 `docs/design/` and the dated history in `DEVELOPMENT_LOG.txt`; the
@@ -56,7 +58,7 @@ Older release notes: every phase has its full implementation record under
 
 ## Contents
 
-1. [What's new in P3.46.2](#whats-new)
+1. [What's new in P3.49](#whats-new)
 2. [What is GUINEO?](#what-is-guineo)
 3. [Installation](#installation)
 4. [Updating](#updating)
@@ -120,7 +122,7 @@ first run and works offline afterwards.
 version), an NVIDIA GPU with CUDA support, about 12 GB of free disk space,
 and an internet connection for the first run.
 
-1. Download the latest release ZIP (`GUINEO_P3.46.2_current.zip` and its
+1. Download the latest release ZIP (`GUINEO_P3.49_current.zip` and its
    `.sha256` checksum file) from the
    repository's [Releases page](https://github.com/AGE-T/GUINEO/releases) or
    the `releases/` folder of the
@@ -722,7 +724,7 @@ status bar and the Help → About dialog. About also displays the full
 environment (Python, PyTorch, Transformers, Qt, CUDA, GPU, model,
 precision) and offers a **Copy Debug Info** button.
 
-The current development phase is **P3.46.2** (Stability: updater and pinned model)
+The current development phase is **P3.49** (Scene chain, GPU detection)
 — see [Release history](#release-history).
 
 <a id="release-history"></a>
@@ -735,7 +737,8 @@ kept in the repository's `releases/` folder on [GitHub](https://github.com/AGE-T
 
 | Phase | Focus |
 |---|---|
-| **P3.46.2** (current) | Stability round: save on close + honest saved state, crash-safe JSON with `.bak` recovery, block-boundary text ownership, portable stored paths, pinned model/codec revisions (SHA-256), new updater (checksum, full file set, backup + rollback); 2050-test suite green on Windows |
+| **P3.49** (current) | Scene chain (Generate All Scenes), Scene voice icon, CPU-mode warning, GPU detection for new NVIDIA drivers (CUDA 13 wheels), sampling defaults/limits; P3.48: output device, top-bar icons, Settings/Assemble fixes; P3.47: active Scene visible, default-voice warning, HiDPI icons + keyboard |
+| P3.46.2 | Stability round: save on close + honest saved state, crash-safe JSON with `.bak` recovery, block-boundary text ownership, portable stored paths, pinned model/codec revisions (SHA-256), new updater (checksum, full file set, backup + rollback); 2050-test suite green on Windows |
 | P3.45.9 | Success-icon display size 48 → 80 logical px (focused correction; artwork verbatim, mechanism unchanged; 20-test icon suite) |
 | P3.45.8 | Narration-integrity closure: `content_sha` fingerprints, fail-closed Re-add Missing + Scene Combine covered-slot validation; `tests/test_p3_45_8_content_identity_integrity.py` (35 regressions) |
 | P3.45.7 | Success-icon artwork swap (ok3 badge, verbatim) |

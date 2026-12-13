@@ -22,39 +22,40 @@ V3)** modelljére építve. Minden feldolgozás a saját gépeden történik —
 # HU | Magyar
 
 <a id="ujdonsagok"></a>
-## Újdonságok a P3.46.2-ben
+## Újdonságok a P3.49-ben
 
-A P3.46.2 a P3.46 stabilitási kör (P3.46.0 – P3.46.2) első kiadása. A
-P3.45.9-es audit mindennapi használatot érintő kritikus és magas
-súlyosságú hibáit zárja le; a generálás és a Batch munkafolyamat nem
-változott.
+A P3.49 a P3.47 – P3.49 köröket foglalja össze: munkafolyamat-javítások,
+a jelenetlánc és az új NVIDIA driverek GPU-felismerése. Az egy jelenetes
+Generate Long és a Batch munkafolyamat nem változott.
 
-- **Nincs több elveszett munka bezáráskor.** A GUINEO most a valódi
-  mentetlen változásokat követi, és bezáráskor *Save / Discard / Cancel*
-  kérdést tesz fel. Az állapotsor jelenetváltás után nem írja ki
-  tévesen, hogy „Changes Saved”.
-- **Összeomlásbiztos mentés.** A projektek, jelenetek, hangprofilok,
-  előzmények, presetek és beállítások atomikusan íródnak; a projektek,
-  jelenetek és hangprofilok előző érvényes változata `.bak`-ként
-  megmarad, és sérült fájl esetén abból áll helyre (értesítéssel).
-- **A blokkhatárra gépelt szöveg nem vész el.** A blokk végére vagy
-  elejére gépelt szöveg ahhoz a blokkhoz tartozik, így a Generate Long
-  felolvassa; ha szöveg egyik blokkhoz sem tartozik, a Generate Long
-  előbb figyelmeztet.
-- **Hordozható projektek Windowson.** A tárolt útvonalak hordozható
-  formában mentődnek, így exportálás és újraimportálás után minden
-  hangfájl és referencia megmarad.
-- **Rögzített modell.** A modell és a hangkodek pontos revízióra van
-  rögzítve, és a modell kódjának futtatása előtt fájlonként (SHA-256)
-  ellenőrzésre kerül; a kodek mostantól offline, a `models\` mappából
-  töltődik be.
-- **Új frissítő.** Az `update.bat` ellenőrzi a kiadás ellenőrzőösszegét,
-  a teljes kiadást telepíti (az erőforrásokkal együtt), eltávolítja az
-  elavult programfájlokat, ellenőrzött biztonsági mentést készít, és
-  hiba esetén automatikusan visszaállít — lásd [Frissítés](#frissítés).
-  **P3.46.1-ről vagy régebbiről: ezt a ZIP-et egyszer csomagold ki a
-  GUINEO mappádba.**
-- **A tesztkészlet Windowson zöld** (2050 teszt).
+- **Generate All Scenes (jelenetlánc).** A *Generate → Generate All
+  Scenes* (Ctrl+Shift+G) vagy a *▶▶ All Scenes* gomb több előkészített
+  jelenetre egymás után futtatja a Generate Long-ot. Indítás előtt egy
+  lista mutatja a jelenetek készültségét (a kész jelenetek alapból be
+  vannak jelölve); a lánc minden jelenet után ment, hibánál megáll és
+  rákérdez, és az állapotsorból leállítható.
+- **Jelenet-hangikon.** Az oldalsáv jelenetsorai jelzik, hogy minden
+  blokknak van-e hangja (a karakterhangok is számítanak); a buboréksúgó
+  megmondja, mi hiányzik.
+- **A CPU-mód soha nem csendes.** Ha a modell CPU-n fut, piros
+  *CPU MODE* sáv jelenik meg az állapotsorban (ott a generálás 15–40×
+  lassabb).
+- **Javított GPU-felismerés.** A `bootstrap.py` felismeri az új NVIDIA
+  driverek nvidia-smi fejlécét, és CUDA 13-as PyTorch csomagot választ
+  (cu132 / cu130); korábban ezek a gépek CPU-s változatot kaptak. A
+  régebbi GPU-k (7.5 alatti compute capability) a CUDA 12-es csomagokon
+  maradnak.
+- **Mintavételi alapértékek és határok.** Az alapértékek a modell
+  ajánlott tartományát követik (temperature 1.0, top-p 0.95, top-k 80,
+  max new tokens 2048); a csúszkák a hasznos tartományra korlátozódnak
+  (temperature ≤ 1.5, top-k ≤ 300, max new tokens ≤ 4096). Átvételükhöz:
+  *Settings → Reset to Defaults*.
+- **Munkafolyamat.** Settings → Audio → Output Device; History és
+  Assemble ikon a felső sávban; az aktív jelenet látható marad az
+  oldalsávban; figyelmeztetés, ha a jelenetnek nincs alapértelmezett
+  hangja; éles ikonok 150 % / 200 %-on és billentyűzetes navigáció az
+  oldalsávban; Settings- és Assemble-javítások.
+- **A tesztkészlet Windowson zöld** (2150+ teszt).
 
 Régebbi kiadási jegyzetek: minden fázis teljes implementációs
 jegyzőkönyve a `docs/design/` mappában és a dátumozott történet a
@@ -63,7 +64,7 @@ táblázat összefoglalja a közeli fázisokat.
 
 ## Tartalom
 
-1. [Újdonságok a P3.46.2-ben](#ujdonsagok)
+1. [Újdonságok a P3.49-ben](#ujdonsagok)
 2. [Mi a GUINEO?](#mi-a-guineo)
 3. [Telepítés](#telepítés)
 4. [Frissítés](#frissítés)
@@ -129,7 +130,7 @@ verziót), NVIDIA GPU CUDA-támogatással, kb. 12 GB szabad lemezterület,
 internetkapcsolat az első futtatáshoz.
 
 1. Töltsd le a legújabb kiadás ZIP-jét
-   (`GUINEO_P3.46.2_current.zip`, a `.sha256`
+   (`GUINEO_P3.49_current.zip`, a `.sha256`
    ellenőrzőösszeg-fájllal együtt) a tároló
    [Kiadások oldaláról](https://github.com/AGE-T/GUINEO/releases) vagy a
    [GitHub-tároló](https://github.com/AGE-T/GUINEO) `releases/` mappájából,
@@ -725,7 +726,7 @@ a Help → About ablakban látszik. Az About emellett a teljes környezetet
 mutatja (Python, PyTorch, Transformers, Qt, CUDA, GPU, modell, pontosság),
 és **Copy Debug Info** gombot ad.
 
-A jelenlegi fejlesztési fázis a **P3.46.2** (Stabilitás: frissítő és rögzített modell)
+A jelenlegi fejlesztési fázis a **P3.49** (jelenetlánc, GPU-felismerés)
 — lásd [Kiadástörténet](#kiadasok).
 
 <a id="kiadasok"></a>
@@ -738,7 +739,8 @@ történet a [`DEVELOPMENT_LOG.txt`](DEVELOPMENT_LOG.txt) fájlban található,
 
 | Fázis | Téma |
 |---|---|
-| **P3.46.2** (aktuális) | Stabilitási kör: mentés bezáráskor + valós mentési állapot, összeomlásbiztos JSON `.bak` helyreállítással, blokkhatár-szöveg tulajdonlása, hordozható tárolt útvonalak, rögzített modell-/kodekrevízió (SHA-256), új frissítő (ellenőrzőösszeg, teljes fájlkészlet, mentés + visszaállítás); 2050 tesztes készlet zöld Windowson |
+| **P3.49** (aktuális) | Jelenetlánc (Generate All Scenes), jelenet-hangikon, CPU-mód figyelmeztetés, GPU-felismerés új NVIDIA drivereken (CUDA 13 csomagok), mintavételi alapértékek/határok; P3.48: kimeneti eszköz, felső sávi ikonok, Settings/Assemble-javítások; P3.47: látható aktív jelenet, alapértelmezett-hang figyelmeztetés, HiDPI ikonok + billentyűzet |
+| P3.46.2 | Stabilitási kör: mentés bezáráskor + valós mentési állapot, összeomlásbiztos JSON `.bak` helyreállítással, blokkhatár-szöveg tulajdonlása, hordozható tárolt útvonalak, rögzített modell-/kodekrevízió (SHA-256), új frissítő (ellenőrzőösszeg, teljes fájlkészlet, mentés + visszaállítás); 2050 tesztes készlet zöld Windowson |
 | P3.45.9 | Sikeres-ikon megjelenítési méret 48 → 80 logikai px (fókuszált korrekció; grafika verbatim, mechanizmus változatlan; 20 tesztes ikoncsomag) |
 | P3.45.8 | Narráció-integritási zárás: `content_sha` ujjelenyomatok, fail-closed Re-add Missing + Scene Combine fedett-slot validáció; `tests/test_p3_45_8_content_identity_integrity.py` (35 regresszió) |
 | P3.45.7 | Sikeres-ikon grafikacsere (ok3 jelvény, verbatim) |
