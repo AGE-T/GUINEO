@@ -58,15 +58,11 @@ project for the master chain) so a re-render is reproducible.
 
 Order (per part → per Scene → master):
 
-1. **Speech levelling per part.** Each generated part (Generate Long
-   part / block file) is measured with BS.1770 integrated loudness and
-   gained to a common speech level (default −18 LUFS) *before*
-   concatenation. This is what evens out different voices — whole-file
-   normalisation cannot. Limits: gain clamped to ±12 dB per part; parts
-   shorter than 3 s use short-term loudness of the neighbours' average
-   instead (gating is unreliable on very short clips). Optional: level
-   per Character instead of per part (one gain per voice, keeps the
-   natural variation inside a voice).
+1. **Voice balance** (decided 2026-12-13, see §4.1): one gain per
+   voice to a common speech level (default −18 LUFS), then each part
+   pulled towards its voice's level according to its block tags and the
+   *Dramatic range* setting. Intentional acting energy (whisper, shout)
+   is kept; technical level differences are removed.
 2. **Music per Scene** (`Scene.music_track`): file (WAV; MP3 through
    FFmpeg, resampled to 24 kHz), start offset, gain, fade in/out, loop.
    **Ducking**: a speech-activity envelope (from the levelled speech,
@@ -82,6 +78,55 @@ Order (per part → per Scene → master):
 6. **Final loudness to the preset target** (gain before the limiter,
    iterate once if the limiter changed the loudness by > 0.5 LU).
 
+### 4.1 Voice balance (levelling without flattening the acting)
+
+Two different things must not be mixed up: the **level** of a voice (a
+technical difference — one clone came out quieter) and the **acting
+energy** of a part (intended — a whisper, a shout). Levelling every part
+to the same LUFS would make a whisper as loud as a shout. Therefore:
+
+1. **Measurement.** Speech-gated loudness per part: BS.1770 K-weighting,
+   measured only over speech-active segments (energy VAD, 50 ms windows,
+   hangover 200 ms), so pauses and short parts do not skew it. Parts
+   under 1 s of speech are not measured; they inherit their voice level.
+2. **Voice base level.** For each voice (Character voice, else the
+   Scene voice — the same precedence as generation) the base level is
+   the **median** speech loudness of its *untagged* parts (no Style
+   Whispering / Shouting / Singing, no strong Delivery override). If a
+   voice has no untagged part, the median of all its parts is used.
+3. **Voice gain.** `g_voice = L_target − L_voice_median`, clamped to
+   ±12 dB. Every voice now sits at the same speech level.
+4. **Part adjustment.** Each part keeps a share of its deviation from
+   its intended level:
+
+   ```
+   intended = L_voice_median + tag_offset(part)
+   g_part   = g_voice + (1 − r) · (intended − L_part)
+   ```
+
+   where `r` is the *Dramatic range* (0 = every part exactly at its
+   intended level, 1 = raw differences kept; default 0.5) and
+   `tag_offset` comes from the block tags: Whispering −6 LU,
+   Shouting +3 LU, Singing 0, untagged 0 (table editable in the
+   preset; strong emotions may get ±1–2 LU later). The limiter (§4, step 5)
+   catches shouted peaks.
+5. **Timbre (optional, with M3).** Long-term average spectrum per voice;
+   a smoothed corrective EQ towards a chosen reference voice, capped at
+   ±6 dB per band, so a dull and a bright clone sound alike.
+6. **Within a part (optional).** Slow, gentle speech compression
+   (≈2:1, attack 20 ms, release 250 ms, ≤4 dB gain reduction) so quiet
+   word endings are not lost.
+7. **Prevention at the source.** Reference samples are levelled to a
+   common loudness when imported into the voice library, and noisy or
+   very quiet samples are flagged (the model copies the reference
+   energy). Existing voices: a one-off "Check voices" report.
+
+**UI — Voice balance table** (Mix step): one row per voice with measured
+base level, suggested gain, a manual trim slider (±6 dB), solo preview;
+the *Dramatic range* slider above it; a warning when two voices still
+differ by more than 3 LU after balancing; tagged parts listed with their
+offset under each voice (expandable).
+
 ## 5. Presets (user decision 2026-12-13)
 
 Loudness targets are presets, not fixed numbers; the earlier open
@@ -94,7 +139,8 @@ Loudness targets are presets, not fixed numbers; the earlier open
 | Audiobook (ACX) | RMS −23 … −18 dB, aim −20 | peak ≤ −3 dBFS | ACX also needs a noise floor ≤ −60 dB; the preset checks and reports it |
 | Custom | user value | user value | |
 
-Presets store the whole master chain (EQ, limiter, target) and can be
+Presets store the whole master chain (EQ, limiter, target, Dramatic
+range, tag offsets) and can be
 saved by the user like the existing generation presets.
 
 ## 6. Listening while assembling (UX)
@@ -146,14 +192,14 @@ and always writes a new version.
 
 | | Scope | Replaces / delivers |
 |---|---|---|
-| **M1** | BS.1770 measurement (K-weighting, gating), per-part speech levelling, report | replaces the RMS approximation; fixes "voices at different energy" |
+| **M1** | BS.1770 + speech-gated measurement, voice balance (§4.1: voice base level, tag offsets, Dramatic range), Voice balance table, report, reference-sample check on import | replaces the RMS approximation; fixes "voices at different energy" without flattening the acting |
 | **M2** | true-peak limiter, loudness presets (§5) | delivery targets; answers the −14 dB question |
 | **M3** | 4-band EQ with the curve | |
 | **M4** | music per Scene, ducking | `Scene.music_track` in code |
 | **M5** | non-modal Assemble, row preview, mix preview with A/B, meters, "Master…" on existing files | §6, §7 |
 
-M1 is useful alone and needs little UI (a checkbox "Level voices" and the
-report in the Assemble window).
+M1 is useful alone: a "Balance voices" option with the Voice balance
+table and the report in the Assemble window.
 
 ## 10. Technical choices
 
@@ -172,8 +218,12 @@ report in the Assemble window).
 
 - Loudness accuracy against EBU Tech 3341 / 3342 reference signals
   (1 kHz sine at −23 LUFS etc., tolerance ±0.1 LU), synthetic pink noise.
-- Per-part levelling: parts at −12 / −24 LUFS come out within ±0.5 LU of
-  the target; clamp respected; short parts handled.
+- Voice balance: two voices whose untagged parts sit at −12 and −24 LUFS
+  end within ±0.5 LU of each other; with r = 0 every untagged part lands
+  on the target ±0.5 LU, with r = 1 the raw differences are unchanged;
+  a Whispering part stays 6 LU (±0.5) below its voice; voice gain clamp
+  respected; parts under 1 s of speech inherit the voice level; pauses do
+  not change the measured level (speech-gated).
 - Limiter: no true-peak sample above the ceiling (4× oversampled check);
   silence and DC-free signals stay unchanged.
 - EQ: magnitude response at the band centres within ±0.2 dB of the
@@ -185,8 +235,9 @@ report in the Assemble window).
 
 ## 12. Open points
 
-- Level per part or per Character by default (§4.1) — decide at M1 with
-  real material (FUZES project).
+- ~~Level per part or per Character~~ — decided: per voice, parts
+  adjusted by tags and Dramatic range (§4.1). Tag offsets and the default
+  r = 0.5 to be checked on real material (FUZES project) at M1.
 - Default speech level −18 LUFS before the master target, or level
   straight to the preset target.
 - Music sources and licensing are the user's responsibility; the app

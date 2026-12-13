@@ -5690,3 +5690,9 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   ACX), részenkénti hangerő-kiegyenlítés valódi LUFS-szel, zene
   jelenetenként duckinggal, nem blokkoló Assemble ablak előhallgatással,
   „Master…” a már elkészült összefűzött fájlokra. Ütemezés: M1–M5.
+- Kiegészítés: hangok egységesítése eltérő színészi energia mellett
+  (§4.1). Hangonként egy alapszint (a címke nélküli részek mediánja),
+  a részek a címkéik (suttogás −6 LU, kiabálás +3 LU) és a „Dramatic
+  range” csúszka (alap 50%) szerint igazodnak; opcionális hangszín-EQ és
+  enyhe kompresszor; referenciaminták szintezése importáláskor. A
+  „részenként vagy karakterenként” kérdés eldőlt: hangonként.
