@@ -320,7 +320,8 @@ class _SceneRow(QWidget):
     def __init__(self, scene_id: str, scene_name: str, parent=None,
                  subtitle: str = "", status: str = "",
                  character_id: str = "", renameable: bool = False,
-                 voice_state: str = "", voice_name: str = ""):
+                 voice_state: str = "", voice_name: str = "",
+                 voice_tip: str = ""):
         super().__init__(parent)
         # WA_StyledBackground: ensures the stylesheet background-color is
         # actually painted on the widget.
@@ -409,7 +410,7 @@ class _SceneRow(QWidget):
             else:
                 vlabel.setText("\u25cf")
                 vlabel.setStyleSheet("color: %s;" % color)
-            vlabel.setToolTip(tip.format(name=voice_name or "set"))
+            vlabel.setToolTip(voice_tip or tip.format(name=voice_name or "set"))
             vlabel.setStyleSheet(vlabel.styleSheet()
                                  + "border: none; background: transparent;")
             layout.addWidget(vlabel, 0)
@@ -1674,7 +1675,8 @@ class Sidebar(QWidget):
                             character_id=character_id,
                             renameable=(current_context == "Scenes"),
                             voice_state=entry.get("voice_state", ""),
-                            voice_name=entry.get("voice_name", ""))
+                            voice_name=entry.get("voice_name", ""),
+                            voice_tip=entry.get("voice_tip", ""))
             # P3.5 Final Correction: apply active state derived from
             # authoritative MainWindow state.
             if active_id is not None and entity_id == active_id:
@@ -1971,7 +1973,8 @@ class Sidebar(QWidget):
                 row = _SceneRow(scene.get("id", ""), scene.get("name", "Untitled"),
                                 status=scene.get("status", ""),
                                 voice_state=scene.get("voice_state", ""),
-                                voice_name=scene.get("voice_name", ""))
+                                voice_name=scene.get("voice_name", ""),
+                                voice_tip=scene.get("voice_tip", ""))
                 row.clicked_signal.connect(self._on_scene_clicked)
                 self._scene_list_layout.insertWidget(
                     self._scene_list_layout.count() - 1, row)

@@ -47,7 +47,7 @@ Az SFX tokenek <b>kötelezően</b> tartalmaznak egy onomatopoeta szót
 A tokenek kombinálhatók (max ~3 mondat-szintű / mondat ajánlott), de azonos
 kategórián belüli konfliktusok (pl. pitch_low + pitch_high) kerülendők.
 Multi-speaker támogatás <b>nincs</b> — a modell csak egy referencia hangot fogad hívásonként.
-Token-gazdag promptokhoz ajánlott: temperature=1.2–1.4, top_k=300, top_p=0.95, max_new_tokens=4096, dtype=bfloat16.
+Ajánlott sampling (gyártói ajánlás + GUINEO mérés, P3.49): temperature 0.6–1.0 (alap 1.0), top_k 30–80 (alap 80), top_p 0.8–0.95 (alap 0.95), max_new_tokens 1024–2048 (alap 2048), dtype=bfloat16.
 </p>
 
 <h2 style="color: {accent};">2. Token Formátum és Elhelyezési Szabályok</h2>
@@ -289,15 +289,15 @@ A reset technika: új mondat kezdése új tokenekkel.
 </p>
 
 <h2 style="color: {accent};">6. Sampling Paraméterek</h2>
-<h3 style="color: {info};">6.1 Ajánlott értékek token-gazdag promptokhoz</h3>
+<h3 style="color: {info};">6.1 Ajánlott értékek (P3.49: gyártói ajánlás + mérés a modellen)</h3>
 <table cellspacing="4" cellpadding="4" style="color: {text_primary}; font-size: 11px;" border="1" bordercolor="{border}">
 <tr style="color: {accent}; font-weight: bold; background-color: {bg_surface};">
   <td>Paraméter</td><td>Ajánlott érték</td><td>Indoklás</td>
 </tr>
-<tr><td><b>temperature</b></td><td><b>1.2–1.4</b></td><td>Alacsonyabb temp kevésbé követi a tokeneket</td></tr>
-<tr><td><b>top_k</b></td><td><b>300</b></td><td>Széles sampling szükséges a tokenek érvényesüléséhez</td></tr>
-<tr><td><b>top_p</b></td><td><b>0.95</b></td><td>Több forrás is ezt ajánlja</td></tr>
-<tr><td><b>max_new_tokens</b></td><td><b>4096</b></td><td>Hosszabb generálásokhoz (25 fps audióval ~164s a felső korlát — P3.45.2A)</td></tr>
+<tr><td><b>temperature</b></td><td><b>0.6–1.0 (alap 1.0, max 1.5)</b></td><td>Gyártói ajánlás 0.8 (az érzelem-demók is ezzel futnak). 1.0 fölött nő a zaj kockázata; 2.0-nál a valószínűség harmada a top 80 kódon kívül van.</td></tr>
+<tr><td><b>top_k</b></td><td><b>30–80 (alap 80, max 300)</b></td><td>Gyártói ajánlás 50. 300 fölött a top_p 0.95 már úgyis levágja a maradékot (mérve).</td></tr>
+<tr><td><b>top_p</b></td><td><b>0.8–0.95 (alap 0.95)</b></td><td>A modell leírása 0.95-öt, az SGLang 0.8-at használ.</td></tr>
+<tr><td><b>max_new_tokens</b></td><td><b>1024–2048 (alap 2048, max 4096)</b></td><td>Csak plafon (25 token = 1 mp, 2048 ≈ 82 mp). A modell 8192 tokenen tanult, ebbe a prompt és a referenciahang is beleszámít.</td></tr>
 <tr><td><b>dtype</b></td><td><b>bfloat16</b></td><td>float16 kevésbé stabil, ronthatja a token-követést</td></tr>
 <tr><td><b>append_silence</b></td><td><b>0.5–1.0s</b></td><td>Természetesebb mondatzárás</td></tr>
 </table>
@@ -369,10 +369,10 @@ Raw mód hasznos:
 <tr><td>Speed</td><td>Normal</td></tr>
 <tr><td>Pitch</td><td>Normal</td></tr>
 <tr><td>Delivery</td><td>expressive_high (kifejező, de nem túlzó)</td></tr>
-<tr><td>Temperature</td><td>1.2</td></tr>
-<tr><td>Top K</td><td>300</td></tr>
+<tr><td>Temperature</td><td>1.0</td></tr>
+<tr><td>Top K</td><td>80</td></tr>
 <tr><td>Top P</td><td>0.95</td></tr>
-<tr><td>Max New Tokens</td><td>4096</td></tr>
+<tr><td>Max New Tokens</td><td>2048</td></tr>
 <tr><td>Append Silence</td><td>0.5s</td></tr>
 <tr><td>Precision</td><td>bfloat16</td></tr>
 </table>
@@ -405,7 +405,7 @@ emotion/speed/pitch változtatásával.
 
 <h3 style="color: {warning};">GUINEO empirikus megfigyelések</h3>
 <ul style="color: {text_primary}; line-height: 1.6;">
-<li>Temperature 1.2–1.4 és top_k 300 ajánlás ⚠️</li>
+<li>Temperature 1.2–1.4 és top_k 300 ajánlás ⚠️ — P3.49: lecserélve a gyártói ajánlásra (0.8 / 50) és mérésre; az alapérték 1.0 / 80</li>
 <li>"Max 2–3 token / mondat" ajánlás ⚠️</li>
 <li>Token scope = "teljes prompt" ⚠️</li>
 <li>bfloat16 stabilabb, mint float16 ⚠️</li>

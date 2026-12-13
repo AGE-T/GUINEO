@@ -5621,3 +5621,30 @@ JAVÍTÁSOK
 TESZTEK: tests/test_p3_49_scene_chain.py (40).
 GATE (Windows 11, egy folyamat): 2139 sikeres, 1 xfailed,
 49 alteszt, 0 hiba (9 perc 15 mp); mind az öt tools/verify_*.py PASS.
+
+P3.49 KIEGÉSZÍTÉS — AZ ELSŐ FELHASZNÁLÓI TESZT UTÁN (2026-12-13)
+
+HANG IKON
+A Character-hangokkal lefedett blokkokat is figyelembe veszi (a
+generálás sorrendje szerint: Character-hang, utána a Scene alaphangja).
+Zöld: minden sornak van létező hangja. Sárga: kell az alaphang, de
+nincs. Piros: egy szükséges hang törölve lett.
+
+LASSÚ GENERÁLÁS: CPU
+A lánc semmit nem változtatott a generáláson. A modell CPU-n futott
+(RTF 14–39), mert a venvben CPU-s PyTorch van. Ok: az új NVIDIA driver
+(621.14) más fejlécet ír ki, ezt a bootstrap nem ismeri fel. A
+javítás (PyTorch újratöltése) a felhasználó döntésére vár.
+Új: ha a modell CPU-n fut, az állapotsorban piros „CPU MODE” felirat
+jelenik meg.
+
+SAMPLING ALAPÉRTÉKEK ÉS HATÁROK
+Alapérték az ajánlás teteje: Temperature 1.0, Top P 0.95, Top K 80,
+Max New Tokens 2048. Maximum: 1.5 / 1.0 / 300 / 4096. Egy helyen
+(engine.models.PARAM_LIMITS), minden felület ezt használja; a régi,
+határon kívüli mentett értékek betöltéskor a határra állnak. Alapja: a
+gyártói ajánlás (0.8 / 50 / 1024) és egy mérés a modellen (a top 300
+kódon kívüli valószínűség T ≤ 1.5-nél legfeljebb 3,7%, ezt a Top P 0.95
+úgyis levágja). Az AI Freedom „Wild” szint 1.5 / 1.0 / 300 lett.
+
+GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed, 49 alteszt (8 perc 59 mp); a 7 teszt az új értékekre igazítva, az 5 fájl újrafuttatva: 195 sikeres; mind az öt tools/verify_*.py PASS.

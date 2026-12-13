@@ -241,9 +241,16 @@ class TestCanonicalEstimator(unittest.TestCase):
     def test_p3452a_boundary_values_unchanged(self):
         # The 2A ceiling boundary is byte-identical with the canonical
         # constant (no drift introduced by the import unification).
-        self.assertEqual(preflight_generation_size("X" * 2457)["state"],
+        # P3.49: the default budget is 2048 tokens → boundary
+        # 2048*15/25 = 1228.8 chars (1228 safe / 1229 blocked); the
+        # 4096-token boundary is unchanged.
+        self.assertEqual(preflight_generation_size("X" * 1228)["state"],
                          PREFLIGHT_SAFE)
-        self.assertEqual(preflight_generation_size("X" * 2458)["state"],
+        self.assertEqual(preflight_generation_size("X" * 1229)["state"],
+                         PREFLIGHT_BLOCKED)
+        self.assertEqual(preflight_generation_size("X" * 2457, 4096)["state"],
+                         PREFLIGHT_SAFE)
+        self.assertEqual(preflight_generation_size("X" * 2458, 4096)["state"],
                          PREFLIGHT_BLOCKED)
         self.assertEqual(
             preflight_generation_size("X" * 2460, 4100)["state"],

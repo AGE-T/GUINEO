@@ -701,7 +701,8 @@ class FriendlyView(QWidget):
         ("Focused",   0.8, 0.90, 100),
         ("Balanced",  1.0, 0.95, 200),
         ("Expressive", 1.3, 0.95, 300),
-        ("Wild",      1.6, 1.0, 500),
+        # P3.49: Wild capped to the new maxima (was 1.6 / 1.0 / 500).
+        ("Wild",      1.5, 1.0, 300),
     ]
     _AI_FREEDOM_CUSTOM = "Custom"
 
@@ -726,10 +727,13 @@ class FriendlyView(QWidget):
         self._ai_freedom_ownership = {}  # param_name -> previous_value
 
         # Generation parameters (mirrors Advanced).
-        self._temperature = 1.3
-        self._top_p = 0.95
-        self._top_k = 300
-        self._max_new_tokens = 4096
+        # P3.49: defaults from GenerationParameters (single source).
+        from engine.models import GenerationParameters as _GP
+        _d = _GP()
+        self._temperature = _d.temperature
+        self._top_p = _d.top_p
+        self._top_k = _d.top_k
+        self._max_new_tokens = _d.max_new_tokens
         self._seed = None
         self._append_silence = 0.5
         self._normalize_output = False

@@ -293,8 +293,9 @@ class TestFullDialogPersistenceRoundTrip(unittest.TestCase):
 
     def test_temperature_round_trip(self):
         self._round_trip(
-            lambda dlg: dlg._temperature.setValue(1.8),
-            ("generation", "temperature"), 1.8)
+            # P3.49: temperature maximum is 1.5 (was 2.0).
+            lambda dlg: dlg._temperature.setValue(1.4),
+            ("generation", "temperature"), 1.4)
 
     def test_precision_round_trip(self):
         self._round_trip(

@@ -3666,3 +3666,21 @@ refuses to start while a batch runs.
 **Gate (Windows 11, one process)**: 2139 passed, 1 xfailed
 (P3.46.0-W1), 49 subtests, 0 failed (9 min 15 s); all five
 tools/verify_*.py PASS (functional integrity 80/80).
+
+### P3.49 follow-up (user test 2026-12-13)
+
+- **Scene voice icon amber with Character-voiced blocks: CLOSED.** The
+  icon now follows the generation voice precedence (Character voice,
+  then Scene default).
+- **CPU fallback was silent: CLOSED.** Red "CPU MODE" pill in the status
+  bar while the model runs on the CPU.
+- **Sampling defaults/limits: CHANGED** (user decision): 1.0 / 0.95 / 80
+  / 2048; maxima 1.5 / 1.0 / 300 / 4096; one table in
+  `engine.models.PARAM_LIMITS`.
+- **OPEN — bootstrap installs CPU PyTorch on new NVIDIA drivers.**
+  `bootstrap._detect_driver_cuda_version` does not parse the new
+  nvidia-smi header (`KMD Version` / `CUDA UMD Version`), so a GPU
+  machine gets the CPU wheel (seen on RTX 5070, driver 621.14). Fix
+  waiting for the user's go-ahead (re-downloads PyTorch).
+
+**Gate (follow-up)**: 2147 passed, 7 failed (old default/range expectations), 1 xfailed, 49 subtests (8 min 59 s); the 7 tests updated to the new values and rerun with their 5 files: 195 passed; all five tools/verify_*.py PASS (functional integrity 80/80).

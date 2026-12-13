@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui.theme import Palette
+from engine.models import PARAM_LIMITS  # P3.49
 
 
 class SettingsDialog(QDialog):
@@ -113,24 +114,24 @@ class SettingsDialog(QDialog):
         layout = QFormLayout(tab)
 
         self._temperature = QDoubleSpinBox()
-        self._temperature.setRange(0.1, 2.0)
+        self._temperature.setRange(*PARAM_LIMITS["temperature"])
         self._temperature.setSingleStep(0.05)
         self._temperature.setStepType(QDoubleSpinBox.StepType.DefaultStepType)
         layout.addRow("Default Temperature:", self._temperature)
 
         self._top_p = QDoubleSpinBox()
-        self._top_p.setRange(0.1, 1.0)
+        self._top_p.setRange(*PARAM_LIMITS["top_p"])
         self._top_p.setSingleStep(0.05)
         self._top_p.setStepType(QDoubleSpinBox.StepType.DefaultStepType)
         layout.addRow("Default Top P:", self._top_p)
 
         self._top_k = QSpinBox()
-        self._top_k.setRange(1, 500)
+        self._top_k.setRange(*PARAM_LIMITS["top_k"])
         self._top_k.setStepType(QSpinBox.StepType.DefaultStepType)
         layout.addRow("Default Top K:", self._top_k)
 
         self._max_tokens = QSpinBox()
-        self._max_tokens.setRange(128, 8192)
+        self._max_tokens.setRange(*PARAM_LIMITS["max_new_tokens"])
         self._max_tokens.setSingleStep(128)
         self._max_tokens.setStepType(QSpinBox.StepType.DefaultStepType)
         layout.addRow("Default Max New Tokens:", self._max_tokens)

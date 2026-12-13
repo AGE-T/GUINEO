@@ -26,6 +26,21 @@ from engine.higgs_tokens import (
     SPEED_OPTIONS, PITCH_OPTIONS, DELIVERY_OPTIONS,
 )
 from engine.models import GenerationParameters, VoiceProfile
+from engine.models import PARAM_LIMITS
+
+# P3.49: tooltips match the limits/defaults in engine.models.PARAM_LIMITS.
+TEMP_TIP = ("Controls generation randomness.\nLower = steadier. Higher = more "
+            "varied, more risk of noise.\nRecommended: 0.6 to 1.0 (default 1.0)."
+            "\nMaximum 1.5.")
+TOP_P_TIP = ("Nucleus sampling: keeps the most likely codes up to this share "
+             "of probability.\nRecommended: 0.8 to 0.95 (default 0.95).")
+TOP_K_TIP = ("Limits how many candidate codes are considered.\nRecommended: "
+             "30 to 80 (default 80).\nMaximum 300 — above that Top P already "
+             "removes the rest.")
+MAX_TOKENS_TIP = ("Ceiling for one output (generation stops by itself when "
+                  "the speech ends).\n25 tokens = 1 second: 1024 ≈ 41 s, "
+                  "2048 ≈ 82 s, 4096 ≈ 164 s.\nRecommended: 2048 (default)."
+                  " Maximum 4096.")
 
 
 class EmotionButtons(QWidget):
@@ -508,55 +523,55 @@ class GenerationSection(QWidget):
 
         # Temperature
         temp_label = QLabel("Temperature:")
-        temp_label.setToolTip("Controls generation randomness.\nLower = predictable. Higher = expressive.\nRecommended: 1.2 to 1.4")
+        temp_label.setToolTip(TEMP_TIP)
         layout.addWidget(temp_label)
         self._temperature = QDoubleSpinBox()
-        self._temperature.setRange(0.1, 2.0)
+        self._temperature.setRange(*PARAM_LIMITS["temperature"])
         self._temperature.setSingleStep(0.05)
         self._temperature.setDecimals(2)
         self._temperature.setStepType(QDoubleSpinBox.StepType.DefaultStepType)
         self._temperature.setCorrectionMode(QDoubleSpinBox.CorrectionMode.CorrectToPreviousValue)
-        self._temperature.setToolTip("Controls generation randomness.\nLower = predictable. Higher = expressive.\nRecommended: 1.2 to 1.4")
+        self._temperature.setToolTip(TEMP_TIP)
         self._temperature.valueChanged.connect(lambda v: self.parameters_changed.emit())
         layout.addWidget(self._temperature)
 
         # Top P
         top_p_label = QLabel("Top P:")
-        top_p_label.setToolTip("Controls nucleus sampling.\nLower = less variation. Higher = more diverse.\nRecommended: 0.95")
+        top_p_label.setToolTip(TOP_P_TIP)
         layout.addWidget(top_p_label)
         self._top_p = QDoubleSpinBox()
-        self._top_p.setRange(0.1, 1.0)
+        self._top_p.setRange(*PARAM_LIMITS["top_p"])
         self._top_p.setSingleStep(0.05)
         self._top_p.setDecimals(2)
         self._top_p.setStepType(QDoubleSpinBox.StepType.DefaultStepType)
         self._top_p.setCorrectionMode(QDoubleSpinBox.CorrectionMode.CorrectToPreviousValue)
-        self._top_p.setToolTip("Controls nucleus sampling.\nLower = less variation. Higher = more diverse.\nRecommended: 0.95")
+        self._top_p.setToolTip(TOP_P_TIP)
         self._top_p.valueChanged.connect(lambda v: self.parameters_changed.emit())
         layout.addWidget(self._top_p)
 
         # Top K
         top_k_label = QLabel("Top K:")
-        top_k_label.setToolTip("Limits candidate tokens.\nHigher = more variation. Lower = more deterministic.\nRecommended: 300")
+        top_k_label.setToolTip(TOP_K_TIP)
         layout.addWidget(top_k_label)
         self._top_k = QSpinBox()
-        self._top_k.setRange(1, 500)
+        self._top_k.setRange(*PARAM_LIMITS["top_k"])
         self._top_k.setSingleStep(10)
         self._top_k.setStepType(QSpinBox.StepType.DefaultStepType)
         self._top_k.setCorrectionMode(QSpinBox.CorrectionMode.CorrectToPreviousValue)
-        self._top_k.setToolTip("Limits candidate tokens.\nHigher = more variation. Lower = more deterministic.\nRecommended: 300")
+        self._top_k.setToolTip(TOP_K_TIP)
         self._top_k.valueChanged.connect(lambda v: self.parameters_changed.emit())
         layout.addWidget(self._top_k)
 
         # Max New Tokens
         max_tokens_label = QLabel("Max New Tokens:")
-        max_tokens_label.setToolTip("Max tokens generated.\nHigher = longer speech.\n2048 ≈ 7.5s, 4096 ≈ 15s, 8192 ≈ 30s\nRecommended: 4096")
+        max_tokens_label.setToolTip(MAX_TOKENS_TIP)
         layout.addWidget(max_tokens_label)
         self._max_tokens = QSpinBox()
-        self._max_tokens.setRange(128, 8192)
+        self._max_tokens.setRange(*PARAM_LIMITS["max_new_tokens"])
         self._max_tokens.setSingleStep(256)
         self._max_tokens.setStepType(QSpinBox.StepType.DefaultStepType)
         self._max_tokens.setCorrectionMode(QSpinBox.CorrectionMode.CorrectToPreviousValue)
-        self._max_tokens.setToolTip("Max tokens generated.\nHigher = longer speech.\nAudio is generated at 25 frames/sec, so the\nsingle-output ceiling is max_new_tokens / 25:\n2048 ≈ 82s, 4096 ≈ 164s, 8192 ≈ 328s\nRecommended: 4096 (P3.45.2A)")
+        self._max_tokens.setToolTip(MAX_TOKENS_TIP)
         self._max_tokens.valueChanged.connect(lambda v: self.parameters_changed.emit())
         layout.addWidget(self._max_tokens)
 

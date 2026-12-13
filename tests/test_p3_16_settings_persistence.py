@@ -192,11 +192,12 @@ class TestSettingsRoundTrip(unittest.TestCase):
         from engine.settings_manager import SettingsManager
         from engine.models import GenerationParameters
         sm1 = SettingsManager(self.settings_dir)
-        params = GenerationParameters(temperature=1.8, top_p=0.8, seed=42)
+        # P3.49: in range (max 1.5); out-of-range values are clamped.
+        params = GenerationParameters(temperature=1.4, top_p=0.8, seed=42)
         sm1.set_generation_parameters(params)
         sm2 = SettingsManager(self.settings_dir)
         loaded = sm2.get_generation_parameters()
-        self.assertEqual(loaded.temperature, 1.8)
+        self.assertEqual(loaded.temperature, 1.4)
         self.assertEqual(loaded.top_p, 0.8)
         self.assertEqual(loaded.seed, 42)
 

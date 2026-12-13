@@ -436,6 +436,7 @@ class ModelManager:
                 model_id=MODEL_ID,
                 dtype=precision,
                 phase=self._phase,
+                device=(device or "") if self._model is not None else "",
             )
 
         # NEVER import torch here (see docstring).

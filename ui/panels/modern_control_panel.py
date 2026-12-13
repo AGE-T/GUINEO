@@ -145,7 +145,7 @@ _PITCH_LABELS = ["Low", "Normal", "High"]
 _PITCH_DEFAULT = "Normal"
 
 # Slider range constants (integer internal representation for QSlider).
-_TEMP_MIN, _TEMP_MAX = 10, 200          # 0.10 .. 2.00 (×100)
+_TEMP_MIN, _TEMP_MAX = 10, 150          # 0.10 .. 1.50 (×100) — P3.49 limit
 _TOP_P_MIN, _TOP_P_MAX = 10, 100        # 0.10 .. 1.00 (×100)
 _SILENCE_MIN, _SILENCE_MAX = 0, 50      # 0.0 .. 5.0 (×10)
 _STRENGTH_MIN, _STRENGTH_MAX = 0, 100   # 0% .. 100%

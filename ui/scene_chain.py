@@ -72,6 +72,76 @@ VOICE_TOOLTIPS = {
 }
 
 
+def _scene_blocks(scene, blocks=None):
+    """PromptBlocks of ``scene`` (``blocks`` = live editor blocks)."""
+    if blocks is not None:
+        return list(blocks)
+    raw = getattr(scene, "narration_blocks", None) or []
+    if not raw:
+        return []
+    try:
+        from engine.narration_blocks import PromptBlock
+        return [PromptBlock.from_dict(b) for b in raw]
+    except Exception:
+        return []
+
+
+def scene_voice_coverage(scene, project, get_voice,
+                         voice_id: Optional[str] = None,
+                         blocks=None):
+    """Voice coverage of a Scene for the row icon: (state, tooltip).
+
+    Mirrors the generation voice precedence: a block whose Character has
+    a voice uses that voice; every other line uses the Scene's default
+    voice. So a Scene with NO default voice is still fully voiced when
+    every block has a Character voice (user report 2026-12-13: such
+    Scenes stayed amber).
+
+      "ok"      every line has an existing voice
+      "missing" some lines need the default voice and none is set
+      "deleted" a needed voice (default or Character) no longer exists
+    """
+    effective = (voice_id if voice_id is not None
+                 else getattr(scene, "voice_profile_id", None))
+    default_state = scene_voice_state(effective, get_voice)
+    default_name = ""
+    if default_state == VOICE_OK:
+        try:
+            default_name = getattr(get_voice(effective), "name", "") or ""
+        except Exception:
+            default_name = ""
+    blist = _scene_blocks(scene, blocks)
+    needs_default = not blist
+    char_names, dead_names = [], []
+    for b in blist:
+        cid = getattr(b, "character_id", None)
+        char = project.get_character(cid) if (cid and project) else None
+        cvoice = getattr(char, "voice_profile_id", None) if char else None
+        if not cvoice:
+            needs_default = True
+            continue
+        if scene_voice_state(cvoice, get_voice) == VOICE_OK:
+            if char.name not in char_names:
+                char_names.append(char.name)
+        elif char.name not in dead_names:
+            dead_names.append(char.name)
+    if dead_names:
+        return VOICE_DELETED, (
+            "Character voice deleted ({0}) \u2014 those lines will "
+            "fail.".format(", ".join(dead_names)))
+    if needs_default and default_state != VOICE_OK:
+        tip = VOICE_TOOLTIPS[default_state]
+        if char_names:
+            tip += " Character voices: {0}.".format(", ".join(char_names))
+        return default_state, tip
+    parts = []
+    if needs_default:
+        parts.append("Default voice: {0}".format(default_name or "set"))
+    if char_names:
+        parts.append("Character voices: {0}".format(", ".join(char_names)))
+    return VOICE_OK, " \u00b7 ".join(parts) or "Voice set"
+
+
 def scene_readiness(scene, project, get_voice,
                     voice_id: Optional[str] = None) -> Readiness:
     """Check whether ``scene`` can be generated unattended.

@@ -519,6 +519,14 @@ class MainWindow(QMainWindow):
         # the gutter generation-state badges from the active Scene's
         # provenance state — state-transition driven, no polling.
         self._editor.blocks_changed.connect(self._sync_block_status_badges)
+        # P3.49: the Scene row voice icon follows block Character
+        # assignment (debounced — blocks_changed fires while typing).
+        from PySide6.QtCore import QTimer as _QTimer
+        self._voice_icon_timer = _QTimer(self)
+        self._voice_icon_timer.setSingleShot(True)
+        self._voice_icon_timer.setInterval(400)
+        self._voice_icon_timer.timeout.connect(self._refresh_scene_voice_icons)
+        self._editor.blocks_changed.connect(self._voice_icon_timer.start)
         self._editor.block_selected.connect(self._on_block_selected)
         self._editor.generate_all_scenes_requested.connect(
             self._on_generate_all_scenes)
@@ -2125,7 +2133,7 @@ class MainWindow(QMainWindow):
                         "status": s.status or "draft",
                         # P3.49: voice icon on the Scene row.
                         "voice_state": self._scene_voice_info(s)[0],
-                        "voice_name": self._scene_voice_info(s)[1],
+                        "voice_tip": self._scene_voice_info(s)[1],
                     })
             elif self._project_manager is not None:
                 # No active project — show all (fallback for first-run)
@@ -3582,36 +3590,43 @@ class MainWindow(QMainWindow):
         return self._scene_voice_info(scene)[0]
 
     def _scene_voice_info(self, scene):
-        """P3.49: ("ok" / "missing" / "deleted", voice name) for the Scene
-        row icon.
+        """P3.49: (state, tooltip) for the Scene row voice icon.
 
-        The ACTIVE Scene reads the live panel (the user may have changed
-        the voice since the last save), unless the panel is showing a
-        Character's voice as a display override."""
-        from ui.scene_chain import scene_voice_state
-        voice_id = getattr(scene, "voice_profile_id", None)
-        if (scene is self._active_scene and self._control_panel is not None
-                and not getattr(self, "_voice_display_overridden", False)):
+        Counts Character voices on the blocks (``scene_voice_coverage``).
+        The ACTIVE Scene reads the live editor blocks and voice combo
+        (they may be unsaved), unless the combo is showing a Character's
+        voice as a display override."""
+        from ui.scene_chain import scene_voice_coverage
+        voice_id = None
+        blocks = None
+        if scene is self._active_scene:
+            if (self._control_panel is not None
+                    and not getattr(self, "_voice_display_overridden", False)):
+                try:
+                    voice_id = self._control_panel.get_selected_voice_id()
+                except Exception:
+                    voice_id = None
             try:
-                voice_id = self._control_panel.get_selected_voice_id()
+                blocks = self._editor.block_manager.blocks
             except Exception:
-                pass
+                blocks = None
+        if voice_id is None:
+            voice_id = getattr(scene, "voice_profile_id", None)
         get_voice = (self._engine.get_voice if self._engine is not None
                      else (lambda _vid: None))
-        state = scene_voice_state(voice_id, get_voice)
-        name = ""
-        if state == "ok":
-            try:
-                name = getattr(get_voice(voice_id), "name", "") or ""
-            except Exception:
-                name = ""
-        return state, name
+        try:
+            return scene_voice_coverage(scene, self._active_project,
+                                        get_voice, voice_id=voice_id,
+                                        blocks=blocks)
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug("voice coverage failed: %s", exc)
+            return "", ""
 
     def _scene_sidebar_entry(self, s) -> dict:
         """One sidebar Scene dict (P3.49: + voice state for the icon)."""
-        state, name = self._scene_voice_info(s)
+        state, tip = self._scene_voice_info(s)
         return {"id": s.id, "name": s.name, "status": s.status,
-                "voice_state": state, "voice_name": name}
+                "voice_state": state, "voice_tip": tip}
 
     def _refresh_scene_voice_icons(self) -> None:
         """Re-render the Scene rows so the voice icon follows a voice

@@ -9,6 +9,7 @@ and the REAL MainWindow chain (Scene switching, the Scene's own voice,
 locks, project save between Scenes, summary).
 """
 
+import io
 import os
 import shutil
 import sys
@@ -138,6 +139,66 @@ class TestReadiness(unittest.TestCase):
         r = scene_readiness(_scene(voice=None), self.project, _get_voice,
                             voice_id="v1")
         self.assertEqual(r.level, OK)
+
+
+# ---------------------------------------------------------------------------
+class TestVoiceCoverage(unittest.TestCase):
+    """Row icon: Character voices on the blocks count (generation voice
+    precedence: Character voice first, then the Scene default)."""
+
+    def setUp(self):
+        from engine.models import Character, Project
+        self.project = Project(name="P")
+        self.hero = Character(name="Hero", voice_profile_id="v2")
+        self.ghost = Character(name="Ghost", voice_profile_id="gone")
+        self.extra = Character(name="Extra", voice_profile_id=None)
+        for c in (self.hero, self.ghost, self.extra):
+            self.project.add_character(c)
+
+    def _cov(self, scene, **kw):
+        from ui.scene_chain import scene_voice_coverage
+        return scene_voice_coverage(scene, self.project, _get_voice, **kw)
+
+    def test_plain_scene_uses_default(self):
+        self.assertEqual(self._cov(_scene(voice="v1"))[0], VOICE_OK)
+        self.assertIn("Anna", self._cov(_scene(voice="v1"))[1])
+        self.assertEqual(self._cov(_scene(voice=None))[0], VOICE_MISSING)
+        self.assertEqual(self._cov(_scene(voice="x"))[0], VOICE_DELETED)
+
+    def test_all_blocks_character_voiced_without_default_is_ok(self):
+        text = "One. Two."
+        blocks = [_block(0, 4, self.hero.id), _block(5, 9, self.hero.id)]
+        state, tip = self._cov(_scene(text=text, voice=None, blocks=blocks))
+        self.assertEqual(state, VOICE_OK)
+        self.assertIn("Hero", tip)
+        self.assertNotIn("Default", tip)
+
+    def test_block_without_character_voice_needs_default(self):
+        text = "One. Two."
+        blocks = [_block(0, 4, self.hero.id), _block(5, 9, self.extra.id)]
+        state, tip = self._cov(_scene(text=text, voice=None, blocks=blocks))
+        self.assertEqual(state, VOICE_MISSING)
+        self.assertIn("Hero", tip)
+        state, tip = self._cov(_scene(text=text, voice="v1", blocks=blocks))
+        self.assertEqual(state, VOICE_OK)
+        self.assertIn("Anna", tip)
+        self.assertIn("Hero", tip)
+
+    def test_deleted_character_voice_is_red(self):
+        text = "One. Two."
+        blocks = [_block(0, 4, self.ghost.id), _block(5, 9)]
+        state, tip = self._cov(_scene(text=text, voice="v1", blocks=blocks))
+        self.assertEqual(state, VOICE_DELETED)
+        self.assertIn("Ghost", tip)
+
+    def test_live_blocks_and_voice_override_saved(self):
+        from engine.narration_blocks import PromptBlock
+        b = PromptBlock(start_offset=0, end_offset=4)
+        b.character_id = self.hero.id
+        scene = _scene(text="One.", voice=None)
+        self.assertEqual(self._cov(scene)[0], VOICE_MISSING)
+        self.assertEqual(self._cov(scene, blocks=[b])[0], VOICE_OK)
+        self.assertEqual(self._cov(scene, voice_id="v1")[0], VOICE_OK)
 
 
 # ---------------------------------------------------------------------------
@@ -609,8 +670,138 @@ class TestMainWindowChain(unittest.TestCase):
                    win._build_context_list_entries("Scenes")}
         self.assertEqual(entries[self.s3.id]["voice_state"], "missing")
         self.assertEqual(entries[self.s2.id]["voice_state"], "ok")
-        self.assertEqual(entries[self.s2.id]["voice_name"], "Bela")
+        self.assertIn("Bela", entries[self.s2.id]["voice_tip"])
+
+    def test_active_scene_character_blocks_turn_icon_green(self):
+        """User report 2026-12-13: blocks voiced by Characters, no
+        default voice → the row stayed amber."""
+        from engine.models import Character
+        from engine.narration_blocks import PromptBlock
+        win = self.win
+        hero = Character(name="Hero", voice_profile_id="v2")
+        self.project.add_character(hero)
+        win._switch_to_scene(self.s3.id)        # no default voice
+        _process(20)
+        self.assertEqual(win._scene_voice_info(self.s3)[0], "missing")
+        text = win._editor.get_text()
+        b = PromptBlock(start_offset=0, end_offset=len(text))
+        b.character_id = hero.id
+        with patch.object(type(win._editor.block_manager), "blocks",
+                          new_callable=PropertyMock, return_value=[b]):
+            state, tip = win._scene_voice_info(self.s3)
+        self.assertEqual(state, "ok")
+        self.assertIn("Hero", tip)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+class TestSamplingDefaultsAndLimits(unittest.TestCase):
+    """P3.49 (user, 2026-12-13): defaults = top of the recommended range;
+    maxima where larger values no longer change anything useful."""
+
+    def test_defaults(self):
+        from engine.models import GenerationParameters
+        p = GenerationParameters()
+        self.assertEqual((p.temperature, p.top_p, p.top_k, p.max_new_tokens,
+                          p.append_silence), (1.0, 0.95, 80, 2048, 0.5))
+        self.assertEqual(p.validate(), [])
+
+    def test_limits(self):
+        from engine.models import PARAM_LIMITS
+        self.assertEqual(PARAM_LIMITS["temperature"], (0.1, 1.5))
+        self.assertEqual(PARAM_LIMITS["top_k"], (1, 300))
+        self.assertEqual(PARAM_LIMITS["max_new_tokens"], (128, 4096))
+        self.assertEqual(PARAM_LIMITS["top_p"], (0.1, 1.0))
+
+    def test_old_saved_values_are_clamped_in_range_kept(self):
+        from engine.models import GenerationParameters
+        p = GenerationParameters.from_dict(
+            {"temperature": 2.0, "top_k": 500, "max_new_tokens": 8192,
+             "top_p": 0.9})
+        self.assertEqual((p.temperature, p.top_k, p.max_new_tokens, p.top_p),
+                         (1.5, 300, 4096, 0.9))
+        kept = GenerationParameters.from_dict(
+            {"temperature": 1.05, "top_k": 120, "max_new_tokens": 3000})
+        self.assertEqual((kept.temperature, kept.top_k, kept.max_new_tokens),
+                         (1.05, 120, 3000))
+        self.assertEqual(GenerationParameters.from_dict({}).top_k, 80)
+
+    def test_validate_reports_out_of_range(self):
+        from engine.models import GenerationParameters
+        bad = GenerationParameters(temperature=1.8, top_k=400,
+                                   max_new_tokens=8192)
+        text = " ".join(bad.validate())
+        for key in ("temperature", "top_k", "max_new_tokens"):
+            self.assertIn(key, text)
+
+    def test_ui_spinboxes_follow_limits(self):
+        """The Generation section the app shows (Advanced panel) and the
+        Settings dialog use PARAM_LIMITS and start at the new defaults."""
+        from engine.models import PARAM_LIMITS
+        from ui.panels.control_panel import GenerationSection
+        gen = GenerationSection()
+        self.addCleanup(gen.deleteLater)
+        boxes = {"temperature": gen._temperature, "top_p": gen._top_p,
+                 "top_k": gen._top_k, "max_new_tokens": gen._max_tokens}
+        for key, box in boxes.items():
+            lo, hi = PARAM_LIMITS[key]
+            self.assertAlmostEqual(box.minimum(), lo, msg=key)
+            self.assertAlmostEqual(box.maximum(), hi, msg=key)
+        self.assertAlmostEqual(gen._temperature.value(), 1.0)
+        self.assertAlmostEqual(gen._top_p.value(), 0.95)
+        self.assertEqual(gen._top_k.value(), 80)
+        self.assertEqual(gen._max_tokens.value(), 2048)
+        gen._top_k.setValue(500)
+        self.assertEqual(gen._top_k.value(), 300, "clamped to the maximum")
+        src = io.open(os.path.join(os.path.dirname(__file__), "..", "ui",
+                                   "panels", "settings_dialog.py"),
+                      encoding="utf-8").read()
+        for key in ("temperature", "top_p", "top_k", "max_new_tokens"):
+            self.assertIn('PARAM_LIMITS["{0}"]'.format(key), src)
+
+    def test_friendly_ai_freedom_levels_within_limits(self):
+        from engine.models import PARAM_LIMITS
+        from ui.panels.right_panel import FriendlyView
+        for label, t, p, k in FriendlyView._AI_FREEDOM_LEVELS:
+            self.assertLessEqual(t, PARAM_LIMITS["temperature"][1], label)
+            self.assertLessEqual(k, PARAM_LIMITS["top_k"][1], label)
+
+
+# ---------------------------------------------------------------------------
+class TestCpuModeWarning(unittest.TestCase):
+    """User, 2026-12-13: the CPU fallback must not be silent."""
+
+    def _bar(self):
+        from ui.panels.status_bar import StatusBar
+        bar = StatusBar()
+        self.addCleanup(bar.deleteLater)
+        return bar
+
+    def test_visible_when_model_runs_on_cpu(self):
+        from engine.models import ModelStatus
+        bar = self._bar()
+        bar.update_model_status(ModelStatus(model_loaded=True,
+                                            cuda_available=False,
+                                            device="cpu"))
+        self.assertFalse(bar._cpu_warning.isHidden())
+        self.assertIn("CPU", bar._cpu_warning.text())
+        self.assertIn("bootstrap.log", bar._cpu_warning.toolTip())
+
+    def test_hidden_on_gpu_and_when_not_loaded(self):
+        from engine.models import ModelStatus
+        bar = self._bar()
+        bar.update_model_status(ModelStatus(model_loaded=True,
+                                            cuda_available=True,
+                                            gpu_name="RTX", device="cuda"))
+        self.assertTrue(bar._cpu_warning.isHidden())
+        bar.update_model_status(ModelStatus(model_loaded=False))
+        self.assertTrue(bar._cpu_warning.isHidden())
+
+    def test_model_manager_reports_device(self):
+        from engine.model_manager import ModelManager
+        import inspect
+        src = inspect.getsource(ModelManager)
+        self.assertIn("device=(device or \"\")", src)

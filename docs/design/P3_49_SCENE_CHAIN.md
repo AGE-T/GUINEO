@@ -233,3 +233,74 @@ Tests: `tests/test_p3_49_scene_chain.py` (40): readiness (10), controller
 real MainWindow chain (12: order, the Scene's own voice not the display
 override, deleted voice → None, locks, Stop, failures ask, empty Scene
 reported, pre-flight cancel/accept, refusal while a batch runs, menu and button, sidebar voice states).
+
+## 7. Follow-up after the first user test (2026-12-13)
+
+User test: project FUZES, 3 Scenes, chain ran and the combined audio was
+assembled ("Combine Scene Now" once per row in Assemble — accepted as is).
+
+### 7.1 Voice icon ignored Character voices
+
+Blocks assigned to Characters (each with a voice) and no Scene default
+voice → the row stayed amber. **Fix**: `scene_voice_coverage` (pure,
+`ui/scene_chain.py`) follows the generation voice precedence: Character
+voice first, then the Scene default. Green when every line has an
+existing voice; amber when lines need the default and none is set; red
+when a needed voice (default or Character) was deleted. The active Scene
+reads the live editor blocks and voice combo; the icon refreshes 400 ms
+after a block change (Character assignment emits `blocks_changed`).
+
+### 7.2 "The generation was extra long" — CPU, not the chain
+
+Log: RTF 14–39 (a 4.8 s part took 154 s). `CUDA: unavailable`,
+`PyTorch: 2.15.0+cpu` in the app venv, while the machine has an RTX 5070
+(12 GB, driver 621.14). Root cause in `bootstrap.py`
+`_detect_driver_cuda_version`: the new nvidia-smi header reads
+`KMD Version: 621.14   CUDA UMD Version: 13.5`; the regexes look for
+`Driver Version:` / `CUDA Version:`, find nothing, return None → CPU
+wheel installed when the venv was created (2026-12-01). Nothing in the
+chain changed generation. Fix of the detection: pending the user's
+decision (it re-downloads PyTorch).
+
+**CPU fallback is no longer silent** (user request): `ModelStatus.device`
+(additive) and a red status-bar pill "⚠ CPU MODE — the GPU is not used,
+generation is 15–40× slower" with a tooltip pointing at
+`logs/bootstrap.log`. Screenshot: `P3_49_cpu_warning.png`.
+
+### 7.3 Sampling defaults and limits
+
+User decision: defaults = the top of the recommended range; cap the
+maximum where a larger value makes no sense; Settings Reset uses the
+defaults. Single source: `engine.models.PARAM_LIMITS` + the
+`GenerationParameters` defaults.
+
+| Parameter | Old default / range | New default / range | Basis |
+|---|---|---|---|
+| Temperature | 1.3 / 0.1–2.0 | **1.0 / 0.1–1.5** | vendor 0.8 (voice cloning and the emotion demos); top of 0.6–1.0; probe: at 2.0 30 % of the mass is outside the top 80 codes |
+| Top P | 0.95 / 0.1–1.0 | 0.95 / 0.1–1.0 | model README 0.95, SGLang 0.8 |
+| Top K | 300 / 1–500 | **80 / 1–300** | vendor 50 (SGLang default 30); top of 30–80; probe: beyond 300 the mass is ≤ 3.7 % at T ≤ 1.5, which top_p 0.95 already removes |
+| Max New Tokens | 4096 / 128–8192 | **2048 / 128–4096** | vendor 1024; 25 fps → 2048 ≈ 82 s; trained on 8192 tokens including prompt and reference |
+| Append Silence | 0.5 / 0–5 | unchanged | app post-processing |
+
+Probe (real model, CPU, zero-shot, 150 steps × 8 codebooks = 1200
+samples; codes sampled at 0.8/50): size of the top_p 0.95 nucleus,
+median / p90 — T 0.6: 13 / 46; 0.8: 30 / 115; 1.0: 61 / 205; 1.2: 107 /
+304; 1.4: 159 / 391; 1.5: 188 / 433; 2.0: 341 / 603 (of 1024 codes).
+Mean mass beyond the top 300 codes: 0.75 % at 1.0, 3.7 % at 1.5, 8.3 % at
+2.0.
+
+Where the limits apply: Advanced Generation section
+(`control_panel.GenerationSection`, the panel the app shows), Settings,
+Batch window, Benchmark, legacy modern panel; `from_dict` clamps saved
+values (settings, Scenes, presets, history) into range and keeps values
+inside it; `validate()` reports from the same table. Friendly "AI
+Freedom" Wild 1.6/1.0/500 → 1.5/1.0/300 (the other levels are within the
+limits). Token Guide text updated (the 1.2–1.4 / 300 line was marked
+there as an unverified GUINEO observation).
+
+Existing saved settings keep their in-range values (e.g. temperature 1.3
+stays 1.3; top_k 300 stays 300; 8192 becomes 4096). Settings → Reset
+applies the new defaults.
+
+Not documented anywhere: behaviour above temperature 1.0; the limits
+above are measurement plus judgement, not a listening test.

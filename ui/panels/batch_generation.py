@@ -39,6 +39,7 @@ from ui.icon_registry import IconRegistry
 from ui.feedback import FeedbackDialog
 from engine.models import GenerationParameters, VoiceProfile
 from engine.batch_manager import BatchJob, BatchManager, JobStatus
+from engine.models import PARAM_LIMITS  # P3.49
 
 
 def _safe_int(value) -> int:
@@ -524,7 +525,7 @@ class JobEditDialog(QDialog):
         # Sampling parameters
         grid.addWidget(QLabel("Temperature:"), row, 0)
         self._temperature = QDoubleSpinBox()
-        self._temperature.setRange(0.1, 2.0)
+        self._temperature.setRange(*PARAM_LIMITS["temperature"])
         self._temperature.setSingleStep(0.05)
         self._temperature.setDecimals(2)
         grid.addWidget(self._temperature, row, 1)
@@ -532,7 +533,7 @@ class JobEditDialog(QDialog):
 
         grid.addWidget(QLabel("Top P:"), row, 0)
         self._top_p = QDoubleSpinBox()
-        self._top_p.setRange(0.1, 1.0)
+        self._top_p.setRange(*PARAM_LIMITS["top_p"])
         self._top_p.setSingleStep(0.05)
         self._top_p.setDecimals(2)
         grid.addWidget(self._top_p, row, 1)
@@ -540,14 +541,14 @@ class JobEditDialog(QDialog):
 
         grid.addWidget(QLabel("Top K:"), row, 0)
         self._top_k = QSpinBox()
-        self._top_k.setRange(1, 500)
+        self._top_k.setRange(*PARAM_LIMITS["top_k"])
         self._top_k.setSingleStep(10)
         grid.addWidget(self._top_k, row, 1)
         row += 1
 
         grid.addWidget(QLabel("Max Tokens:"), row, 0)
         self._max_tokens = QSpinBox()
-        self._max_tokens.setRange(128, 8192)
+        self._max_tokens.setRange(*PARAM_LIMITS["max_new_tokens"])
         self._max_tokens.setSingleStep(128)
         grid.addWidget(self._max_tokens, row, 1)
         row += 1

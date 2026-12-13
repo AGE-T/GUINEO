@@ -1218,7 +1218,7 @@ class TestSceneStateIntegrity(unittest.TestCase, _MWHarness):
         a.speed = "Slow"
         a.pitch = "Low"
         a.delivery = "Expressive High"
-        a.parameters = GenerationParameters(temperature=1.555, top_p=0.7)
+        a.parameters = GenerationParameters(temperature=1.355, top_p=0.7)
         a.text = "Scene A text"
         # B: no voice, no params, default semantics
         b.voice_profile_id = None
@@ -1243,7 +1243,7 @@ class TestSceneStateIntegrity(unittest.TestCase, _MWHarness):
         self.assertEqual(self.win._control_panel.get_selected_voice_id(),
                          vp.id)
         self.assertAlmostEqual(
-            self.win._control_panel.get_parameters().temperature, 1.555,
+            self.win._control_panel.get_parameters().temperature, 1.355,
             places=2)
         self.assertEqual(self.win._emotion, "Awe")
         self.assertEqual(self.win._style, "Whispering")
@@ -1259,7 +1259,7 @@ class TestSceneStateIntegrity(unittest.TestCase, _MWHarness):
                           "B's None-voice state was destroyed")
         if b.parameters is not None:
             self.assertGreater(
-                abs(b.parameters.temperature - 1.555), 0.01,
+                abs(b.parameters.temperature - 1.355), 0.01,
                 "A's temperature was persisted into B")
         self.assertEqual(a.voice_profile_id, vp.id)
 

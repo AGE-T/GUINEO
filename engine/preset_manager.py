@@ -22,9 +22,9 @@ Preset schema (v1):
     pitch: "Normal"
     delivery: "Expressive Low"
     parameters:
-        temperature: 1.3
+        temperature: 1.0
         top_p: 0.95
-        top_k: 300
+        top_k: 80
         max_new_tokens: 2048
         seed: null
         append_silence: 0.5

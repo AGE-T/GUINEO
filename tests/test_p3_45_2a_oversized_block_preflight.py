@@ -512,8 +512,8 @@ class TestSingleGeneratePath(_P345AHarness):
         title, msg = rec.calls[0]
         self.assertIn("exceed", msg.lower())
         self.assertIn("~233s", msg)
-        self.assertIn("~164s", msg)
-        self.assertIn("4096 tokens", msg)
+        self.assertIn("~82s", msg)            # P3.49 default 2048 tokens
+        self.assertIn("2048 tokens", msg)
         self.assertIn("25 frames/sec", msg)
         self.assertIn("heuristic", msg)
         # ... and declining submitted NOTHING: no model call, no scene
@@ -540,17 +540,18 @@ class TestSingleGeneratePath(_P345AHarness):
 
     def test_effective_budget_from_control_panel_is_used(self):
         from unittest.mock import patch
-        # 8192 tokens raises the ceiling to 327.68s: a ~233s prompt is
+        # P3.49: default 2048 tokens (81.92s), maximum 4096 (163.84s).
+        # 4096 tokens raises the ceiling to 163.84s: a ~133s prompt is
         # then SAFE — no modal at all (the effective value, not a
         # constant, drives the classification). RightPanel delegates to
         # AdvancedView → GenerationSection, whose _max_tokens spinbox is
         # the REAL user-facing budget control — this is the actual
         # effective-parameter path (no test-only shortcut).
         spin = self.win._control_panel._advanced._generation._max_tokens
-        spin.setValue(8192)
+        spin.setValue(4096)
         self.assertEqual(
-            self.win._control_panel.get_parameters().max_new_tokens, 8192)
-        text = "oversized " * 350
+            self.win._control_panel.get_parameters().max_new_tokens, 4096)
+        text = "oversized " * 200
         self.win._editor.set_text(text)
         rec = ModalRecorder(QMessageBox.StandardButton.No)
         with patch.object(QMessageBox, "question", rec):
@@ -558,7 +559,7 @@ class TestSingleGeneratePath(_P345AHarness):
         self.wait_batch()
         self.assertEqual(len(rec.calls), 0)
         self.assertEqual(len(FakeHiggsModel.calls), 1)
-        self.assertEqual(FakeHiggsModel.calls[0]["max_new_tokens"], 8192)
+        self.assertEqual(FakeHiggsModel.calls[0]["max_new_tokens"], 4096)
 
 
 # ===========================================================================
@@ -686,7 +687,7 @@ class TestLongNarrationDialogPreflight(_P345AHarness):
     def test_legacy_constructor_without_parameters_uses_default(self):
         # Backwards compatibility: older callers (and the frozen suites)
         # construct the dialog without generation_parameters — the
-        # verdicts then resolve the configured default (4096).
+        # verdicts then resolve the configured default (P3.49: 2048).
         from ui.panels.long_narration_dialog import LongNarrationDialog
         dlg = LongNarrationDialog([_make_part("huge " * 700)],
                                   "", [], None, {})
@@ -694,7 +695,7 @@ class TestLongNarrationDialogPreflight(_P345AHarness):
         self.assertEqual(dlg._preflight_verdicts[0]["state"],
                          PREFLIGHT_BLOCKED)
         self.assertEqual(
-            dlg._preflight_verdicts[0]["effective_max_new_tokens"], 4096)
+            dlg._preflight_verdicts[0]["effective_max_new_tokens"], 2048)
         dlg.close()
 
 

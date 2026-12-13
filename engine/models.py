@@ -37,6 +37,37 @@ import uuid
 # Generation parameters
 # ---------------------------------------------------------------------------
 # Generation Engine Specification, section 8 + Higgs Audio V3 Reference section 7.
+# P3.49 (2026-12-13): ONE source for the sampling limits. Measured on the
+# real model (CPU probe, 1200 code samples; design record
+# docs/design/P3_49_SCENE_CHAIN.md §7) and from the vendor guidance
+# (bosonai/higgs-tts-3-4b: temperature 0.8, top_k 50, max_new_tokens 1024
+# for voice cloning). Defaults = the TOP of the recommended range; the
+# maxima stop where a larger value no longer changes anything useful:
+#   temperature 1.5  — the largest any app preset uses is 1.4; at 2.0 a
+#                      third of the probability mass sits outside the top
+#                      80 of 1024 codes (near-random audio).
+#   top_k 300        — with top_p 0.95 and temperature <= 1.5 the mass
+#                      beyond the top 300 codes averages <= 3.7 %, i.e.
+#                      top_p already removes it; a larger K is a no-op.
+#   max_new_tokens 4096 — 164 s at 25 fps; the model was trained on 8192
+#                      tokens INCLUDING the prompt and the reference audio.
+PARAM_LIMITS = {
+    "temperature": (0.1, 1.5),
+    "top_p": (0.1, 1.0),
+    "top_k": (1, 300),
+    "max_new_tokens": (128, 4096),
+    "append_silence": (0.0, 5.0),
+}
+
+
+def _clamp(value, key):
+    lo, hi = PARAM_LIMITS[key]
+    try:
+        return type(lo)(min(max(value, lo), hi))
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass
 class GenerationParameters:
     """Sampling and output parameters for a single generation.
@@ -45,14 +76,13 @@ class GenerationParameters:
     section 9: "Only officially supported parameters shall be exposed").
     """
 
-    temperature: float = 1.3          # range 0.1 - 2.0, recommended 1.2-1.4
-    top_p: float = 0.95               # range 0.1 - 1.0
-    top_k: int = 300                  # range 1 - 500, recommended 300
-    max_new_tokens: int = 4096        # range 128 - 8192; 4096 tokens at the
-                                      # model's 25 fps audio frame rate is a
-                                      # ~163.84s single-output ceiling (see
-                                      # engine/output_guard.py — the previous
-                                      # "≈ 30s" note here was wrong)
+    # Defaults = top of the recommended range; limits in PARAM_LIMITS.
+    temperature: float = 1.0          # range 0.1 - 1.5, recommended 0.6-1.0
+    top_p: float = 0.95               # range 0.1 - 1.0, recommended 0.8-0.95
+    top_k: int = 80                   # range 1 - 300, recommended 30-80
+    max_new_tokens: int = 2048        # range 128 - 4096, recommended 1024-2048;
+                                      # 25 fps → 2048 tokens ≈ 82 s ceiling
+                                      # per output (engine/output_guard.py)
     seed: Optional[int] = None        # None = random
     append_silence: float = 0.5       # seconds, range 0.0 - 5.0, recommended 0.5
     normalize_output: bool = False
@@ -90,13 +120,21 @@ class GenerationParameters:
         defaults = cls()
         if not isinstance(data, dict):
             data = {}
+
+        # P3.49: values saved before the limits changed (e.g. top_k 500,
+        # max_new_tokens 8192) are brought into range; values inside the
+        # range are kept exactly.
+        def _get(key):
+            value = _clamp(data.get(key, getattr(defaults, key)), key)
+            return getattr(defaults, key) if value is None else value
+
         return cls(
-            temperature=data.get("temperature", defaults.temperature),
-            top_p=data.get("top_p", defaults.top_p),
-            top_k=data.get("top_k", defaults.top_k),
-            max_new_tokens=data.get("max_new_tokens", defaults.max_new_tokens),
+            temperature=_get("temperature"),
+            top_p=_get("top_p"),
+            top_k=_get("top_k"),
+            max_new_tokens=_get("max_new_tokens"),
             seed=data.get("seed"),
-            append_silence=data.get("append_silence", defaults.append_silence),
+            append_silence=_get("append_silence"),
             normalize_output=data.get("normalize_output", defaults.normalize_output),
             auto_play=data.get("auto_play", defaults.auto_play),
             output_format=data.get("output_format", defaults.output_format),
@@ -106,16 +144,12 @@ class GenerationParameters:
     def validate(self) -> List[str]:
         """Return a list of validation warning strings (empty if valid)."""
         warnings: List[str] = []
-        if not 0.1 <= self.temperature <= 2.0:
-            warnings.append("temperature must be between 0.1 and 2.0")
-        if not 0.1 <= self.top_p <= 1.0:
-            warnings.append("top_p must be between 0.1 and 1.0")
-        if not 1 <= self.top_k <= 500:
-            warnings.append("top_k must be between 1 and 500")
-        if not 128 <= self.max_new_tokens <= 8192:
-            warnings.append("max_new_tokens must be between 128 and 8192")
-        if not 0.0 <= self.append_silence <= 5.0:
-            warnings.append("append_silence must be between 0.0 and 5.0")
+        for key in ("temperature", "top_p", "top_k", "max_new_tokens",
+                    "append_silence"):
+            lo, hi = PARAM_LIMITS[key]
+            if not lo <= getattr(self, key) <= hi:
+                warnings.append("{0} must be between {1} and {2}".format(
+                    key, lo, hi))
         if self.output_format != "wav":
             warnings.append("only 'wav' output_format is currently supported")
         return warnings
@@ -383,9 +417,13 @@ class ModelStatus:
     # ModelManager at each load-phase transition so the ModelLoadDialog
     # can show WHAT the loader is doing (additive; empty when idle).
     phase: str = ""
+    # P3.49 (additive): the device the loaded model runs on ("cuda" /
+    # "cpu"; empty when not loaded). The status bar warns loudly on CPU.
+    device: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "device": self.device,
             "model_loaded": self.model_loaded,
             "tokenizer_loaded": self.tokenizer_loaded,
             "cuda_available": self.cuda_available,

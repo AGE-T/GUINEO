@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from ui.theme import Palette
 from engine.models import GenerationParameters, GenerationResult
+from engine.models import PARAM_LIMITS  # P3.49
 
 
 class BenchmarkDialog(QDialog):
@@ -65,25 +66,25 @@ class BenchmarkDialog(QDialog):
         # Base parameters
         config_layout.addWidget(QLabel("Base Temperature:"), 3, 0)
         self._base_temp = QDoubleSpinBox()
-        self._base_temp.setRange(0.1, 2.0)
+        self._base_temp.setRange(*PARAM_LIMITS["temperature"])
         self._base_temp.setValue(1.0)
         config_layout.addWidget(self._base_temp, 3, 1)
 
         config_layout.addWidget(QLabel("Base Top P:"), 3, 2)
         self._base_top_p = QDoubleSpinBox()
-        self._base_top_p.setRange(0.1, 1.0)
+        self._base_top_p.setRange(*PARAM_LIMITS["top_p"])
         self._base_top_p.setValue(0.95)
         config_layout.addWidget(self._base_top_p, 3, 3)
 
         config_layout.addWidget(QLabel("Base Top K:"), 4, 0)
         self._base_top_k = QSpinBox()
-        self._base_top_k.setRange(1, 500)
+        self._base_top_k.setRange(*PARAM_LIMITS["top_k"])
         self._base_top_k.setValue(50)
         config_layout.addWidget(self._base_top_k, 4, 1)
 
         config_layout.addWidget(QLabel("Base Max Tokens:"), 4, 2)
         self._base_max_tokens = QSpinBox()
-        self._base_max_tokens.setRange(128, 4096)
+        self._base_max_tokens.setRange(*PARAM_LIMITS["max_new_tokens"])
         self._base_max_tokens.setValue(2048)
         config_layout.addWidget(self._base_max_tokens, 4, 3)
 
