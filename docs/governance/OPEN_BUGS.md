@@ -3716,3 +3716,6 @@ tools/verify_*.py PASS (functional integrity 80/80).
   the recorded sources (`audio_asset_ids` in the combined entry) with
   per-part levelling; fallback when sources are gone: whole-file
   loudness + limiter. Always writes a new version.
+- **PLANNED — Mix & Master design written**:
+  `docs/design/MIX_AND_MASTER_DESIGN.md` (milestones M1–M5) covers the
+  normalisation, presets, Assemble modality and re-mastering items above.

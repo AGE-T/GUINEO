@@ -5683,3 +5683,10 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   színes. A működés nem változott.
 - Ellenőrzés: a 10 érintett tesztfájl zöld (383); a teljes tesztkört a
   felhasználó kérésére nem futtattuk (csak stílusmódosítás).
+
+2026-12-13 — Mix & Master terv (docs/design/MIX_AND_MASTER_DESIGN.md)
+- Elkészült a zenei összefűző / normalizáló / EQ / limiter terve, kód még
+  nincs. Hangerő-célok presetként (Podcast −16, YouTube −14, Hangoskönyv
+  ACX), részenkénti hangerő-kiegyenlítés valódi LUFS-szel, zene
+  jelenetenként duckinggal, nem blokkoló Assemble ablak előhallgatással,
+  „Master…” a már elkészült összefűzött fájlokra. Ütemezés: M1–M5.
