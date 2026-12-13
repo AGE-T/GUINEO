@@ -3700,3 +3700,19 @@ tools/verify_*.py PASS (functional integrity 80/80).
 - **OPEN — File name in the bottom player.** The bottom transport bar
   should show the name of the file currently loaded, in a form that
   fits the clean design.
+- **DECIDED — Loudness targets are presets** (user, 2026-12-13): Podcast
+  (−16 LUFS), YouTube / streaming (−14 LUFS), Audiobook (ACX). The open
+  −14 dB question becomes a preset choice, not a fixed number. Part of
+  the planned Mix & Master step (M1–M5).
+- **OPEN — Assemble window blocks the bottom player.** The Batch window
+  is non-modal (the UI and the bottom player stay usable, finished audio
+  can be heard during generation); Assemble Scenes is modal
+  (`dialog.exec()`), so nothing can be played while it is open. UX to be
+  designed: non-modal Assemble with locks for conflicting actions and/or
+  preview playback inside the window.
+- **OPEN — Mastering an already combined file.** Entry point for an
+  existing "Combined vNN" made without normalisation: a "Master…" action
+  on Previous Assemblies (and History). Preferred path re-assembles from
+  the recorded sources (`audio_asset_ids` in the combined entry) with
+  per-part levelling; fallback when sources are gone: whole-file
+  loudness + limiter. Always writes a new version.
