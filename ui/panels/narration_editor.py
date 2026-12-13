@@ -2519,6 +2519,19 @@ class NarrationEditor(QWidget):
             self._post_analyze()
             self._render_block_visuals()
 
+    def replace_range(self, start: int, end: int, new_text: str) -> None:
+        """Replace ``[start, end)`` of the document as ONE contiguous
+        edit, so the block model's single-edit offset tracking keeps
+        every Narration Block range correct (same rule as Replace in the
+        search bar). Used by the batch Edit write-back (2026-12-13)."""
+        doc_len = len(self.get_text())
+        start = max(0, min(int(start), doc_len))
+        end = max(start, min(int(end), doc_len))
+        cursor = self._editor.textCursor()
+        cursor.setPosition(start)
+        cursor.setPosition(end, cursor.MoveMode.KeepAnchor)
+        cursor.insertText(new_text)
+
     def insert_at_cursor(self, text: str) -> None:
         cursor = self._editor.textCursor()
         cursor.insertText(text)

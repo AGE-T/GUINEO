@@ -5696,3 +5696,20 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   range” csúszka (alap 50%) szerint igazodnak; opcionális hangszín-EQ és
   enyhe kompresszor; referenciaminták szintezése importáláskor. A
   „részenként vagy karakterenként” kérdés eldőlt: hangonként.
+
+2026-12-13 — Combine-blokkolás javítása: a batch Edit… visszaír a jelenetbe
+- Hiba: a batch ablakban az Edit… gombbal a 4. rész szövege megváltozott
+  („élet-hacket” → „élet hekket”), de csak a sorban álló feladatban. Az
+  ebből generált hang (v05) nem egyezett a jelenet szövegével, a Combine
+  ezért blokkolt, a „Regenerate this part” tanács pedig zsákutca volt
+  (az újragenerálás is a szerkesztett szöveget használta).
+- Döntés (felhasználó): a szerkesztés a jelenet szövegébe is visszaíródik.
+- Megvalósítás: a batch ablak `job_prompt_edited` jelzést küld; a főablak
+  a rész helyén egyetlen összefüggő módosítással beírja a változást a
+  szerkesztőbe (a blokkhatárok helyesek maradnak), és frissíti a rész
+  elvárt tartalom-lenyomatát. Elutasítja (változtatás nélkül), ha a
+  jelenet nincs megnyitva, a változás a tokenekben van, a szöveg nem
+  azonosítható egyértelműen, vagy más rész is megváltozna.
+- A Combine üzenete most megmondja a kiutat (Edit… → OK).
+- Tesztek: TestBatchEditWriteBack (5) a
+  tests/test_p3_45_8_content_identity_integrity.py fájlban.

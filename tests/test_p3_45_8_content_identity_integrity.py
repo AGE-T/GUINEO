@@ -133,7 +133,7 @@ def _make_part(text="A test sentence for the part.", speaker=None,
 
 CHANGED_MARKER = "no longer matches the recorded generation content"
 LEGACY_MARKER = "content-identity provenance"
-STALE_AUDIO_MARKER = "generated for a previous version"
+STALE_AUDIO_MARKER = "generated for a different text than the Scene's current text"
 ORPHANED_MARKER = "recorded content no longer exists"
 AMBIGUOUS_MARKER = "cannot be matched unambiguously"
 TIER1_ORPHAN_MARKER = "still has audio, but its Block no longer exists"
@@ -1047,3 +1047,94 @@ class TestCurrentIdentityDerivation(_MWHarness):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+# ===========================================================================
+# 2026-12-13 — batch Edit writes the edited part text back to the Scene
+# ===========================================================================
+class TestBatchEditWriteBack(_MWHarness):
+    """User report: a part edited in the batch queue (Edit…, a
+    pronunciation fix) generated audio that Combine refused forever —
+    the Scene text still said the old words. User decision: the edit is
+    written back to the Scene."""
+
+    def _job(self, slot_id, prompt, scene_id=None):
+        from types import SimpleNamespace
+        job = SimpleNamespace(slot_id=slot_id, prompt=prompt,
+                              scene_id=scene_id or self.scene.id)
+        self.win._batch_manager = SimpleNamespace(jobs=[job])
+        return job
+
+    def _setup(self):
+        paras = ["The first block keeps its sentence exactly as written.",
+                 "Mutat nehany egyszeru elet-hacket a szokasokrol."]
+        text, blocks, paras = self.make_blocks_and_text(2, paras=paras)
+        self.scene.expected_audio_slots = self.proven_slots(blocks, paras)
+        self.scene.audio_assets = self.proven_assets(blocks, paras)
+        self.load_editor(text, blocks)
+        return text, blocks, paras
+
+    def test_same_length_edit_written_back_and_combinable(self):
+        from engine.audio_provenance import part_content_sha
+        text, blocks, paras = self._setup()
+        edited = paras[1].replace("elet-hacket", "elet hekket")
+        self._job("blk02:1", edited)
+        sha_block1 = self.scene.expected_audio_slots[0]["content_sha"]
+        self.win._on_batch_job_prompt_edited(0)
+        _process(30)
+        now = self.win._editor.get_text()
+        self.assertIn("elet hekket", now)
+        self.assertNotIn("elet-hacket", now)
+        self.assertTrue(now.startswith(paras[0]))
+        slots = self.scene.expected_audio_slots
+        self.assertEqual(slots[1]["content_sha"], part_content_sha(edited))
+        self.assertEqual(slots[0]["content_sha"], sha_block1)
+        # Audio generated from the edited text now combines.
+        self.scene.audio_assets[1]["content_sha"] = part_content_sha(edited)
+        ok, msg = self.combine_warning()
+        self.assertTrue(ok, msg)
+
+    def test_longer_edit_keeps_block_ranges(self):
+        text, blocks, paras = self._setup()
+        edited = paras[1].replace("elet-hacket", "eletmodbeli hekket")
+        self._job("blk02:1", edited)
+        self.win._on_batch_job_prompt_edited(0)
+        _process(30)
+        now = self.win._editor.get_text()
+        bm = self.win._editor.block_manager.blocks
+        self.assertEqual(now[bm[0].start_offset:bm[0].end_offset], paras[0])
+        self.assertEqual(now[bm[1].start_offset:bm[1].end_offset], edited)
+
+    def test_inactive_scene_is_refused_without_changes(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+        text, blocks, paras = self._setup()
+        from engine.models import Scene
+        other = Scene(id="sc2other", name="Other", project_id="proj1")
+        self.project.add_scene(other)
+        self._job("blk02:1", paras[1] + " extra", scene_id=other.id)
+        slots_before = [dict(s) for s in self.scene.expected_audio_slots]
+        with patch.object(QMessageBox, "information") as info:
+            self.win._on_batch_job_prompt_edited(0)
+        self.assertTrue(info.called)
+        self.assertIn("NOT written back", info.call_args[0][2])
+        self.assertEqual(self.win._editor.get_text(), text)
+        self.assertEqual(self.scene.expected_audio_slots, slots_before)
+
+    def test_unchanged_prompt_changes_nothing(self):
+        text, blocks, paras = self._setup()
+        slots_before = [dict(s) for s in self.scene.expected_audio_slots]
+        self._job("blk02:1", paras[1])
+        self.win._on_batch_job_prompt_edited(0)
+        self.assertEqual(self.win._editor.get_text(), text)
+        self.assertEqual(self.scene.expected_audio_slots, slots_before)
+
+    def test_combine_message_points_to_the_write_back(self):
+        from engine.audio_provenance import part_content_sha
+        text, blocks, paras = self._setup()
+        self.scene.audio_assets[1]["content_sha"] = part_content_sha(
+            paras[1] + " edited in the queue")
+        ok, msg = self.combine_warning()
+        self.assertFalse(ok)
+        self.assertIn("Edit", msg)
+        self.assertIn("write the edited text back", msg)

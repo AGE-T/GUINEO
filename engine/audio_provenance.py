@@ -1061,8 +1061,11 @@ def resolved_slot_sources(scene: Any, app_root: str,
             else:
                 blockers.append(
                     "'{0}' — the existing audio was generated for a "
-                    "previous version of this text. Regenerate this "
-                    "part".format(label))
+                    "different text than the Scene's current text. "
+                    "Regenerate this part — or, if the part was edited "
+                    "in the batch queue (Edit…), open Edit… on it and "
+                    "press OK to write the edited text back to the "
+                    "Scene".format(label))
             continue
         # The slot's position no longer exists in the current
         # decomposition (deleted block, re-detect replacing ids, changed

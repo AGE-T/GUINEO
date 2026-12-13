@@ -3719,3 +3719,19 @@ tools/verify_*.py PASS (functional integrity 80/80).
 - **PLANNED — Mix & Master design written**:
   `docs/design/MIX_AND_MASTER_DESIGN.md` (milestones M1–M5) covers the
   normalisation, presets, Assemble modality and re-mastering items above.
+- **CLOSED — Combine blocked a part edited in the batch queue.** Edit…
+  in the Batch window changed only the queued job's prompt; audio
+  generated from it never matched the Scene text, so Combine refused it
+  and "Regenerate this part" reused the edited prompt again (dead end).
+  Fix (user decision): an accepted Edit of a Scene-part job is written
+  back to the Scene text as one contiguous editor change, and the slot's
+  `content_sha` is updated; refused with no change when the Scene is not
+  open, the change is in the tokens, the text is not uniquely located,
+  or another part would change. Tests: `TestBatchEditWriteBack`.
+- **NOTE — `{long_pause}` after a lone word / before digits.** Reported:
+  "Atomi{long_pause} 1. végtelenül…" produced no pause and garbled
+  speech. The token reaches the model correctly (one special-token id);
+  the model handles an inline pause with no punctuation, followed by a
+  bare digit list, poorly. Workaround: punctuation before the token
+  ("Atomi.{long_pause}") and numbers written as words ("Egy:" /
+  "Első:"). Not an app defect; possible future help: a lint hint.

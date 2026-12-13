@@ -810,6 +810,10 @@ class BatchGenerationDialog(QDialog):
     # parts from the CURRENT text through the same splitter + range gate
     # as Generate Long and appends the missing rows.
     readd_missing_requested = Signal()
+    # 2026-12-13: an accepted Edit of a Scene-part job (row index). The
+    # main window writes the edited text back into the Scene so the
+    # audio generated from it can be combined.
+    job_prompt_edited = Signal(int)
 
     def __init__(self, manager: BatchManager, voices: List[VoiceProfile],
                  parent=None, scene=None, project=None, app_root: str = "",
@@ -3169,6 +3173,8 @@ class BatchGenerationDialog(QDialog):
                 self._check_states[new_key] = self._check_states.pop(
                     old_key)
             self._refresh_table()
+            if self._scene_mode and getattr(clone, "slot_id", None):
+                self.job_prompt_edited.emit(idx)
 
     def _removal_needs_confirmation(self, job) -> bool:
         """P3.45.6 addendum: does removing THIS job remove the last

@@ -3416,6 +3416,9 @@ class MainWindow(QMainWindow):
         dialog.play_requested.connect(self._on_batch_play)
         dialog.stop_playback_requested.connect(self._on_batch_stop_playback)
         dialog.regen_requested.connect(self._on_batch_regen)
+        if hasattr(dialog, "job_prompt_edited"):
+            dialog.job_prompt_edited.connect(
+                self._on_batch_job_prompt_edited)
         dialog.generate_selected_requested.connect(self._on_generate_selected)
         dialog.export_audio_requested.connect(self._on_batch_export_audio)
         # P3.45.6 addendum: queue repair for expected parts with neither
@@ -4537,6 +4540,147 @@ class MainWindow(QMainWindow):
                                    "for %s: %s", scene_id, exc)
         return fallback_project, fallback_scene
 
+    @staticmethod
+    def _part_slot_id(part, index: int) -> str:
+        from engine.audio_provenance import block_slot_id, plain_slot_id
+        block_id = getattr(part, "source_block_id", None)
+        if block_id:
+            return block_slot_id(
+                block_id, int(getattr(part, "part_of_block", 1) or 1))
+        return plain_slot_id(index + 1)
+
+    def _part_sha_map(self, parts) -> dict:
+        from engine.audio_provenance import part_content_sha
+        return {self._part_slot_id(p, i): part_content_sha(
+                    getattr(p, "prompt", None),
+                    getattr(p, "speaker", "") or "",
+                    getattr(p, "character_id", None))
+                for i, p in enumerate(parts)}
+
+    def _on_batch_job_prompt_edited(self, idx: int) -> None:
+        """Write an edited Scene-part prompt back into the Scene text.
+
+        User decision 2026-12-13: an Edit in the batch window changes the
+        Scene too. Before this, only the queued job changed; the audio
+        generated from it never matched the Scene text and Combine
+        refused it ("generated for a previous version of this text"),
+        while "Regenerate this part" reused the edited text again.
+
+        The edit is applied to the live editor as ONE contiguous change
+        at the part's position (Block ranges stay correct), then the
+        slot's recorded ``content_sha`` is updated to the new content.
+        Refused, with nothing changed, when the change touches the
+        tokens instead of the text, the text cannot be located uniquely,
+        or the write-back would change any other part of the Scene.
+        """
+        bm = self._batch_manager
+        if bm is None or not (0 <= idx < len(bm.jobs)):
+            return
+        job = bm.jobs[idx]
+        slot_id = getattr(job, "slot_id", None)
+        if not slot_id:
+            return
+        scene = None
+        if getattr(job, "scene_id", None):
+            _owner, scene = self._scene_owner(job.scene_id)
+
+        def _refuse(reason: str) -> None:
+            QMessageBox.information(
+                self, APP_NAME,
+                "The edited text was NOT written back to the Scene:\n"
+                "{0}\n\nAudio generated from this edited part cannot be "
+                "combined until the Scene text says the same. Edit the "
+                "Scene text instead and regenerate the part.".format(reason))
+
+        if scene is None or scene is not self._active_scene:
+            _refuse("open this Scene in the editor first.")
+            return
+        parts = self._current_split_parts(scene)
+        if not parts:
+            _refuse("the current Scene text cannot be split into parts "
+                    "(check the Narration Blocks).")
+            return
+        index = next((i for i, p in enumerate(parts)
+                      if self._part_slot_id(p, i) == slot_id), None)
+        if index is None:
+            _refuse("this part no longer exists in the Scene's current "
+                    "structure.")
+            return
+        part = parts[index]
+        old, new = part.prompt or "", job.prompt or ""
+        slot = next((s for s in (scene.expected_audio_slots or [])
+                     if isinstance(s, dict) and s.get("slot_id") == slot_id),
+                    None)
+        if old != new:
+            pre = 0
+            limit = min(len(old), len(new))
+            while pre < limit and old[pre] == new[pre]:
+                pre += 1
+            suf = 0
+            while (suf < limit - pre
+                   and old[len(old) - 1 - suf] == new[len(new) - 1 - suf]):
+                suf += 1
+            body = part.text or ""
+            t0 = len(old) - len(body) if body and old.endswith(body) else -1
+            if t0 < 0 or pre < t0:
+                _refuse("the change is in the tokens / settings of the "
+                        "part, not in its text.")
+                return
+            rel = pre - t0
+            old_mid = old[pre:len(old) - suf]
+            new_mid = new[pre:len(new) - suf]
+            text = self._editor.get_text()
+            lo, hi = 0, len(text)
+            block_id = getattr(part, "source_block_id", None)
+            if block_id:
+                blk = next((b for b in self._editor.block_manager.blocks
+                            if getattr(b, "id", None) == block_id), None)
+                if blk is not None:
+                    lo, hi = blk.start_offset, blk.end_offset
+            hits = []
+            pos = text.find(body, lo)
+            while pos != -1 and pos + len(body) <= hi:
+                hits.append(pos)
+                pos = text.find(body, pos + 1)
+            if len(hits) != 1:
+                _refuse("the part's text could not be located uniquely in "
+                        "the Scene.")
+                return
+            before = self._part_sha_map(parts)
+            start = hits[0] + rel
+            self._editor.replace_range(start, start + len(old_mid), new_mid)
+            parts2 = self._current_split_parts(scene) or []
+            after = self._part_sha_map(parts2)
+            ours = next((p for i, p in enumerate(parts2)
+                         if self._part_slot_id(p, i) == slot_id), None)
+            others_changed = [k for k in before
+                              if k != slot_id and before.get(k) != after.get(k)]
+            if (ours is None or (ours.prompt or "") != new
+                    or set(before) != set(after) or others_changed):
+                # Undo: restore the original text exactly.
+                self._editor.replace_range(start, start + len(new_mid),
+                                           old_mid)
+                _refuse("the edit would change how the Block is split into "
+                        "parts (other parts would change too).")
+                return
+            new_sha = after.get(slot_id)
+        else:
+            new_sha = self._part_sha_map(parts).get(slot_id)
+        if slot is not None and new_sha and slot.get("content_sha") != new_sha:
+            slot["content_sha"] = new_sha
+            logger.info("Batch Edit write-back: slot %s now expects the "
+                        "edited content", slot_id)
+        if old != new:
+            self._status_bar.showMessage(
+                "Edited text written back to the Scene ({0}).".format(
+                    slot.get("block_label") if slot else slot_id), 8000)
+        if self._batch_dialog is not None:
+            try:
+                self._batch_dialog.refresh_scene_context()
+            except Exception:
+                logger.debug("refresh after write-back failed",
+                             exc_info=True)
+
     def _on_batch_regen(self, idx: int) -> None:
         """Regenerate a single Generate Long part as a NEW VERSION.
 
@@ -5350,40 +5494,15 @@ class MainWindow(QMainWindow):
                 self, APP_NAME, "Scene Combine failed:\n{0}".format(exc))
             return False
 
-    def _combine_current_identities(self, scene):
-        """P3.45.8: the CURRENT decomposition's per-part content
-        identities for the Combine-time covered-slot integrity check.
+    def _current_split_parts(self, scene):
+        """The CURRENT decomposition of the ACTIVE Scene (read-only).
 
-        Runs the SAME authoritative splitter pass Generate Long and
-        Re-add Missing use (validate_block_ranges gate +
-        ``NarrationSplitter.split`` over the live editor text with the
-        CURRENT global settings/parameters) and returns one identity
-        entry per current part::
-
-            [{slot_id, block_id, part_of_block, content_sha}]
-
-        ``content_sha`` is :func:`part_content_sha` over the part's exact
-        generation prompt + speaker + character — the fingerprint
-        ``materialize_expected_slots`` stamped on the slot at Generate
-        Long time, so equality PROVES the current text still produces
-        exactly the recorded generation input.
-
-        Return semantics (mirroring ``_combine_structure_block_ids``):
-          * ACTIVE scene → ALWAYS a list (an EMPTY list over a non-blank
-            editor is impossible — the splitter never returns zero parts
-            for non-blank text; a BLANK editor returns [] as POSITIVE
-            evidence that every part's content is gone).
-          * Non-active scene (the by-id combine path) → ``None``: the
-            per-scene generation settings needed to re-run the splitter
-            faithfully are NOT persisted, so no trustworthy
-            decomposition can be derived — the caller falls back to the
-            structure-evidence tier (block-id orphan check only). The
-            precise constraint is documented in the P3.45.8 design
-            record.
-          * Invalid Block ranges or a splitter failure → ``None`` (tier-1
-            fallback; the caller's block-id evidence still applies). The
-            pass is read-only: the editor, the block model, the recorded
-            structure and the queue are never touched.
+        The same authoritative splitter pass Generate Long uses, over the
+        live editor text and the current settings. Returns the SplitPart
+        list ([] for a blank editor), or None when no trustworthy
+        decomposition exists (non-active Scene, invalid Block ranges,
+        splitter refusal). Shared by the Combine identity check and the
+        batch Edit write-back (2026-12-13).
         """
         if scene is not self._active_scene or self._editor is None:
             return None
@@ -5430,6 +5549,46 @@ class MainWindow(QMainWindow):
         except ValueError:
             logger.debug("Combine identities: splitter refused the current "
                         "text (speaker detection)", exc_info=True)
+            return None
+        return parts
+
+    def _combine_current_identities(self, scene):
+        """P3.45.8: the CURRENT decomposition's per-part content
+        identities for the Combine-time covered-slot integrity check.
+
+        Runs the SAME authoritative splitter pass Generate Long and
+        Re-add Missing use (validate_block_ranges gate +
+        ``NarrationSplitter.split`` over the live editor text with the
+        CURRENT global settings/parameters) and returns one identity
+        entry per current part::
+
+            [{slot_id, block_id, part_of_block, content_sha}]
+
+        ``content_sha`` is :func:`part_content_sha` over the part's exact
+        generation prompt + speaker + character — the fingerprint
+        ``materialize_expected_slots`` stamped on the slot at Generate
+        Long time, so equality PROVES the current text still produces
+        exactly the recorded generation input.
+
+        Return semantics (mirroring ``_combine_structure_block_ids``):
+          * ACTIVE scene → ALWAYS a list (an EMPTY list over a non-blank
+            editor is impossible — the splitter never returns zero parts
+            for non-blank text; a BLANK editor returns [] as POSITIVE
+            evidence that every part's content is gone).
+          * Non-active scene (the by-id combine path) → ``None``: the
+            per-scene generation settings needed to re-run the splitter
+            faithfully are NOT persisted, so no trustworthy
+            decomposition can be derived — the caller falls back to the
+            structure-evidence tier (block-id orphan check only). The
+            precise constraint is documented in the P3.45.8 design
+            record.
+          * Invalid Block ranges or a splitter failure → ``None`` (tier-1
+            fallback; the caller's block-id evidence still applies). The
+            pass is read-only: the editor, the block model, the recorded
+            structure and the queue are never touched.
+        """
+        parts = self._current_split_parts(scene)
+        if parts is None:
             return None
         from engine.audio_provenance import (
             part_content_sha, block_slot_id, plain_slot_id,
