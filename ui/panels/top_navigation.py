@@ -394,6 +394,8 @@ class TopNavigation(QWidget):
         file_menu.addAction(mb.get_action("save_project"))
         # P3.7: Export Project action in the File menu
         file_menu.addAction(mb.get_action("export_project"))
+        # Book Import: one Scene per chapter (BOOK_IMPORT_DESIGN.md).
+        file_menu.addAction(mb.get_action("import_book"))
         file_menu.addSeparator()
         file_menu.addAction(mb.get_action("save_scene"))
         file_menu.addAction(mb.get_action("load_scene"))
@@ -434,6 +436,8 @@ class TopNavigation(QWidget):
         project_menu = QMenu(self)
         # P3.49: Scene chain (user decision: Project menu + editor button).
         project_menu.addAction(mb.get_action("generate_all_scenes"))
+        # Mix & Master timeline (MIX_AND_MASTER_DESIGN.md §13).
+        project_menu.addAction(mb.get_action("mix_master"))
         project_menu.addSeparator()
         project_menu.addAction(mb.get_action("batch_generation"))
         project_menu.addAction(mb.get_action("voice_library"))

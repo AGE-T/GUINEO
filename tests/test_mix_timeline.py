@@ -340,3 +340,21 @@ class TestMainWindowWiring(_Qt):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVisibleMenus(TestMainWindowWiring):
+    """The native menu bar is hidden; the visible TopNavigation menus
+    must list both new entries (user report 2026-12-14)."""
+
+    def test_new_items_in_top_navigation(self):
+        nav = self.win.findChild(type(self.win._top_nav)) \
+            if hasattr(self.win, "_top_nav") else None
+        from ui.panels.top_navigation import TopNavigation
+        nav = nav or self.win.findChild(TopNavigation)
+        mb = self.win._menu_bar
+        file_actions = nav._nav_buttons["File"].menu().actions()
+        project_actions = nav._nav_buttons["Project"].menu().actions()
+        self.assertIn(mb.get_action("import_book"), file_actions)
+        self.assertIn(mb.get_action("mix_master"), project_actions)
+        self.assertEqual(mb.get_action("mix_master").text(),
+                         "Mix && Master\u2026")

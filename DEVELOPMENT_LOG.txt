@@ -5764,3 +5764,9 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   lezárva.
 - Valódi adaton: S01 + a 23 importált fejezet = 24 fejezet, 7:04:41.
 - Tesztek: tests/test_mix_timeline.py (17).
+
+2026-12-14 — Javítás: az új menüpontok nem látszottak
+- Az app a beépített menüsort elrejti; a látható felső menüt a
+  top_navigation.py válogatja össze. Az Import Book… a File menübe (az
+  Export Project alá), a Mix & Master… a Project menübe (a Generate All
+  Scenes alá) került. Teszt: TestVisibleMenus.
