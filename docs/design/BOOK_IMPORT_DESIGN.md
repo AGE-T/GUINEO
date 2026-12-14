@@ -1,0 +1,154 @@
+# Book Import — one Scene per chapter (design)
+
+Status: DESIGN (2026-12-14). No code yet.
+Owner request: "Adott egy hosszú szöveges fájl, egy könyv. Ezt … lehetne
+sessionökre bontani, nagyobb fejezetenként? És ezt az egészet importálni
+az applikációba?"
+
+## 1. Goal
+
+Import a whole book into a Project in one step: one Scene per chapter, in
+reading order, with Narration Blocks detected, ready for
+**Generate All Scenes** (P3.49 chain).
+
+The old YAML in the app was the Batch queue save/load (a job list with
+prompts). It never created Scenes, so it is not the basis here; the
+optional `book.yaml` manifest in §6 takes over its "repeatable config"
+role.
+
+## 2. Concrete case: *Atomi szokások* (audiobook edition)
+
+Source: `F:\KONYVEK\Atomi szokasok\atomi_szokasok_hangoskonyv_vegso_audit.md`
+(413 KB, 2522 lines). Prepared for narration: clean prose, no tables, no
+lists apart from a few "•" summary lines, no `{tokens}`, headings end with
+a full stop, numbers already written out where they matter.
+
+Structure seen in the file:
+
+| Markdown | Meaning | Example |
+|---|---|---|
+| `#` | chapter / top section | `# Első fejezet.`, `# Bevezetés.`, `# Függelék.` |
+| `##` right after a chapter `#` | chapter title | `## Az atomi szokások meglepő ereje.` |
+| `##` inside a chapter | subsection | `## Szokáspontozás.` |
+| short `##` just before a `#` | part heading (belongs to the NEXT chapter) | `## Az első törvény: tedd nyilvánvalóvá!` |
+| `###` | definition heading (front matter) | `### Atomi.` |
+
+Prototype run (scratch script using the app's own `HeuristicBlockDetector`,
+`NarrationSplitter` and `estimate_speech_seconds`):
+
+| # | Scene | chars | blocks | parts | min |
+|---|---|---:|---:|---:|---:|
+| 01 | Atomi szokások (front matter) | 281 | 5 | 5 | 0.3 |
+| 02 | Bevezetés | 18 124 | 56 | 81 | 20.1 |
+| 03 | Első fejezet – Az atomi szokások meglepő ereje | 27 001 | 90 | 120 | 30.0 |
+| 04 | Második fejezet – Hogyan alakítják a szokásaid az identitásodat … | 22 193 | 76 | 100 | 24.7 |
+| … | (Harmadik … Huszadik fejezet) | 9–22 k | 28–82 | 42–97 | 10–24 |
+| 23 | Záró gondolatok | 4 863 | 16 | 22 | 5.4 |
+| 24 | Függelék | 10 691 | 34 | 41 | 11.9 |
+| | **Total: 24 Scenes** | **377 957** | | **1 688** | **≈ 7.0 h** |
+
+Part headings landed correctly at the start of the next chapter
+("Első rész: az alapok." → Első fejezet; "Az első törvény…" → Negyedik
+fejezet; "Haladó taktikák…" → Tizennyolcadik fejezet). The long
+"A négy törvény gyakorlati összefoglalása" section stays at the end of
+Tizenhetedik fejezet, where it belongs.
+
+Generation estimate at the measured GPU speed (RTF ≈ 1.85): ≈ 13 hours.
+The chain can be stopped and resumed, so this is workable as an
+overnight run in two or three sessions.
+
+Note: the front matter (definitions of "Atomi" / "Szokás") already uses
+the fix for the reported `{long_pause}` problem (punctuation, numbers as
+words), so it should read cleanly.
+
+## 3. Chapter detection rules
+
+1. A level-1 heading starts a new Scene.
+2. Scene name: `NN – <H1>`; when the H1 is a generic "… fejezet" /
+   "Chapter N" and the next heading is an H2, append it:
+   `03 – Első fejezet – Az atomi szokások meglepő ereje`.
+3. A level-2 heading whose own body is short (< 200 chars) and which is
+   directly followed by an H1 is a **part heading**: it opens the next
+   Scene, not the end of the previous one.
+4. Text before the first heading becomes its own Scene only if it is not
+   empty (the prototype produced an empty Scene 00 — skip it).
+5. Very short Scenes (< ~1 minute, e.g. the 281-char front matter) are
+   offered for merging with the next Scene in the preview (default:
+   merge).
+6. Heading lines are kept in the Scene text and read aloud, without the
+   `#`. Optional (default on): insert `{long_pause}` after each heading so
+   the chapter title is followed by a clear pause.
+7. Plain text (`.txt`) without Markdown: fall back to line patterns —
+   "N. fejezet", "Első fejezet", "I. RÉSZ", "Chapter N", a Roman numeral on
+   its own line, short all-caps lines.
+
+## 4. Text clean-up (optional, for unprepared sources)
+
+Not needed for this book; needed for PDF/EPUB extracts:
+- join hard-wrapped lines into paragraphs;
+- undo end-of-line hyphenation (`fejle-\nsztés`);
+- drop page numbers and repeated running heads;
+- normalise quotes and dashes.
+Every clean-up is shown in the preview and can be switched off.
+
+## 5. UI
+
+File → **Import Book…** (`.md`, `.txt`; `.docx` and `.epub` later):
+
+1. Pick the file; choose *new Project* (default, named after the book) or
+   *current Project* (Scenes appended after the last one).
+2. **Preview dialog** — one row per Scene: name (editable), chars,
+   estimated minutes, parts; actions Merge with next, Split here,
+   Skip; total duration and estimated generation time at the bottom.
+3. Import: Scenes created with `sort_order`, `editor_mode = blocks`,
+   Narration Blocks auto-detected, the Project's default voice, status
+   `draft`. One Project save at the end.
+4. Afterwards the sidebar shows the Scenes; **Generate All Scenes** runs
+   the book.
+
+## 6. `book.yaml` manifest (optional)
+
+Saved next to the Project (and loadable at import) so the split is
+repeatable and editable outside the app:
+
+```yaml
+source: atomi_szokasok_hangoskonyv_vegso_audit.md
+source_sha256: <hash>
+scenes:
+  - name: "01 – Bevezetés"
+    from_heading: "Atomi szokások."     # first heading of the Scene
+    voice: null                         # null = Project default
+  - name: "03 – Első fejezet – Az atomi szokások meglepő ereje"
+    from_heading: "Első rész: az alapok."
+```
+
+Re-import with a changed source: Scenes whose text is unchanged keep
+their audio; changed Scenes are updated through the normal text-change
+path (content identity, P3.45.8), so stale audio is never combined.
+
+## 7. Implementation plan
+
+| Step | Content |
+|---|---|
+| B1 | `engine/book_import.py`: parse Markdown/plain text → `BookChapter` list (rules §3), pure, unit-tested on a trimmed copy of this book's structure |
+| B2 | Preview dialog (merge / split / skip / rename, totals) |
+| B3 | Scene creation in the Project (one save; undo = delete the new Scenes) |
+| B4 | `book.yaml` save/load and re-import |
+| B5 | `.docx` (heading styles) and `.epub` (one XHTML per chapter) sources; clean-up options §4 |
+
+## 8. Tests
+
+- Parser: the §2 table reproduced on a fixture with the same heading
+  pattern (part headings, front matter, appendix).
+- Empty preamble → no Scene; short Scene merge default.
+- Plain-text fallback patterns.
+- Import creates N Scenes in order, blocks detected, Project saved once;
+  nothing generated.
+
+## 9. Open points
+
+- Merge the 281-char front matter into Bevezetés (proposed) or keep it
+  separate?
+- Read chapter titles with a pause (proposed) — or skip headings?
+- Very long chapters (> 30 min) — keep as one Scene (proposed) or split
+  at subsections?
