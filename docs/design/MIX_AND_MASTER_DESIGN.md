@@ -540,3 +540,52 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
   adds it.
 - Screenshots: `MIX_T3_master.png`, `MIX_T3_voices.png`.
 - Tests: `tests/test_mastering.py` (20).
+
+### 13.14 T4 implementation record (2026-12-14)
+
+- `engine/audiobook_export.py` (no Qt, whitelisted Tier 1): the four
+  profiles of §13.6 through the same chain as the *Mixed* preview
+  (voice balance over the whole book → music with ducking → master
+  preset → true-peak limiter), rendered at the export rate.
+  - **M4B**: one `.m4b`, AAC mono 64/96/128 kbps (default 96), chapter
+    marks from the exact rendered lengths (FFmpeg `ffmetadata`,
+    `-map_chapters`), title / author / narrator (composer) / year /
+    genre "Audiobook", cover as attached picture.
+  - **ACX**: one MP3 per chapter, 44.1 kHz, 192 kbps CBR, 0.75 s head
+    and 2 s tail with **room tone** (−72 dB RMS, deterministic noise)
+    under the whole file, so the noise floor is real and ≤ −60; ACX
+    checks re-measured on the padded file; > 120 min flagged.
+  - **MP3 per chapter**: `NN – Title.mp3`, 48 kHz, ID3 (track n/N).
+  - **Single file**: WAV 48 kHz 16-bit (works without FFmpeg) or MP3,
+    chapter pauses included. Mono — the chain is mono today; stereo
+    music is a T5 topic.
+- Sources (speech and music) are resampled by **FFmpeg with soxr**
+  into a work folder before mixing (the preview's linear resampler is
+  never used for an export; without FFmpeg the single WAV falls back to
+  it and the report says so).
+- **Codec safety**: lossy files are mastered 0.5 dB under the preset
+  ceiling, then **decoded and measured after encoding** (streamed in
+  30 s chunks); the report lists the encoded true peak per file and
+  fails the check if it is over the ceiling. This caught a real defect:
+  FFmpeg's native AAC encoder with its default *twoloop* coder put a
+  +1 dB click (6 samples) into the S01 export at 96 kbps; the *fast*
+  coder (now used) does not, at −3.3 dBTP for a −3.0 ceiling.
+- Every export is a new folder `outputs/exports/<book>_<profile>_vNN`
+  with `export_report.json` + `.txt` (per chapter: length, LUFS, true
+  peak, gain, limiter, checks; encoded peaks; resampler). Cancel or an
+  error removes the folder; nothing outside it is written.
+- Dialog (`ui/panels/audiobook_export_dialog.py`, *Export…* in the
+  window toolbar): profile radios with notes (FFmpeg profiles disabled
+  without FFmpeg), metadata, cover, bitrate / file type, the chapters
+  left out (no usable audio), background export with progress bar and
+  Cancel, result line and *Open folder*. The values are kept in
+  `Project.mix["export"]` (book title defaults to the project name).
+- Speed-ups found on the way (loudness): true-peak oversampling uses
+  FFT convolution over runs of candidate blocks (one pass for dense,
+  limited audio); a chapter through the whole chain ≈ 2.5 s for 2:26.
+- Real data (S01 twice + music clip + cover): M4B 10.6 s, ACX 13.6 s,
+  MP3 11.1 s, single WAV 8.0 s for 4:51; ffprobe shows the chapters
+  (0 / 147.66 s), tags, cover, 44.1 kHz 192 kbps for ACX; decoded ACX
+  file −20.1 LUFS, −3.2 dBTP, noise floor −73 dB; all checks pass.
+- Screenshots: `MIX_T4_export.png`, `MIX_T4_export_done.png`.
+- Tests: `tests/test_audiobook_export.py` (19).

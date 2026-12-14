@@ -107,6 +107,7 @@ class MixMasterWindow(QWidget):
     open_scene_requested = Signal(str)       # scene id
     music_changed = Signal(str)              # scene id (save the project)
     master_changed = Signal(dict)            # Project.mix["master"] (save)
+    export_settings_changed = Signal(dict)   # Project.mix["export"] (save)
 
     def __init__(self, project, app_root: str,
                  scenes_provider: ScenesProvider,
@@ -195,6 +196,14 @@ class MixMasterWindow(QWidget):
         self._place_btn.setMenu(menu)
         bar.addWidget(self._add_music_btn)
         bar.addWidget(self._place_btn)
+        bar.addSpacing(12)
+        self._export_btn = QPushButton("Export\u2026")
+        self._export_btn.setObjectName("ToolButton")
+        self._export_btn.setToolTip(
+            "Export the audiobook (M4B, ACX, MP3 per chapter, single "
+            "file) through the same chain as the Mixed preview.")
+        self._export_btn.clicked.connect(self.open_export_dialog)
+        bar.addWidget(self._export_btn)
         bar.addStretch(1)
         for text, tip, slot in (
                 ("−", "Zoom out (Ctrl+wheel)", lambda: self._tl.zoom(1 / 1.5)),
@@ -924,6 +933,28 @@ class MixMasterWindow(QWidget):
     # ------------------------------------------------------------------
     # Master + voice balance (T3)
     # ------------------------------------------------------------------
+    def open_export_dialog(self, show: bool = True):
+        """Export… — the audiobook export dialog for the current book."""
+        from engine.audiobook_export import (
+            chapters_from_layout, export_settings,
+        )
+        from ui.panels.audiobook_export_dialog import AudiobookExportDialog
+        self._flush_music_changes()     # also saves pending master edits
+        scenes = self._scenes()
+        layout = build_layout(scenes, self._app_root,
+                              self._pause_spin.value())
+        chapters, skipped = chapters_from_layout(layout, scenes)
+        dlg = AudiobookExportDialog(
+            chapters, skipped, export_settings(self._project),
+            self.master_settings(), self._app_root,
+            project_loudness_dir(self._app_root, self._project),
+            self._pause_spin.value(), parent=self)
+        dlg.settings_changed.connect(self.export_settings_changed.emit)
+        self._export_dialog = dlg
+        if show:
+            dlg.open()
+        return dlg
+
     def master_settings(self) -> dict:
         return copy.deepcopy(self._master)
 

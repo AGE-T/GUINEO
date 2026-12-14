@@ -8101,6 +8101,8 @@ class MainWindow(QMainWindow):
             win.open_scene_requested.connect(self._on_mix_open_scene)
             win.music_changed.connect(self._on_mix_music_changed)
             win.master_changed.connect(self._on_mix_master_changed)
+            win.export_settings_changed.connect(
+                self._on_mix_export_settings_changed)
             self._mix_window = win
         elif win.timeline is not None:
             win.set_project(self._active_project)
@@ -8171,6 +8173,19 @@ class MainWindow(QMainWindow):
                 self._project_manager.save_project(self._active_project)
             except Exception as exc:
                 logger.warning("Mix: could not save master settings: %s",
+                               exc)
+
+    def _on_mix_export_settings_changed(self, settings: dict) -> None:
+        """Mix & Master T4: the export dialog's last values (profile,
+        metadata, cover) are kept in ``Project.mix["export"]``."""
+        if self._active_project is None:
+            return
+        self._active_project.mix["export"] = dict(settings)
+        if self._project_manager is not None:
+            try:
+                self._project_manager.save_project(self._active_project)
+            except Exception as exc:
+                logger.warning("Mix: could not save export settings: %s",
                                exc)
 
     def _on_mix_open_scene(self, scene_id: str) -> None:

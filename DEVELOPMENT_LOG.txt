@@ -5810,3 +5810,25 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Valódi adaton: S01 +0,25 dBTP → Audiobook presettel −3,0 dBTP,
   RMS −20,0 dB, minden ACX-ellenőrzés zöld.
 - Tesztek: tests/test_mastering.py (20).
+
+2026-12-14 — Mix & Master T4: hangoskönyv-export
+- Export… gomb a Mix & Master ablakban; négy formátum:
+  M4B (fejezetjelek, cím, szerző, narrátor, év, borító), ACX (fejezetenként
+  MP3, 44,1 kHz, 192 kbps, room tone az elején/végén, ACX-ellenőrzések),
+  MP3 fejezetenként (ID3 sorszám), egyetlen fájl (WAV FFmpeg nélkül is,
+  vagy MP3).
+- Ugyanaz a lánc, mint a „Mixed” előhallgatásnál: hangok kiegyenlítése,
+  zene duckinggal, master preset, limiter — exportmintavételen.
+- Beszéd és zene FFmpeg soxr átmintavételezéssel (nem a gyors előnézeti
+  lineárissal).
+- Kódolás után minden veszteséges fájlt visszadekódol és megmér; a
+  jelentés a valódi kódolt csúcsot mutatja. Ez talált egy valódi hibát:
+  az FFmpeg AAC kódoló alap („twoloop”) módja +1 dB-es kattanást tett
+  az S01 exportba; a „fast” mód tiszta, ezt használjuk.
+- Minden export új mappa: outputs/exports/<könyv>_<profil>_vNN, benne
+  export_report.json + .txt. Megszakításnál/hibánál a mappa törlődik.
+- A dialógus beállításai a projektben maradnak (Project.mix["export"]).
+- Valódi adaton (S01 kétszer, zenével, borítóval): mind a négy formátum
+  rendben, ffprobe: fejezetek, címkék, borító; ACX −20,1 LUFS, −3,2 dBTP,
+  zajszint −73 dB.
+- Tesztek: tests/test_audiobook_export.py (19).

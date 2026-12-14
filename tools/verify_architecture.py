@@ -85,6 +85,7 @@ UI_ALLOWED_ENGINE_IMPORTS: Set[str] = {
     "engine.mix_timeline",          # pure timeline layout + peaks (Mix)
     "engine.music_mix",             # pure music clips / ducking / mix (Mix T2)
     "engine.mastering",             # pure presets / voice balance / master (Mix T3)
+    "engine.audiobook_export",      # audiobook export profiles (Mix T4)
 }
 
 # Tier 2 — DOCUMENTED BASELINE DEBT (P3.45.5 reconciliation). Direct

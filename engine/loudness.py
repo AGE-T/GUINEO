@@ -82,7 +82,7 @@ def fft_convolve(x: np.ndarray, h: np.ndarray) -> np.ndarray:
     n, m = len(x), len(h)
     if n == 0:
         return x
-    nfft = max(4096, 1 << int(math.ceil(math.log2(8 * m))))
+    nfft = max(16384, 1 << int(math.ceil(math.log2(8 * m))))
     block = nfft - m + 1
     H = np.fft.rfft(h, nfft)
     out = np.zeros(n + m - 1)
@@ -173,10 +173,28 @@ def _tp_filter(factor: int = 4, taps_per_phase: int = 32) -> np.ndarray:
 
 
 def oversample(x: np.ndarray, factor: int = 4) -> np.ndarray:
-    """Zero-stuffed windowed-sinc interpolation (BS.1770-4 Annex 2)."""
+    """Zero-stuffed windowed-sinc interpolation (BS.1770-4 Annex 2),
+    aligned like ``np.convolve(..., mode="same")``; FFT convolution for
+    long runs."""
+    h = _tp_filter(factor)
     up = np.zeros(len(x) * factor)
     up[::factor] = x
-    return np.convolve(up, _tp_filter(factor), mode="same")
+    if len(up) < 8192:
+        return np.convolve(up, h, mode="same")
+    off = (len(h) - 1) // 2
+    full = fft_convolve(np.concatenate([up, np.zeros(off)]), h)
+    return full[off:off + len(up)]
+
+
+def _runs(mask: np.ndarray):
+    """(start, end) of the runs of True in ``mask``."""
+    idx = np.flatnonzero(mask)
+    if not len(idx):
+        return []
+    cuts = np.flatnonzero(np.diff(idx) > 1)
+    starts = np.concatenate([[idx[0]], idx[cuts + 1]])
+    ends = np.concatenate([idx[cuts], [idx[-1]]]) + 1
+    return list(zip(starts.tolist(), ends.tolist()))
 
 
 def to_db(v: float) -> float:
@@ -207,11 +225,14 @@ def true_peak_db(x: np.ndarray, blk: int = 4096) -> float:
         return NEG_INF
     best = top
     ctx = 32                     # context so the filter edges stay outside
-    for i in np.flatnonzero(bpk * ISP_MARGIN >= top):
-        lo = max(0, i * blk - ctx)
-        seg = np.abs(oversample(pad[lo:(i + 1) * blk + ctx]))
-        off = (i * blk - lo) * 4
-        best = max(best, float(np.max(seg[off:off + blk * 4])))
+    cand = bpk * ISP_MARGIN >= top
+    if cand.mean() > 0.25:       # limited / dense audio: one pass is faster
+        return to_db(max(best, float(np.max(np.abs(oversample(pad))))))
+    for a, b in _runs(cand):
+        lo = max(0, a * blk - ctx)
+        seg = np.abs(oversample(pad[lo:b * blk + ctx]))
+        off = (a * blk - lo) * 4
+        best = max(best, float(np.max(seg[off:off + (b - a) * blk * 4])))
     return to_db(best)
 
 
@@ -283,10 +304,7 @@ def _limit_pass(x: np.ndarray, sr: int, ceiling_db: float,
     cand = peak * ISP_MARGIN > ceiling
     if not cand.any():
         return x, 0.0
-    idx = np.flatnonzero(cand)
-    runs = np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1)
-    for r in runs:
-        a, b = int(r[0]), int(r[-1]) + 1
+    for a, b in _runs(cand):
         lo = max(0, a * blk - 32)
         seg = np.abs(oversample(pad[lo:b * blk + 32]))
         off = (a * blk - lo) * 4

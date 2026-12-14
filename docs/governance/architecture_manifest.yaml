@@ -65,7 +65,9 @@ layout and waveform peaks, no Qt / model access — added 2026-12-14 with
 Mix & Master T1), `engine.music_mix` (pure music clips, ducking and
 mix renderer, no Qt — added 2026-12-14 with Mix & Master T2),
 `engine.mastering` (pure loudness presets, voice balance and master
-step, no Qt — added 2026-12-14 with Mix & Master T3), plus the
+step, no Qt — added 2026-12-14 with Mix & Master T3),
+`engine.audiobook_export` (audiobook export profiles through FFmpeg,
+no Qt — added 2026-12-14 with Mix & Master T4), plus the
 facade root import
 `from engine import Engine` (exact name only).
 
