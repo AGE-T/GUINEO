@@ -3735,3 +3735,29 @@ tools/verify_*.py PASS (functional integrity 80/80).
   bare digit list, poorly. Workaround: punctuation before the token
   ("Atomi.{long_pause}") and numbers written as words ("Egy:" /
   "Első:"). Not an app defect; possible future help: a lint hint.
+
+## Backlog — suggestions 2026-12-14 (recorded for later, not started)
+
+Proposed next to Book Import; the owner parked them ("Ezeket mentsük el
+későbbre"). Recommended order: 1+2 before a long book run, then 3, 4, 5.
+
+- **PARKED — Pronunciation dictionary per Project.** Written form →
+  spoken form ("élet-hacket" → "élet hekket"), applied only when the
+  generation prompt is built; the Scene text stays as written, so the
+  P3.45.8 content identity keeps matching. One entry covers the whole
+  book.
+- **PARKED — Text check before generation.** Flags risky spots per
+  Scene / whole book: a pause token after a lone word with no
+  punctuation, digits (120 lines in Atomi szokások), abbreviations,
+  English words, very short parts. One-click fix: add to the
+  dictionary or edit the text.
+- **PARKED — Automatic quality check after generation.** Speech
+  recognition (Whisper, MIT) transcribes each part and compares it with
+  its text; mismatching parts (gibberish, skipped or repeated sentence)
+  are listed with one-click regenerate. ~20–30 min GPU for 1688 parts.
+- **MOVED to Mix & Master — Audiobook export.** M4B with chapter marks,
+  cover and metadata, or one MP3 per chapter; ACX loudness/peak/room
+  tone; adjustable pause between chapters (see MIX_AND_MASTER_DESIGN.md).
+- **PARKED — Long overnight runs.** Keep the PC awake during the chain,
+  total ETA, notification at the end, a final report (done / failed
+  parts). Check first what the P3.49 chain already does.

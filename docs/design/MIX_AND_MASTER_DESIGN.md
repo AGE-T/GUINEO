@@ -1,8 +1,16 @@
 # Mix & Master — design record (planned, not started)
 
-Status: design agreed with the user on 2026-12-13; phase number to be
-assigned when work starts. Code: none yet. Implementation runs in
-milestones M1–M5 (§9), each usable and testable on its own.
+Status: design agreed with the user on 2026-12-13; extended 2026-12-14
+with the **timeline** and **audiobook export** (§13), which now set the
+order of work (§13.8 replaces the M1–M5 order of §9). Code: none yet.
+
+Earlier music decisions (2026-12-01, GUINEO_P3.46_FEJLESZTESI_TERV.md
+§P3.50) still apply: music belongs to the Scene (no project-level music
+track); clips placed with equal free gaps, or snapped to block starts;
+music gain −14 dB re. source, adjustable, default in Settings; music
+copied to `projects/<id>/music/`; output 48 kHz stereo, MP3 up to
+320 kbps; streaming (chunked) rendering; speech unchanged except the
+voice balance decided on 2026-12-13 (§4.1).
 
 ## 1. Goal
 
@@ -242,3 +250,152 @@ table and the report in the Assemble window.
   straight to the preset target.
 - Music sources and licensing are the user's responsibility; the app
   stores only the path (portable path rules apply).
+
+## 13. Timeline and audiobook export (user request 2026-12-14)
+
+> "Első körben a zenei rész kellene timelineal, ezt esetleg fel lehetne
+> már készíteni a hangoskönyv exportra, az ajánlott funkciókkal."
+
+The timeline is no longer "last" (P3.46 plan b2): it is the main
+surface of the Mix & Master window from the first milestone. The whole
+assembly (one Scene = one chapter after Book Import) is laid out end to
+end, so the same model drives music placement, preview and the chapter
+marks of the audiobook export.
+
+### 13.1 Window
+
+A **non-modal** "Mix & Master" window (§6 rules: while open, actions that
+change what it shows are locked; the bottom player keeps working). It
+opens from the sidebar Assemble button (step 2 of Assemble) and from
+"Master…" on a combined entry (§7).
+
+```
+┌ toolbar: ▶/■  position  zoom − / fit / +   Auto-place ▾   Preset ▾   Export… ┐
+├──────────────────────────────── timeline ──────────────────────┬ inspector ──┤
+│ Chapters  │01 Bevezetés │02 Első fejezet …   │03 Második …  │ │ selection:  │
+│ Speech    │▁▃▅▃▂▅▆▃ ▂▃▅ │▃▅▆▅▃▂▃▅▆▃▂▅▆▃▂▃▅▆ │▂▃▅▆▅▃▂▃▅▆▃ │ │ chapter /   │
+│  blocks   │ ' '  ' ' '  │ '  ' '  '  ' ' '   │ '  ' '  '   │ │ clip /      │
+│ Music     │[intro.mp3]  │      [theme.mp3]   │  [theme.mp3]│ │ master      │
+│  ducking  │ ‾‾\_/‾‾     │      ‾\__/‾‾       │  ‾‾\_/‾     │ │             │
+├───────────┴─────────────┴────────────────────┴─────────────┤ meters      │
+│ overview of the whole book (drag the view window)           │ LUFS / TP   │
+└──────────────────────────────────────────────────────────────┴─────────────┘
+```
+
+### 13.2 Lanes
+
+1. **Chapters** — one segment per Scene in Assemble order, named after
+   the Scene; the gap between segments is the **chapter pause**
+   (`inter_scene_silence`, default 2.0 s for audiobooks). These segments
+   ARE the export chapter marks (§13.6). Click = select the chapter;
+   double-click = zoom to it.
+2. **Speech** — waveform overview (min/max peaks) of each Scene's
+   selected combined output, or of its selected parts when no combined
+   output exists; thin ticks at Narration Block starts (the snap points).
+   Read-only: the timeline never edits speech.
+3. **Music** — clips, each owned by the Scene it starts in, and kept
+   inside it (no clip crosses a chapter boundary — decision 2026-12-01).
+   Drag to move (snaps to block starts with Shift held — or always, by a
+   toggle), drag the corners for fade in/out, the clip's gain line
+   vertically; right-click: replace, delete, loop to fill. The computed
+   **ducking curve** is drawn over the music lane.
+4. **Overview** — the whole book in one strip with the visible window;
+   drag to scroll. A 7-hour book must stay navigable.
+
+Playhead: click anywhere to set it; Space plays from the playhead through
+the bottom player (§13.5).
+
+### 13.3 Auto-place
+
+Per Scene or for all Scenes, from the toolbar: **Equal gaps** (default)
+or **Snap to block starts** (decision 2026-12-01). Never overlaps,
+never leaves the Scene; if the clips do not fit, the Scene is marked and
+nothing is placed silently wrong. Placement is deterministic and can be
+re-run; manual moves are kept until the user re-runs it.
+
+### 13.4 Data model
+
+- `Scene.music_track` (new, persisted with the Project; POSIX paths;
+  absent = no music): `gain_db`, `duck` {`depth_db` −12, `attack_ms` 150,
+  `release_ms` 600, `eq_1k`}, `clips` [{`id`, `path` (inside
+  `projects/<id>/music/`), `start_s` (Scene-relative), `in_s`, `out_s`,
+  `gain_db`, `fade_in_s`, `fade_out_s`, `loop`}].
+- `Project.mix` (new): master chain settings (§4, §5 preset), chapter
+  pause, and `audiobook` metadata: title (default: the book title from
+  Book Import), author, narrator, year, cover image path (copied into
+  the project), description.
+- Derived, not stored: Scene start times on the timeline (Assemble order
+  + durations + chapter pause).
+- Cache: waveform peaks per audio file in `projects/<id>/cache/peaks/`
+  (keyed by file path + size + mtime), computed in a worker the first
+  time; a 7-hour book at 24 kHz is ~600 M samples, so drawing never reads
+  audio directly.
+
+### 13.5 Preview
+
+Space / ▶ renders 30 s from the playhead with the current mix settings
+(worker thread, streaming renderer) and plays it in the bottom player;
+next 30 s pre-rendered while playing. **A/B** switches processed / raw
+speech. Clip edits invalidate only the affected window.
+
+### 13.6 Audiobook export
+
+"Export…" opens one dialog with profiles:
+
+| Profile | Output | Notes |
+|---|---|---|
+| **M4B audiobook** | one `.m4b`, AAC 64–128 kbps (default 96, mono speech-only / stereo with music), chapter marks from §13.2, title/author/narrator/cover | FFmpeg (`ffmetadata` chapters, cover as attached picture). Disabled with a note when FFmpeg is missing. |
+| **ACX (Audible)** | one MP3 per chapter, 44.1 kHz, 192 kbps CBR, plus opening/closing credits files if present | room tone 0.5–1 s at the head and 1–5 s at the tail of each file; checks RMS −23…−18 dB, peak ≤ −3 dB, noise floor ≤ −60 dB; report lists any failing chapter |
+| **MP3 per chapter** | `NN – Title.mp3`, 48 kHz, up to 320 kbps, ID3 tags (track number = chapter) | |
+| **Single file** | WAV 48 kHz stereo or MP3 | today's combined output with the mix |
+
+Common rules: every export is a new versioned output; sources and the
+speech-only combined outputs are never modified; the export report
+(per chapter: duration, integrated loudness, true peak, ACX checks,
+limiter activity) is saved next to the files. File names are made safe
+by the existing `sanitize_output_filename`.
+
+### 13.7 Ties to Book Import and the parked backlog
+
+- Book Import already names Scenes `NN – <chapter title>`; those names
+  become chapter titles and file names without editing.
+- The "pause between chapters" of the parked audiobook-export item is
+  the chapter-pause setting here.
+- The parked QA check (speech recognition) can later mark parts on the
+  Speech lane; the timeline reserves a marker row for it.
+
+### 13.8 Milestones (replace the order in §9)
+
+| | Scope | Uses |
+|---|---|---|
+| **T1** | Non-modal Mix & Master window; Chapters + Speech lanes with cached peaks, block ticks, zoom/scroll/overview, playhead, preview of raw speech in the bottom player; auto-load of the combined file in the bottom player with its file name (two 2026-12-13 backlog items) | §6, §13.1–13.2 |
+| **T2** | Music: import into the project, clips on the Music lane (drag, fades, gain), auto-place (equal gaps / block starts), ducking with its curve, mixed preview with A/B; `Scene.music_track` persisted | §4 step 2, §13.3–13.5 (old M4) |
+| **T3** | Real loudness (BS.1770, speech-gated), voice balance table, true-peak limiter, presets incl. Audiobook (ACX); meters | old M1 + M2 |
+| **T4** | Audiobook export: M4B with chapters and metadata, ACX per-chapter MP3 with room tone and checks, MP3 per chapter, single file; export report | §13.6 |
+| **T5** | 4-band EQ with the curve; "Master…" on existing combined files | old M3 + §7 |
+
+Each step is usable on its own: after T1 the book can be reviewed on a
+timeline; after T2 it has music; after T4 it is a deliverable audiobook.
+
+### 13.9 Technical choices (additions)
+
+- Timeline widget: one custom `QWidget` with `QPainter` (lanes drawn
+  from cached peaks, culled to the visible range), not `QGraphicsView` —
+  fewer objects, predictable performance on long books.
+- Renderer: `engine/mastering.py` gains a streaming mix renderer
+  (chunk = 10 s, overlap for filters/limiter look-ahead) used by preview
+  and export alike, so what is heard is what is exported.
+- Export encoding: FFmpeg for AAC/M4B and MP3 (already used for MP3);
+  the app writes the WAV chunks and an `ffmetadata` file, FFmpeg muxes.
+
+### 13.10 Tests (additions)
+
+- Timeline layout: Scene start times = cumulative durations + chapter
+  pause; chapter marks in the M4B metadata equal those times (±1 ms).
+- Clip rules: a clip can never cross its Scene's end; auto-place never
+  overlaps; manual position survives save/load.
+- Peaks cache: invalidated when the file changes; drawing reads no audio.
+- Export: per-chapter files count and order; ACX checks on synthetic
+  signals (pass and fail cases); room tone length; FFmpeg missing →
+  M4B/ACX disabled with a message, WAV still works.
+- No change to generation, Generate Long or the Batch track.

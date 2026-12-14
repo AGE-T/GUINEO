@@ -5733,3 +5733,16 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   modulok listájára (tiszta adatfeldolgozás, Qt és modell nélkül).
 - Tesztek: tests/test_book_import.py (19); a menüt érintő 17 tesztfájl
   (664) és az 5 verify eszköz zöld; a teljes tesztkört nem futtattuk.
+
+2026-12-14 — Mix & Master: idővonal és hangoskönyv-export terve
+- A könyvimport melletti öt javaslat a hibalistába került későbbre
+  (kiejtési szótár, szövegellenőrzés, minőségellenőrzés
+  beszédfelismeréssel, éjszakai futás); a hangoskönyv-export átkerült a
+  Mix & Master tervbe.
+- A felhasználó kérésére az idővonal az első lépés lett:
+  MIX_AND_MASTER_DESIGN.md §13. Nem blokkoló ablak; sávok: fejezetek
+  (= az export fejezetjelei), beszéd hullámformája blokkjelekkel, zene
+  húzható klipekkel és ducking-görbével, áttekintő sáv a teljes
+  könyvhöz. Export: M4B fejezetjelekkel és metaadatokkal (FFmpeg),
+  ACX fejezetenkénti MP3 room tone-nal és ellenőrzéssel, fejezetenkénti
+  MP3, egy fájl. Új sorrend: T1–T5. Kód még nincs.
