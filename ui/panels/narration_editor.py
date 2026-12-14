@@ -1096,6 +1096,10 @@ class NarrationEditor(QWidget):
 
         def _segment(text, mode):
             btn = _sized(QPushButton(text))
+            # Fit inside the switch: 32 px frame − 2 px border − 4 px
+            # margins = 26 px (a 28 px segment hung 2 px out at the
+            # bottom — user report 2026-12-14).
+            btn.setFixedHeight(TOOLBAR_CONTROL_H - 2)
             btn.setObjectName("ModeSegment")
             btn.setCheckable(True)
             self._mode_group.addButton(btn, mode)
