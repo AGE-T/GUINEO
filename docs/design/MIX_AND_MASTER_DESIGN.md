@@ -2,8 +2,8 @@
 
 Status: design agreed with the user on 2026-12-13; extended 2026-12-14
 with the **timeline** and **audiobook export** (§13), which now set the
-order of work (§13.8 replaces the M1–M5 order of §9). **T1 implemented
-2026-12-14** (§13.11); T2–T5 open.
+order of work (§13.8 replaces the M1–M5 order of §9). **T1 and T2
+implemented 2026-12-14** (§13.11, §13.12); T3–T5 open.
 
 Earlier music decisions (2026-12-01, GUINEO_P3.46_FEJLESZTESI_TERV.md
 §P3.50) still apply: music belongs to the Scene (no project-level music
@@ -439,3 +439,48 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
   7:04:41; peaks 0.22 s first time, 5 ms from cache. Screenshots:
   `MIX_T1_timeline_book.png`, `MIX_T1_timeline_zoom.png`.
 - Tests: `tests/test_mix_timeline.py` (17).
+
+### 13.12 T2 implementation record (2026-12-14)
+
+- `Scene.music_track` (new, written only when set): `gain_db` (default
+  −14 dB), `duck` {`depth_db` −12, `attack_ms` 150, `release_ms` 600,
+  `threshold_db` −35}, `clips` [{`id`, `path` (app-root-relative POSIX),
+  `name`, `source_s`, `start_s`, `length_s`, `in_s`, `gain_db`,
+  `fade_in_s` (2 s), `fade_out_s` (3 s), `loop`}].
+- `engine/music_mix.py` (pure, whitelisted Tier 1):
+  - import: the file is copied to `projects/<id>/music/` (same name and
+    size = reused, otherwise a numbered name); MP3/WAV/FLAC/OGG/AIFF
+    through libsndfile 1.2.2 (MP3 decode included).
+  - placement: `auto_place` equal gaps / snapped to block starts (order
+    kept, never overlapping, never outside the chapter; refuses without
+    change when it does not fit); `move_clip` (drag limits),
+    `clamp_clip` (chapter length changed → clip kept inside).
+  - ducking: speech activity per 20 ms frame (threshold, 250 ms
+    hangover, look-ahead = attack) → linear attack/release ramps to the
+    depth; the same curve is drawn from the cached peaks.
+  - `render_chapter`: speech only resampled (never changed), music with
+    level, clip gain, fades, loop and ducking; safety limiter at
+    −1 dBFS (1 ms blocks, vectorised). The report says whether the
+    limiter acted and whether the **speech alone** is over the ceiling
+    (AtomiSzokasok S01 peaks at +0.2 dBFS → a T3 loudness item, not a
+    music problem).
+  - `render_preview_file`: whole chapter → 48 kHz mono 16-bit WAV in
+    `projects/<id>/cache/mix/`, keyed by speech file + track; 4 kept.
+    S01 (2:26, 2 clips): 0.7–1.0 s first time, instant afterwards.
+- Timeline: **Music** lane — clips with name, fade ramps and the
+  ducking curve; click selects, drag moves inside the chapter
+  (neighbours and edges stop it, snaps to block starts within 8 px,
+  Esc cancels).
+- Window: *Add music…* (to the selected chapter, several files at
+  once; if they do not fit, the new clips are shortened evenly to 90 %
+  of the chapter, refused below 5 s), *Auto-place* (snap to block
+  starts / equal gaps), *With music* (A/B: mixed preview vs raw
+  speech), chapter inspector with *Music level* and *Ducking*, clip
+  inspector (start, length, gain, fades, loop, Remove; an edit that
+  would overlap a neighbour is undone). Changes are saved 0.4 s after
+  the last edit (and on close) through `music_changed` → project save.
+- Still no main-window lock: music edits touch only `music_track`; a
+  text edit / new combine only changes the chapter length and the clips
+  are clamped when rendered.
+- Screenshots: `MIX_T2_music_clip.png`, `MIX_T2_music_chapter.png`.
+- Tests: `tests/test_music_mix.py` (24).

@@ -5,9 +5,14 @@ visible range, so a 7-hour book stays smooth. Lanes: time ruler,
 Chapters (one segment per Scene), Speech (waveform + Narration Block
 ticks). ``OverviewStrip`` shows the whole book with the visible window.
 
-Read-only in T1: the timeline never edits audio. Clicking sets the
-playhead and selects the chapter; double-click zooms to a chapter;
-wheel scrolls, Ctrl+wheel zooms around the cursor; Space asks to play.
+T2 adds the Music lane: the Scene's music clips (name, fade ramps) and
+the ducking curve over them. A clip is selected by clicking it and moved
+by dragging, inside its chapter, never over a neighbour, snapping to
+Narration Block starts. Speech is never edited here.
+
+Clicking elsewhere sets the playhead and selects the chapter; double-
+click zooms to a chapter; wheel scrolls, Ctrl+wheel zooms around the
+cursor; Space asks to play.
 """
 from __future__ import annotations
 
@@ -23,12 +28,18 @@ from engine.mix_timeline import (
     PEAK_BINS_PER_SEC, STATUS_AUDIO, STATUS_REVIEW, TimelineLayout,
     reduce_peaks,
 )
+from engine.music_mix import (
+    FRAME_S, clip_end, clips_of, duck_curve, move_clip, snap_time,
+)
 
 LABEL_W = 78
 RULER_H = 22
 CHAPTER_H = 30
 SPEECH_H = 96
+MUSIC_H = 58
 LANE_GAP = 4
+SNAP_PX = 8
+TOTAL_H = RULER_H + CHAPTER_H + SPEECH_H + MUSIC_H + 4 * LANE_GAP
 
 C_BG = QColor("#141414")
 C_LANE = QColor("#1C1C1C")
@@ -43,6 +54,9 @@ C_TICK = QColor(205, 184, 245, 120)
 C_MISSING = QColor("#3A3A3A")
 C_REVIEW = QColor("#B7791F")
 C_PLAYHEAD = QColor("#F97316")
+C_CLIP = QColor("#3E6B5E")
+C_CLIP_EDGE = QColor("#7FD1AE")
+C_DUCK = QColor("#F5D08A")
 
 _TICK_STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600)
 
@@ -61,6 +75,8 @@ class MixTimelineWidget(QWidget):
     chapter_selected = Signal(int)
     play_toggle_requested = Signal()
     view_changed = Signal()
+    clip_selected = Signal(str, str)      # scene_id, clip_id ("" = none)
+    clip_moved = Signal(str, str)         # scene_id, clip_id (drag ended)
 
     MIN_PX_PER_S = 0.002
     MAX_PX_PER_S = 400.0
@@ -74,11 +90,14 @@ class MixTimelineWidget(QWidget):
         self._playhead = 0.0
         self._selected: Optional[int] = None
         self._fitted = True
+        self._music: Dict[str, dict] = {}      # scene_id -> music_track
+        self._duck_cache: Dict[str, tuple] = {}
+        self._sel_clip = ("", "")               # (scene_id, clip_id)
+        self._drag = None                       # (scene_id, clip, dx_s)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumHeight(RULER_H + CHAPTER_H + SPEECH_H + 3 * LANE_GAP)
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(RULER_H + CHAPTER_H + SPEECH_H + 3 * LANE_GAP)
+        self.setFixedHeight(TOTAL_H)
 
     # ------------------------------------------------------------------
     # Data
@@ -106,6 +125,47 @@ class MixTimelineWidget(QWidget):
 
     def peaks_for(self, scene_id: str):
         return self._peaks.get(scene_id)
+
+    def set_music(self, tracks: Dict[str, dict]) -> None:
+        """scene_id -> Scene.music_track (the live dicts: dragging a clip
+        edits them in place)."""
+        self._music = dict(tracks)
+        sid, cid = self._sel_clip
+        if sid and self.clip_by_id(sid, cid) is None:
+            self._sel_clip = ("", "")
+        self.update()
+
+    def clip_by_id(self, scene_id: str, clip_id: str):
+        for c in clips_of(_Holder(self._music.get(scene_id))):
+            if c.get("id") == clip_id:
+                return c
+        return None
+
+    @property
+    def selected_clip(self):
+        return self._sel_clip
+
+    def select_clip(self, scene_id: str, clip_id: str,
+                    emit: bool = True) -> None:
+        self._sel_clip = (scene_id or "", clip_id or "")
+        self.update()
+        if emit:
+            self.clip_selected.emit(*self._sel_clip)
+
+    def duck_for(self, scene_id: str):
+        """Ducking curve (dB per frame) for a chapter, cached on the
+        identity of its peaks and its duck settings."""
+        peaks = self._peaks.get(scene_id)
+        track = self._music.get(scene_id) or {}
+        if peaks is None or not track.get("clips"):
+            return None
+        key = (id(peaks), tuple(sorted((track.get("duck") or {}).items())))
+        hit = self._duck_cache.get(scene_id)
+        if hit and hit[0] == key:
+            return hit[1]
+        curve = duck_curve(peaks, track.get("duck"))
+        self._duck_cache[scene_id] = (key, curve)
+        return curve
 
     # ------------------------------------------------------------------
     # View
@@ -215,18 +275,77 @@ class MixTimelineWidget(QWidget):
         chap = QRectF(0, y, w, CHAPTER_H)
         y += CHAPTER_H + LANE_GAP
         speech = QRectF(0, y, w, SPEECH_H)
-        return ruler, chap, speech
+        y += SPEECH_H + LANE_GAP
+        music = QRectF(0, y, w, MUSIC_H)
+        return ruler, chap, speech, music
+
+    def clip_at(self, x: float, y: float):
+        """(scene_id, clip) under the point in the Music lane, or None."""
+        music = self._lane_rects()[3]
+        if not (music.top() <= y <= music.bottom()):
+            return None
+        t = self.t_of(x)
+        for ch in self._layout.chapters:
+            if not (ch.start_s <= t <= ch.end_s):
+                continue
+            for c in clips_of(_Holder(self._music.get(ch.scene_id))):
+                if c.get("start_s", 0) <= t - ch.start_s <= clip_end(c):
+                    return ch.scene_id, c
+        return None
 
     def mousePressEvent(self, event):
         x = event.position().x()
         if x < LABEL_W:
             return
+        hit = self.clip_at(x, event.position().y())
+        if hit is not None:
+            sid, clip = hit
+            idx = self._layout.index_of(sid)
+            if idx is not None and idx != self._selected:
+                self.select(idx)
+            self.select_clip(sid, clip.get("id", ""))
+            ch = self._layout.chapters[idx]
+            self._drag = (sid, clip,
+                          self.t_of(x) - ch.start_s - clip.get("start_s", 0),
+                          clip.get("start_s", 0))
+            self.setFocus()
+            return
+        if self._sel_clip[0]:
+            self.select_clip("", "")
         t = self.t_of(x)
         idx, _local = self._layout.chapter_at(t)
         if idx is not None:
             self.select(idx)
         self.set_playhead(t)
         self.setFocus()
+
+    def mouseMoveEvent(self, event):
+        if self._drag is None:
+            return
+        sid, clip, dx, _orig = self._drag
+        idx = self._layout.index_of(sid)
+        if idx is None:
+            return
+        ch = self._layout.chapters[idx]
+        want = self.t_of(event.position().x()) - ch.start_s - dx
+        tol = SNAP_PX / self._pps
+        points = [b.time_s for b in ch.blocks]
+        snapped = snap_time(want, points, tol)
+        # Snap the clip end to a block start too.
+        end_snap = snap_time(want + clip.get("length_s", 0), points, tol)
+        if snapped == want and end_snap != want + clip.get("length_s", 0):
+            snapped = end_snap - clip.get("length_s", 0)
+        clips = clips_of(_Holder(self._music.get(sid)))
+        move_clip(clips, clip, snapped, ch.duration_s)
+        self.update()
+
+    def mouseReleaseEvent(self, event):
+        if self._drag is None:
+            return
+        sid, clip, _dx, orig = self._drag
+        self._drag = None
+        if abs(clip.get("start_s", 0) - orig) > 1e-6:
+            self.clip_moved.emit(sid, clip.get("id", ""))
 
     def mouseDoubleClickEvent(self, event):
         x = event.position().x()
@@ -262,6 +381,11 @@ class MixTimelineWidget(QWidget):
             self.set_playhead(0.0, follow=True)
         elif key == Qt.Key.Key_End:
             self.set_playhead(self._layout.total_s, follow=True)
+        elif key == Qt.Key.Key_Escape and self._drag is not None:
+            sid, clip, _dx, orig = self._drag
+            clip["start_s"] = orig
+            self._drag = None
+            self.update()
         elif key in (Qt.Key.Key_PageDown, Qt.Key.Key_PageUp):
             idx, _ = self._layout.chapter_at(self._playhead)
             if idx is not None:
@@ -280,18 +404,20 @@ class MixTimelineWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.fillRect(self.rect(), C_BG)
-        ruler, chap, speech = self._lane_rects()
+        ruler, chap, speech, music = self._lane_rects()
         font = QFont(self.font())
         font.setPointSizeF(8.5)
         p.setFont(font)
         self._paint_ruler(p, ruler)
         self._paint_lane_bg(p, chap, "Chapters")
         self._paint_lane_bg(p, speech, "Speech")
+        self._paint_lane_bg(p, music, "Music")
         p.save()
         p.setClipRect(QRectF(LABEL_W, 0, self.track_width() + 4,
                              self.height()))
         self._paint_chapters(p, chap)
         self._paint_speech(p, speech)
+        self._paint_music(p, music)
         self._paint_playhead(p)
         p.restore()
         p.end()
@@ -413,6 +539,67 @@ class MixTimelineWidget(QWidget):
                     p.drawText(QPointF(bx + 3, rect.top() + 12), b.label)
                     last_label_x = bx
 
+    def _paint_music(self, p, rect):
+        fm = QFontMetrics(p.font())
+        v0, v1 = self._view_start, self._view_start + self.view_span
+        top, bottom = rect.top() + 4, rect.bottom() - 4
+        for ch in self._layout.chapters:
+            if ch.end_s < v0 or ch.start_s > v1:
+                continue
+            track = self._music.get(ch.scene_id) or {}
+            clips = clips_of(_Holder(track))
+            if not clips:
+                continue
+            curve = self.duck_for(ch.scene_id)
+            depth = min(-1.0, float((track.get("duck") or {}).get(
+                "depth_db", -12.0)))
+            for c in clips:
+                a = ch.start_s + float(c.get("start_s", 0.0))
+                b = a + float(c.get("length_s", 0.0))
+                if b < v0 or a > v1:
+                    continue
+                x0, x1 = self.x_of(a), self.x_of(b)
+                r = QRectF(x0, top, max(3.0, x1 - x0), bottom - top)
+                sel = self._sel_clip == (ch.scene_id, c.get("id"))
+                p.setPen(QPen(C_CHAPTER_SEL if sel else C_CLIP_EDGE,
+                              2 if sel else 1))
+                p.setBrush(C_CLIP)
+                p.drawRoundedRect(r, 4, 4)
+                # Fade ramps.
+                px = self._pps
+                fi = float(c.get("fade_in_s", 0.0)) * px
+                fo = float(c.get("fade_out_s", 0.0)) * px
+                p.setPen(QPen(C_CLIP_EDGE, 1))
+                if fi > 2:
+                    p.drawLine(QPointF(x0, r.bottom()),
+                               QPointF(x0 + fi, r.top() + 2))
+                if fo > 2:
+                    p.drawLine(QPointF(x1 - fo, r.top() + 2),
+                               QPointF(x1, r.bottom()))
+                # Ducking curve: 0 dB under the name, the duck depth
+                # near the bottom of the clip.
+                if curve is not None and len(curve) and r.width() > 6:
+                    p.setPen(QPen(C_DUCK, 1.2))
+                    cols = int(min(r.width(), 2000))
+                    prev = None
+                    for k in range(cols + 1):
+                        tt = (a - ch.start_s) + (b - a) * k / float(cols)
+                        fi_ = min(len(curve) - 1, max(0, int(tt / FRAME_S)))
+                        g = float(curve[fi_])
+                        y = r.top() + 17 + (g / depth) * (r.height() - 24)
+                        pt = QPointF(x0 + r.width() * k / float(cols), y)
+                        if prev is not None:
+                            p.drawLine(prev, pt)
+                        prev = pt
+                if r.width() > 30:
+                    p.setPen(C_TEXT)
+                    tr = r.adjusted(6, 2, -6, 0)
+                    p.drawText(tr, Qt.AlignmentFlag.AlignTop
+                               | Qt.AlignmentFlag.AlignLeft,
+                               fm.elidedText(c.get("name", "music"),
+                                             Qt.TextElideMode.ElideRight,
+                                             int(tr.width())))
+
     def _paint_playhead(self, p):
         x = self.x_of(self._playhead)
         if LABEL_W <= x <= LABEL_W + self.track_width() + 2:
@@ -476,3 +663,10 @@ class OverviewStrip(QWidget):
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.MouseButton.LeftButton:
             self._center_at(event.position().x())
+
+
+class _Holder:
+    """Adapter: ``clips_of`` reads ``.music_track``."""
+
+    def __init__(self, track):
+        self.music_track = track or {}

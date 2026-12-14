@@ -62,7 +62,9 @@ managers owned by their dialogs): `engine.models`, `engine.events`,
 Scene builder, no Qt / model access — added 2026-12-14 with Book
 Import, BOOK_IMPORT_DESIGN.md), `engine.mix_timeline` (pure timeline
 layout and waveform peaks, no Qt / model access — added 2026-12-14 with
-Mix & Master T1), plus the facade root import
+Mix & Master T1), `engine.music_mix` (pure music clips, ducking and
+mix renderer, no Qt — added 2026-12-14 with Mix & Master T2), plus the
+facade root import
 `from engine import Engine` (exact name only).
 
 **Tier 2 — DOCUMENTED BASELINE DEBT** (direct engine-module imports

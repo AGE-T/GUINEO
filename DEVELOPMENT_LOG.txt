@@ -5770,3 +5770,22 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   top_navigation.py válogatja össze. Az Import Book… a File menübe (az
   Export Project alá), a Mix & Master… a Project menübe (a Generate All
   Scenes alá) került. Teszt: TestVisibleMenus.
+
+2026-12-14 — Mix & Master T2: zene a fejezetekhez
+- Add music…: zenefájl(ok) a kijelölt fejezethez (MP3 is), a fájl a
+  projekt music mappájába másolódik. Az elhelyezés automatikus:
+  blokkhatárra igazítva vagy egyenlő közökkel (Auto-place menü). Ha nem
+  fér el, az új klipek arányosan rövidülnek (5 mp alatt elutasítja).
+- Zenesáv az idővonalon: klipek névvel, fade-rámpákkal és a ducking-
+  görbével; a klip húzható a fejezeten belül, blokkhatárra ugrik, nem
+  csúszik a szomszédjára.
+- Klip-panel: kezdés, hossz, hangerő, fade in/out, ismétlés, törlés.
+  Fejezet-panel: zene szintje (alap −14 dB) és ducking mélysége
+  (alap −12 dB).
+- With music kapcsoló (A/B): bekapcsolva a fejezet kevert előhallgatása
+  szól (első alkalommal ~1 mp renderelés, utána gyorsítótárból),
+  kikapcsolva a nyers beszéd. A beszéd sosem módosul; a végén −1 dBFS
+  biztonsági limiter.
+- Megfigyelés: az S01 beszéd önmagában +0,2 dBFS csúcsot ér el → T3
+  (hangosság) feladat.
+- Tesztek: tests/test_music_mix.py (24).

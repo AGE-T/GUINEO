@@ -567,6 +567,9 @@ class Scene:
     selected_output: Optional[Dict[str, Any]] = None
     created_at: str = ""
     modified_at: str = ""
+    # Mix & Master T2 (MIX_AND_MASTER_DESIGN.md §13.4): the Scene's music
+    # (clips, gain, ducking). Written only when set.
+    music_track: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -597,6 +600,8 @@ class Scene:
             if self.selected_output else None,
             "created_at": self.created_at,
             "modified_at": self.modified_at,
+            **({"music_track": dict(self.music_track)}
+               if self.music_track else {}),
         }
 
     @classmethod
@@ -646,6 +651,9 @@ class Scene:
                              else None),
             created_at=data.get("created_at", ""),
             modified_at=data.get("modified_at", ""),
+            music_track=(dict(data["music_track"])
+                         if isinstance(data.get("music_track"), dict)
+                         else {}),
         )
 
 

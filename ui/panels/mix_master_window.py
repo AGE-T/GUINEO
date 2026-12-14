@@ -1,28 +1,42 @@
-"""Mix & Master window — T1 (MIX_AND_MASTER_DESIGN.md §13).
+"""Mix & Master window — T1 + T2 (MIX_AND_MASTER_DESIGN.md §13).
 
 Non-modal: the main window, the sidebar and the bottom player stay
-usable while it is open. T1 is read-only — it shows the whole Project as
-one timeline (one chapter per Scene, in Assemble order), plays raw
-speech from any point through the bottom player, and keeps itself up to
-date (refresh on activation / after a combine). Because nothing is
-edited here yet, no lock on the main window is needed (design §6 locks
-come with the editing milestones).
+usable while it is open. It shows the whole Project as one timeline (one
+chapter per Scene, in Assemble order), plays from any point through the
+bottom player and keeps itself up to date (refresh on activation / after
+a combine).
+
+T2 — music: music files are copied into the project and placed as clips
+inside a chapter (equal gaps or snapped to block starts); each clip has
+gain, fades and loop; the chapter has a music level and ducking. "With
+music" plays the chapter mixed (rendered once, then cached); off plays
+the raw speech (A/B). Music edits only touch ``Scene.music_track`` —
+never the text or the audio — so the main window needs no lock: a text
+edit or a new combine only changes the chapter length, and clips are
+kept inside it (clamped) when it is rendered.
 """
 from __future__ import annotations
 
+import copy
 import os
 import threading
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollBar,
-    QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QCheckBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
+    QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QScrollBar,
+    QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from engine.mix_timeline import (
     STATUS_AUDIO, STATUS_REVIEW, TimelineLayout, build_layout,
     chapter_pause_of, load_or_compute_peaks, project_peaks_dir,
+)
+from engine.music_mix import (
+    MUSIC_EXTS, PLACE_BLOCKS, PLACE_EQUAL, PlacementError, auto_place,
+    clamp_clip, clip_end, clips_of, ensure_track, import_music, new_clip,
+    project_preview_dir, render_preview_file,
 )
 from ui.panels.mix_timeline_widget import (
     MixTimelineWidget, OverviewStrip, format_time,
@@ -46,8 +60,9 @@ QPushButton#PrimaryAction {
     color: #1A0F06; border: none; border-radius: 6px;
     padding: 0 14px; min-height: 28px; font-weight: 600; }
 QDoubleSpinBox { background: #262626; color: #E8E8E8;
-    border: 1px solid #3A3A3A; border-radius: 6px; min-height: 26px;
+    border: 1px solid #3A3A3A; border-radius: 6px; min-height: 24px;
     padding: 0 4px; }
+QCheckBox { color: #E8E8E8; }
 """
 
 ScenesProvider = Callable[[], Sequence[object]]
@@ -56,6 +71,7 @@ PositionProvider = Callable[[], Tuple[str, float, str]]
 
 class _PeakSignals(QObject):
     ready = Signal(int, str, object)    # generation, scene_id, peaks
+    rendered = Signal(int, str, float, object)  # token, path, offset, report
 
 
 class MixMasterWindow(QWidget):
@@ -65,6 +81,7 @@ class MixMasterWindow(QWidget):
     stop_requested = Signal()
     chapter_pause_changed = Signal(float)
     open_scene_requested = Signal(str)       # scene id
+    music_changed = Signal(str)              # scene id (save the project)
 
     def __init__(self, project, app_root: str,
                  scenes_provider: ScenesProvider,
@@ -75,7 +92,7 @@ class MixMasterWindow(QWidget):
         self.setObjectName("MixMasterWindow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(WINDOW_QSS)
-        self.resize(1280, 330)
+        self.resize(1280, 420)
         self._project = project
         self._app_root = app_root
         self._scenes_provider = scenes_provider
@@ -84,8 +101,17 @@ class MixMasterWindow(QWidget):
         self._fingerprint = None
         self._playing_index: Optional[int] = None
         self._last_pos = 0.0
+        self._playing_path = ""
+        self._render_token = 0
+        self._place_mode = PLACE_BLOCKS
         self._sig = _PeakSignals()
         self._sig.ready.connect(self._on_peaks_ready)
+        self._sig.rendered.connect(self._on_rendered)
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(400)
+        self._save_timer.timeout.connect(self._flush_music_changes)
+        self._dirty_scenes: set = set()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 10, 12, 10)
@@ -103,10 +129,39 @@ class MixMasterWindow(QWidget):
         self._stop_btn.clicked.connect(self.stop)
         self._pos_label = QLabel()
         self._pos_label.setMinimumWidth(150)
+        self._with_music = QCheckBox("With music")
+        self._with_music.setChecked(True)
+        self._with_music.setToolTip(
+            "On: play the chapter mixed with its music. Off: the raw "
+            "speech (A/B).")
+        self._with_music.toggled.connect(self._on_ab_toggled)
         bar.addWidget(self._play_btn)
         bar.addWidget(self._stop_btn)
         bar.addSpacing(6)
         bar.addWidget(self._pos_label)
+        bar.addWidget(self._with_music)
+        bar.addSpacing(12)
+        self._add_music_btn = QPushButton("Add music\u2026")
+        self._add_music_btn.setObjectName("ToolButton")
+        self._add_music_btn.setToolTip(
+            "Add music files to the selected chapter (copied into the "
+            "project).")
+        self._add_music_btn.clicked.connect(self._on_add_music)
+        self._place_btn = QToolButton()
+        self._place_btn.setObjectName("ToolButton")
+        self._place_btn.setText("Auto-place")
+        self._place_btn.setToolTip(
+            "Re-place the selected chapter's clips (keeps their order).")
+        self._place_btn.setPopupMode(
+            QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self._place_btn)
+        menu.addAction("Snap to block starts",
+                       lambda: self.auto_place_selected(PLACE_BLOCKS))
+        menu.addAction("Equal gaps",
+                       lambda: self.auto_place_selected(PLACE_EQUAL))
+        self._place_btn.setMenu(menu)
+        bar.addWidget(self._add_music_btn)
+        bar.addWidget(self._place_btn)
         bar.addStretch(1)
         for text, tip, slot in (
                 ("−", "Zoom out (Ctrl+wheel)", lambda: self._tl.zoom(1 / 1.5)),
@@ -149,6 +204,8 @@ class MixMasterWindow(QWidget):
         self._tl.chapter_selected.connect(self._update_inspector)
         self._tl.play_toggle_requested.connect(self.toggle_play)
         self._tl.view_changed.connect(self._sync_scrollbar)
+        self._tl.clip_selected.connect(self._on_clip_selected)
+        self._tl.clip_moved.connect(self._on_clip_moved)
         self._scroll = QScrollBar(Qt.Orientation.Horizontal)
         self._scroll.setRange(0, 0)
         self._scroll.valueChanged.connect(self._on_scroll)
@@ -177,11 +234,75 @@ class MixMasterWindow(QWidget):
         self._play_chapter_btn = QPushButton("Play chapter")
         self._play_chapter_btn.setObjectName("ToolButton")
         self._play_chapter_btn.clicked.connect(self._on_play_chapter)
-        ins.addWidget(self._ins_title)
-        ins.addWidget(self._ins_body)
-        ins.addStretch(1)
-        ins.addWidget(self._play_chapter_btn)
-        ins.addWidget(self._open_scene_btn)
+        # Chapter music (level + ducking), shown when it has clips.
+        self._track_box = QWidget()
+        tf = QFormLayout(self._track_box)
+        tf.setContentsMargins(0, 4, 0, 0)
+        tf.setSpacing(4)
+        self._music_level = self._spin(-40.0, 0.0, 1.0, " dB",
+                                       self._on_track_edited)
+        self._music_level.setToolTip(
+            "Music level relative to the music file (default −14 dB).")
+        self._duck_depth = self._spin(-30.0, 0.0, 1.0, " dB",
+                                      self._on_track_edited)
+        self._duck_depth.setToolTip(
+            "How far the music goes down while someone speaks "
+            "(0 = no ducking).")
+        tf.addRow(self._muted("Music level"), self._music_level)
+        tf.addRow(self._muted("Ducking"), self._duck_depth)
+        chapter_page = QWidget()
+        cp = QVBoxLayout(chapter_page)
+        cp.setContentsMargins(0, 0, 0, 0)
+        cp.setSpacing(4)
+        cp.addWidget(self._ins_title)
+        cp.addWidget(self._ins_body)
+        cp.addWidget(self._track_box)
+        cp.addStretch(1)
+        cp.addWidget(self._play_chapter_btn)
+        cp.addWidget(self._open_scene_btn)
+
+        clip_page = QWidget()
+        kp = QVBoxLayout(clip_page)
+        kp.setContentsMargins(0, 0, 0, 0)
+        kp.setSpacing(4)
+        self._clip_title = QLabel()
+        self._clip_title.setObjectName("InspectorTitle")
+        self._clip_title.setWordWrap(True)
+        self._clip_info = QLabel()
+        self._clip_info.setObjectName("Muted")
+        form = QFormLayout()
+        form.setSpacing(4)
+        self._clip_start = self._spin(0.0, 1e6, 0.5, " s",
+                                      self._on_clip_edited, decimals=2)
+        self._clip_len = self._spin(0.1, 1e6, 0.5, " s",
+                                    self._on_clip_edited, decimals=2)
+        self._clip_gain = self._spin(-30.0, 12.0, 1.0, " dB",
+                                     self._on_clip_edited)
+        self._clip_fin = self._spin(0.0, 60.0, 0.5, " s",
+                                    self._on_clip_edited)
+        self._clip_fout = self._spin(0.0, 60.0, 0.5, " s",
+                                     self._on_clip_edited)
+        self._clip_loop = QCheckBox("Loop to fill the length")
+        self._clip_loop.toggled.connect(self._on_clip_edited)
+        form.addRow(self._muted("Start"), self._clip_start)
+        form.addRow(self._muted("Length"), self._clip_len)
+        form.addRow(self._muted("Gain"), self._clip_gain)
+        form.addRow(self._muted("Fade in"), self._clip_fin)
+        form.addRow(self._muted("Fade out"), self._clip_fout)
+        self._remove_clip_btn = QPushButton("Remove clip")
+        self._remove_clip_btn.setObjectName("ToolButton")
+        self._remove_clip_btn.clicked.connect(self.remove_selected_clip)
+        kp.addWidget(self._clip_title)
+        kp.addWidget(self._clip_info)
+        kp.addLayout(form)
+        kp.addWidget(self._clip_loop)
+        kp.addStretch(1)
+        kp.addWidget(self._remove_clip_btn)
+
+        self._ins_stack = QStackedWidget()
+        self._ins_stack.addWidget(chapter_page)
+        self._ins_stack.addWidget(clip_page)
+        ins.addWidget(self._ins_stack)
         body.addWidget(self._inspector)
         root.addLayout(body, 1)
 
@@ -228,7 +349,8 @@ class MixMasterWindow(QWidget):
                        len(combined), len(getattr(s, "audio_assets", None)
                                           or []),
                        str(sel.get("id") if isinstance(sel, dict) else ""),
-                       len(getattr(s, "text", "") or "")))
+                       len(getattr(s, "text", "") or ""),
+                       repr(getattr(s, "music_track", None) or {})))
         return (getattr(self._project, "id", ""),
                 self._pause_spin.value(), tuple(fp))
 
@@ -241,6 +363,9 @@ class MixMasterWindow(QWidget):
         layout = build_layout(scenes, self._app_root,
                               self._pause_spin.value())
         self._tl.set_layout(layout)
+        self._tl.set_music({getattr(s, "id", ""): getattr(s, "music_track",
+                                                          None) or {}
+                            for s in scenes})
         self._update_summary()
         sel = self._tl.selected_index
         if sel is None and layout.chapters:
@@ -324,6 +449,15 @@ class MixMasterWindow(QWidget):
         self._ins_body.setText(html)
         self._open_scene_btn.setEnabled(True)
         self._play_chapter_btn.setEnabled(ch.has_audio)
+        scene = self._scene_by_id(ch.scene_id)
+        track = getattr(scene, "music_track", None) or {}
+        self._track_box.setVisible(bool(track.get("clips")))
+        if track.get("clips"):
+            self._set_spin(self._music_level, track.get("gain_db", -14.0))
+            self._set_spin(self._duck_depth,
+                           (track.get("duck") or {}).get("depth_db", -12.0))
+        if not self._tl.selected_clip[0]:
+            self._ins_stack.setCurrentIndex(0)
 
     def _update_position_label(self) -> None:
         tl = self._tl.timeline
@@ -387,9 +521,50 @@ class MixMasterWindow(QWidget):
         self._last_pos = local
         self._tl.select(idx, emit=False)
         self._update_inspector(idx)
-        self.play_requested.emit(ch.audio_path, float(local))
-        self._set_play_button(True)
+        self._render_token += 1
+        self._playing_path = ""
+        scene = self._scene_by_id(ch.scene_id)
+        track = getattr(scene, "music_track", None) or {}
+        if self._with_music.isChecked() and track.get("clips"):
+            # Mixed preview: render the chapter once (cached), then play.
+            token = self._render_token
+            self._play_btn.setText("Rendering\u2026")
+            track = _clamped_track(track, ch.duration_s)
+            cache = project_preview_dir(self._app_root, self._project)
+            root, sig = self._app_root, self._sig
+
+            def work():
+                try:
+                    path, report = render_preview_file(
+                        ch.audio_path, ch.duration_s, track, root, cache)
+                except Exception as exc:     # noqa: BLE001
+                    path, report = "", {"error": str(exc)}
+                sig.rendered.emit(token, path, float(local), report)
+
+            threading.Thread(target=work, name="mix-render",
+                             daemon=True).start()
+            return True
+        self._start_path(ch.audio_path, float(local))
         return True
+
+    def _start_path(self, path: str, offset: float) -> None:
+        self._playing_path = path
+        self.play_requested.emit(path, offset)
+        self._set_play_button(True)
+
+    def _on_rendered(self, token: int, path: str, offset: float,
+                     report) -> None:
+        if token != self._render_token or self._playing_index is None:
+            return
+        if not path:
+            self._playing_index = None
+            self._set_play_button(False)
+            QMessageBox.warning(self, "Mix & Master",
+                                "Could not render the music preview:\n"
+                                + str((report or {}).get("error", "")))
+            return
+        self._last_render_report = report
+        self._start_path(path, offset)
 
     def toggle_play(self) -> None:
         if self._playing_index is not None:
@@ -398,6 +573,7 @@ class MixMasterWindow(QWidget):
             self.play_from(self._tl.playhead)
 
     def stop(self) -> None:
+        self._render_token += 1
         self._playing_index = None
         self._set_play_button(False)
         self.stop_requested.emit()
@@ -418,7 +594,10 @@ class MixMasterWindow(QWidget):
             self._playing_index = None
             return
         ch = tl.chapters[self._playing_index]
-        if os.path.normcase(path or "") != os.path.normcase(ch.audio_path):
+        if not self._playing_path:
+            return                      # still rendering the preview
+        if os.path.normcase(path or "") != os.path.normcase(
+                self._playing_path):
             # The bottom player was taken over by something else.
             self._playing_index = None
             self._set_play_button(False)
@@ -439,6 +618,235 @@ class MixMasterWindow(QWidget):
                 self._set_play_button(False)
 
     # ------------------------------------------------------------------
+    # Music (T2)
+    # ------------------------------------------------------------------
+    def _scene_by_id(self, scene_id: str):
+        for s in self._scenes():
+            if getattr(s, "id", None) == scene_id:
+                return s
+        return None
+
+    def _selected_chapter(self):
+        idx = self._tl.selected_index
+        chs = self._tl.timeline.chapters
+        if idx is None or not (0 <= idx < len(chs)):
+            return None, None
+        ch = chs[idx]
+        return ch, self._scene_by_id(ch.scene_id)
+
+    def _on_add_music(self) -> None:
+        ch, scene = self._selected_chapter()
+        if scene is None:
+            QMessageBox.information(self, "Add music",
+                                    "Select a chapter first.")
+            return
+        exts = " ".join("*" + e for e in MUSIC_EXTS)
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Add music to “{0}”".format(ch.name), "",
+            "Audio ({0})".format(exts))
+        if paths:
+            self.add_music_files(paths)
+
+    def add_music_files(self, paths: Sequence[str]) -> bool:
+        """Import the files and add them as clips to the selected chapter,
+        then auto-place all its clips (current mode). Nothing changes when
+        the music does not fit."""
+        ch, scene = self._selected_chapter()
+        if scene is None:
+            return False
+        added = []
+        try:
+            for src in paths:
+                rel, dur = import_music(src, self._app_root, self._project)
+                clip = new_clip(rel, os.path.splitext(
+                    os.path.basename(src))[0], dur)
+                clip["length_s"] = min(dur, ch.duration_s)
+                clamp_clip(clip, ch.duration_s)
+                added.append(clip)
+        except Exception as exc:          # noqa: BLE001
+            QMessageBox.warning(self, "Add music",
+                                "Could not add the music:\n{0}".format(exc))
+            return False
+        track = ensure_track(scene)
+        clips = sorted(track["clips"], key=lambda c: c.get("start_s", 0.0))
+        trial = copy.deepcopy(clips) + added
+        # Too long together: shorten the NEW clips evenly so everything
+        # fits in 90 % of the chapter (the existing clips keep their
+        # length); refuse when they would get shorter than 5 s.
+        old_total = sum(float(c.get("length_s", 0.0)) for c in clips)
+        new_total = sum(float(c["length_s"]) for c in added)
+        room = ch.duration_s * 0.9 - old_total
+        note = ""
+        if old_total + new_total > ch.duration_s:
+            factor = room / new_total if new_total else 0.0
+            if factor <= 0 or min(c["length_s"] for c in added) * factor < 5:
+                QMessageBox.information(
+                    self, "Add music",
+                    "There is no room for this music in “{0}” "
+                    "({1} long).".format(ch.name,
+                                         format_time(ch.duration_s)))
+                if not track["clips"]:
+                    scene.music_track = {}
+                return False
+            for c in added:
+                c["length_s"] = c["length_s"] * factor
+                clamp_clip(c, ch.duration_s)
+            note = ("The new music was shortened to fit the chapter "
+                    "(fade-out at the cut).")
+        try:
+            auto_place(trial, ch.duration_s, self._place_mode,
+                       [b.time_s for b in ch.blocks])
+        except PlacementError as exc:
+            QMessageBox.information(self, "Add music", str(exc))
+            if not track["clips"]:
+                scene.music_track = {}
+            return False
+        track["clips"] = trial
+        self._music_edited(scene.id)
+        self._tl.select_clip(scene.id, added[-1]["id"])
+        if note:
+            self._summary.setText(note)
+        return True
+
+    def auto_place_selected(self, mode: str) -> bool:
+        self._place_mode = mode
+        ch, scene = self._selected_chapter()
+        track = getattr(scene, "music_track", None) or {}
+        if not track.get("clips"):
+            return False
+        clips = sorted(track["clips"], key=lambda c: c.get("start_s", 0.0))
+        trial = copy.deepcopy(clips)
+        try:
+            auto_place(trial, ch.duration_s, mode,
+                       [b.time_s for b in ch.blocks])
+        except PlacementError as exc:
+            QMessageBox.information(self, "Auto-place", str(exc))
+            return False
+        track["clips"] = trial
+        self._music_edited(scene.id)
+        return True
+
+    def remove_selected_clip(self) -> None:
+        sid, cid = self._tl.selected_clip
+        scene = self._scene_by_id(sid)
+        track = getattr(scene, "music_track", None) or {}
+        clips = track.get("clips") or []
+        track["clips"] = [c for c in clips if c.get("id") != cid]
+        if not track["clips"]:
+            scene.music_track = {}
+        self._tl.select_clip("", "")
+        self._music_edited(sid)
+
+    def _on_clip_selected(self, scene_id: str, clip_id: str) -> None:
+        clip = self._tl.clip_by_id(scene_id, clip_id) if scene_id else None
+        if clip is None:
+            self._ins_stack.setCurrentIndex(0)
+            self._update_inspector(self._tl.selected_index)
+            return
+        self._ins_stack.setCurrentIndex(1)
+        self._fill_clip_inspector(scene_id, clip)
+
+    def _fill_clip_inspector(self, scene_id: str, clip) -> None:
+        idx = self._tl.timeline.index_of(scene_id)
+        ch = self._tl.timeline.chapters[idx] if idx is not None else None
+        self._clip_title.setText(clip.get("name", "Music"))
+        src = float(clip.get("source_s", 0.0))
+        self._clip_info.setText("{0} · file {1}".format(
+            ch.name if ch else "", format_time(src)))
+        self._clip_info.setWordWrap(True)
+        self._set_spin(self._clip_start, clip.get("start_s", 0.0))
+        self._set_spin(self._clip_len, clip.get("length_s", 0.0))
+        self._set_spin(self._clip_gain, clip.get("gain_db", 0.0))
+        self._set_spin(self._clip_fin, clip.get("fade_in_s", 0.0))
+        self._set_spin(self._clip_fout, clip.get("fade_out_s", 0.0))
+        self._clip_loop.blockSignals(True)
+        self._clip_loop.setChecked(bool(clip.get("loop")))
+        self._clip_loop.blockSignals(False)
+
+    def _on_clip_edited(self, *_args) -> None:
+        sid, cid = self._tl.selected_clip
+        clip = self._tl.clip_by_id(sid, cid) if sid else None
+        idx = self._tl.timeline.index_of(sid) if sid else None
+        if clip is None or idx is None:
+            return
+        ch = self._tl.timeline.chapters[idx]
+        scene = self._scene_by_id(sid)
+        before = dict(clip)
+        clip["loop"] = self._clip_loop.isChecked()
+        clip["start_s"] = self._clip_start.value()
+        clip["length_s"] = self._clip_len.value()
+        clip["gain_db"] = self._clip_gain.value()
+        clip["fade_in_s"] = self._clip_fin.value()
+        clip["fade_out_s"] = self._clip_fout.value()
+        clamp_clip(clip, ch.duration_s)
+        others = [c for c in clips_of(scene) if c is not clip]
+        if any(clip["start_s"] < clip_end(o) - 1e-6
+               and o.get("start_s", 0.0) < clip_end(clip) - 1e-6
+               for o in others):
+            clip.clear()                 # would overlap: undo this edit
+            clip.update(before)
+        self._fill_clip_inspector(sid, clip)
+        self._music_edited(sid)
+
+    def _on_clip_moved(self, scene_id: str, clip_id: str) -> None:
+        clip = self._tl.clip_by_id(scene_id, clip_id)
+        if clip is not None:
+            self._fill_clip_inspector(scene_id, clip)
+        self._music_edited(scene_id)
+
+    def _on_track_edited(self, *_args) -> None:
+        ch, scene = self._selected_chapter()
+        track = getattr(scene, "music_track", None) or {}
+        if not track.get("clips"):
+            return
+        track["gain_db"] = self._music_level.value()
+        track.setdefault("duck", {})["depth_db"] = self._duck_depth.value()
+        self._music_edited(scene.id)
+
+    def _music_edited(self, scene_id: str) -> None:
+        """A music change: redraw, restart a mixed playback, save soon."""
+        self._tl.set_music({getattr(s, "id", ""): getattr(
+            s, "music_track", None) or {} for s in self._scenes()})
+        self._fingerprint = self._make_fingerprint(self._scenes())
+        self._dirty_scenes.add(scene_id)
+        self._save_timer.start()
+        if self._playing_index is not None and self._with_music.isChecked():
+            self.play_from(self._tl.playhead)
+
+    def _flush_music_changes(self) -> None:
+        self._save_timer.stop()
+        dirty, self._dirty_scenes = self._dirty_scenes, set()
+        for sid in dirty:
+            self.music_changed.emit(sid)
+
+    def _on_ab_toggled(self, _on: bool) -> None:
+        if self._playing_index is not None:
+            self.play_from(self._tl.playhead)
+
+    # Small widget helpers ---------------------------------------------
+    def _spin(self, lo, hi, step, suffix, slot, decimals=1):
+        sp = QDoubleSpinBox()
+        sp.setRange(lo, hi)
+        sp.setSingleStep(step)
+        sp.setDecimals(decimals)
+        sp.setSuffix(suffix)
+        sp.setKeyboardTracking(False)
+        sp.valueChanged.connect(slot)
+        return sp
+
+    @staticmethod
+    def _set_spin(sp, value) -> None:
+        sp.blockSignals(True)
+        sp.setValue(float(value))
+        sp.blockSignals(False)
+
+    @staticmethod
+    def _muted(text: str) -> QLabel:
+        lbl = QLabel(text)
+        lbl.setObjectName("Muted")
+        return lbl
+
+    # ------------------------------------------------------------------
     # Qt events
     # ------------------------------------------------------------------
     def changeEvent(self, event):
@@ -449,6 +857,7 @@ class MixMasterWindow(QWidget):
 
     def closeEvent(self, event):
         self._generation += 1          # cancel peak loading
+        self._flush_music_changes()
         if self._playing_index is not None:
             self.stop()
         super().closeEvent(event)
@@ -457,3 +866,11 @@ class MixMasterWindow(QWidget):
 def _esc(text: str) -> str:
     return (str(text).replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;"))
+
+
+def _clamped_track(track, scene_s: float):
+    """A copy of the track with every clip kept inside the chapter (its
+    length may have changed since the clip was placed)."""
+    t = copy.deepcopy(track)
+    t["clips"] = [clamp_clip(c, scene_s) for c in t.get("clips") or []]
+    return t

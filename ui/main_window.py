@@ -8099,6 +8099,7 @@ class MainWindow(QMainWindow):
             win.stop_requested.connect(self._on_batch_stop_playback)
             win.chapter_pause_changed.connect(self._on_mix_chapter_pause)
             win.open_scene_requested.connect(self._on_mix_open_scene)
+            win.music_changed.connect(self._on_mix_music_changed)
             self._mix_window = win
         elif win.timeline is not None:
             win.set_project(self._active_project)
@@ -8145,6 +8146,18 @@ class MainWindow(QMainWindow):
                 self._project_manager.save_project(self._active_project)
             except Exception as exc:
                 logger.warning("Mix: could not save chapter pause: %s", exc)
+
+    def _on_mix_music_changed(self, scene_id: str) -> None:
+        """Mix & Master T2: a Scene's music track changed — persist it.
+        Only ``Scene.music_track`` is touched, never text or audio."""
+        if self._active_project is None:
+            return
+        if self._project_manager is not None:
+            try:
+                self._project_manager.save_project(self._active_project)
+            except Exception as exc:
+                logger.warning("Mix: could not save music (%s): %s",
+                               scene_id, exc)
 
     def _on_mix_open_scene(self, scene_id: str) -> None:
         if self._chain_blocks("switch Scenes"):  # P3.49
