@@ -5789,3 +5789,24 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Megfigyelés: az S01 beszéd önmagában +0,2 dBFS csúcsot ér el → T3
   (hangosság) feladat.
 - Tesztek: tests/test_music_mix.py (24).
+
+2026-12-14 — Mix & Master T3: hangosság, hangok kiegyenlítése, limiter
+- Valódi hangosságmérés (BS.1770 / EBU R128): LUFS, short-term, LRA,
+  true peak (4× túlmintavételezés), RMS, zajszint — scipy nélkül.
+  Ellenőrizve a szabványos referenciajellel (−26,0 LUFS mono).
+- True-peak limiter: a beállított plafon fölé nem enged (−1 / −3 dBTP).
+- Presetek: Audiobook (ACX) — alapértelmezett, Podcast, YouTube /
+  streaming, Custom, Off. ACX-ellenőrzések: RMS −23…−18 dB, csúcs ≤ −3
+  dB, zajszint ≤ −60 dB.
+- Hangok kiegyenlítése: hangonként közös beszédszintre (−18 LUFS), a
+  suttogás/kiabálás szándékos különbsége megmarad (Dramatic range),
+  hangonként kézi korrekció (±6 dB). A könyv részeit háttérben méri,
+  gyorsítótárazva.
+- Az ablak jobb paneljén fülek: Chapter / Master / Voices; mérők előtte
+  → utána, Measure chapter gomb. A „Mixed” A/B kapcsoló a teljes láncot
+  szólaltatja meg.
+- A Combine meglévő −18 LUFS-normalizálása változatlan (generálás és
+  batch kimenete nem változik).
+- Valódi adaton: S01 +0,25 dBTP → Audiobook presettel −3,0 dBTP,
+  RMS −20,0 dB, minden ACX-ellenőrzés zöld.
+- Tesztek: tests/test_mastering.py (20).

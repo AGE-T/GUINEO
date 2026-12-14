@@ -2,8 +2,8 @@
 
 Status: design agreed with the user on 2026-12-13; extended 2026-12-14
 with the **timeline** and **audiobook export** (§13), which now set the
-order of work (§13.8 replaces the M1–M5 order of §9). **T1 and T2
-implemented 2026-12-14** (§13.11, §13.12); T3–T5 open.
+order of work (§13.8 replaces the M1–M5 order of §9). **T1, T2 and T3
+implemented 2026-12-14** (§13.11–13.13); T4–T5 open.
 
 Earlier music decisions (2026-12-01, GUINEO_P3.46_FEJLESZTESI_TERV.md
 §P3.50) still apply: music belongs to the Scene (no project-level music
@@ -484,3 +484,59 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
   are clamped when rendered.
 - Screenshots: `MIX_T2_music_clip.png`, `MIX_T2_music_chapter.png`.
 - Tests: `tests/test_music_mix.py` (24).
+
+### 13.13 T3 implementation record (2026-12-14)
+
+- `engine/loudness.py` (pure numpy, no scipy in the app): BS.1770-4 /
+  EBU R128 — K-weighting (libebur128 biquads for any rate, applied as
+  their impulse response with FFT overlap-add; equal to the recursive
+  filter within 1e-6), gated integrated loudness, short-term max, LRA
+  (Tech 3342), 4× oversampled true peak (128-tap Kaiser windowed sinc,
+  only blocks within 6 dB of the loudest sample), RMS, noise floor
+  (quietest 0.5 s), and a **true-peak limiter** (1 ms blocks, 5 ms
+  look-ahead, 100 ms release, re-checked up to 3 passes — heavy
+  limiting otherwise leaves ~0.1 dB inter-sample overs). Reference: a
+  1 kHz sine at −23 dBFS reads −26.0 LUFS mono (−23 stereo) at 48 /
+  44.1 / 24 kHz. 20 min of 24 kHz audio: all meters ≈ 3.5 s.
+- `engine/mastering.py` (pure, whitelisted Tier 1): presets (§5) —
+  **Audiobook (ACX)** RMS −20 dB / −3 dBTP with the ACX checks (RMS
+  −23…−18, peak ≤ −3, noise floor ≤ −60), **Podcast** −16 LUFS / −1,
+  **YouTube / streaming** −14 / −1, **Custom**, **Off** (−1 dB safety
+  only). Default for new projects: Audiobook. Settings in
+  `Project.mix["master"]` (preset, target, ceiling, voice_balance,
+  speech_level_lufs −18, dramatic_range 0.5, tag_offsets, voice_trims).
+- Voice balance (§4.1) as designed: parts from the Scene Combined
+  lineage (voice = the asset's voice profile, else the Scene voice; tag
+  = the block Style Whispering / Shouting / Singing), loudness per part
+  (parts < 1 s not measured), voice level = median of untagged parts
+  over the **whole book**, gain to the speech level (±12 dB) + manual
+  trim, part gain with the Dramatic range formula; gains change at part
+  starts (inside the silence) with 10 ms ramps. Part measurements are
+  cached per speech file in `projects/<id>/cache/loudness/`; the window
+  measures the whole book in the background when it opens.
+- Chain per chapter: voice gains → music with ducking from the levelled
+  speech → gain to the preset target → true-peak limiter (one more
+  iteration when the limiter moved the level by > 0.5). The preview
+  report (before/after meters, gain, limiter, checks) is cached next
+  to the preview WAV.
+- Window: inspector tabs **Chapter / Master / Voices**. Master: preset,
+  target and ceiling (editable in Custom), Balance voices, Speech level,
+  Dramatic range, meters before → after for the selected chapter with
+  the preset checks, *Measure chapter*. Voices: one row per voice
+  (level, gain, trim ±6 dB), warning above 3 LU spread. The A/B switch
+  is now **Mixed** (whole chain) vs raw speech. The chapter tab shows
+  the raw chapter loudness and true peak.
+- Not changed: the Combine / generation "normalize to −18 LUFS" (RMS
+  approximation, P3.22 §55) stays as it is — changing it would change
+  generation and batch outputs; real loudness applies in Mix & Master.
+- Deferred: user-saved presets (they store the whole chain incl. EQ →
+  T5), timbre matching (§4.1 step 5), in-part compression (step 6),
+  reference-sample levelling on import (step 7).
+- Real data: S01 raw −18.6 LUFS, **+0.25 dBTP** (the over seen in T2);
+  through Audiobook: RMS −20.0, −3.0 dBTP, all ACX checks pass (gain
+  −1.5 dB, limiter −2.1 dB); Podcast: −16.2 LUFS, −1.0 dBTP. Measuring
+  the chapter (render + meters) 3.2 s. The ACX noise-floor check passes
+  on digital silence between parts — ACX wants room tone; the T4 export
+  adds it.
+- Screenshots: `MIX_T3_master.png`, `MIX_T3_voices.png`.
+- Tests: `tests/test_mastering.py` (20).

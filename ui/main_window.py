@@ -8100,6 +8100,7 @@ class MainWindow(QMainWindow):
             win.chapter_pause_changed.connect(self._on_mix_chapter_pause)
             win.open_scene_requested.connect(self._on_mix_open_scene)
             win.music_changed.connect(self._on_mix_music_changed)
+            win.master_changed.connect(self._on_mix_master_changed)
             self._mix_window = win
         elif win.timeline is not None:
             win.set_project(self._active_project)
@@ -8158,6 +8159,19 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 logger.warning("Mix: could not save music (%s): %s",
                                scene_id, exc)
+
+    def _on_mix_master_changed(self, settings: dict) -> None:
+        """Mix & Master T3: master chain settings (preset, voice balance)
+        are stored per project in ``Project.mix["master"]``."""
+        if self._active_project is None:
+            return
+        self._active_project.mix["master"] = dict(settings)
+        if self._project_manager is not None:
+            try:
+                self._project_manager.save_project(self._active_project)
+            except Exception as exc:
+                logger.warning("Mix: could not save master settings: %s",
+                               exc)
 
     def _on_mix_open_scene(self, scene_id: str) -> None:
         if self._chain_blocks("switch Scenes"):  # P3.49

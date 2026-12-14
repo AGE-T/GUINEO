@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import os
 from dataclasses import dataclass, field
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 DEFAULT_CHAPTER_PAUSE_S = 2.0
 PEAK_BINS_PER_SEC = 50          # 20 ms resolution
@@ -44,6 +44,9 @@ class TimelineChapter:
     audio_label: str = ""       # e.g. "Combined v03"
     reason: str = ""
     blocks: List[BlockMark] = field(default_factory=list)
+    # The Scene Combined entry behind the audio (lineage: sources,
+    # silence_ms) — the T3 voice balance reads its parts from it.
+    entry: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def end_s(self) -> float:
@@ -157,6 +160,7 @@ def build_layout(scenes: Sequence[Any], app_root: str,
             ch.audio_label = res.get("label") or ""
             ch.reason = res.get("reason") or ""
             ch.blocks = _block_marks(entry)
+            ch.entry = entry if isinstance(entry, dict) else {}
         else:
             ch.duration_s = _estimated_seconds(scene)
             has_any = bool(getattr(scene, "audio_assets", None)

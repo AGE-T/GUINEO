@@ -226,7 +226,8 @@ class TestRender(_Tmp):
             mm.render_preview_file(self.speech, 7.0,
                                    self.track(gain_db=float(-g)),
                                    self.tmp, cache)
-        self.assertEqual(len(os.listdir(cache)), mm.PREVIEW_KEEP)
+        wavs = [f for f in os.listdir(cache) if f.endswith(".wav")]
+        self.assertEqual(len(wavs), mm.PREVIEW_KEEP)
         self.assertEqual(sf.info(p1 if os.path.exists(p1) else
                                  os.path.join(cache, os.listdir(cache)[0])
                                  ).samplerate, 48000)

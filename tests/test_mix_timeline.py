@@ -237,6 +237,9 @@ class TestWindow(_Qt):
                 self.project, self.tmp, scenes_provider=lambda: scenes,
                 position_provider=lambda: self.positions[-1])
         self.addCleanup(win.close)
+        # T1 cases play the raw speech (A/B "Mixed" off; the mixed
+        # chain is covered by test_music_mix / test_mastering).
+        win._with_music.setChecked(False)
         return win
 
     def test_play_skips_unrendered_and_continues(self):

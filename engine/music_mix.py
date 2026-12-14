@@ -415,12 +415,18 @@ def safety_limit(x, sr: int, ceiling: float = LIMIT_CEILING,
 def render_chapter(speech_path: Optional[str], speech_s: float,
                    track: Optional[Dict[str, Any]], app_root: str,
                    start_s: float, dur_s: float, out_sr: int = PREVIEW_SR,
-                   with_music: bool = True) -> Tuple[Any, Dict[str, Any]]:
+                   with_music: bool = True,
+                   speech_segments: Optional[Sequence[Tuple[float, float,
+                                                            float]]] = None,
+                   limit: bool = True) -> Tuple[Any, Dict[str, Any]]:
     """Mono mix of one chapter for [start_s, start_s + dur_s).
 
-    Speech is resampled only, never changed; music clips get their gain,
-    fades and the ducking from the speech in this window. Returns
-    (samples, report) — report: {"limiter": bool, "clips": n}."""
+    Speech is resampled and, when ``speech_segments`` (start, end, dB —
+    the T3 voice balance) are given, levelled; otherwise unchanged.
+    Music clips get their gain, fades and the ducking from the (levelled)
+    speech in this window. ``limit`` = the −1 dBFS safety limiter (off
+    when the master chain follows). Returns (samples, report) — report:
+    {"limiter": bool, "clips": n, "speech_over": bool}."""
     import numpy as np
     dur_s = max(0.0, min(dur_s, speech_s - start_s))
     n = int(round(dur_s * out_sr))
@@ -435,6 +441,10 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
         lead = min(margin, start_s)
         sp, sr = _read_mono(speech_path, start_s - lead, dur_s + lead
                             + margin)
+        if speech_segments:
+            from engine.mastering import segment_envelope
+            sp = sp * segment_envelope(speech_segments, start_s - lead,
+                                       len(sp), sr)
         amp = frame_amplitude(sp, sr)
         lead_frames = int(round(lead / FRAME_S))
         body = _resample(sp[int(round(lead * sr)):
@@ -471,7 +481,9 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
             i1 = min(n, i0 + len(seg))
             out[i0:i1] += seg[:i1 - i0] * duck_lin[i0:i1]
             report["clips"] += 1
-    out, acted = safety_limit(out, out_sr)
+    acted = False
+    if limit:
+        out, acted = safety_limit(out, out_sr)
     report["limiter"] = acted
     # Speech alone over the ceiling: the limiter would act without music
     # too — that is a speech-level issue (T3 loudness), not the music's.
@@ -493,7 +505,7 @@ PREVIEW_KEEP = 4          # rendered chapter previews kept per project
 
 
 def preview_key(speech_path: Optional[str], speech_s: float,
-                track: Optional[Dict[str, Any]]) -> str:
+                track: Optional[Dict[str, Any]], extra: Any = None) -> str:
     import hashlib
     import json
     h = hashlib.sha1()
@@ -503,35 +515,81 @@ def preview_key(speech_path: Optional[str], speech_s: float,
                                       st.st_size, st.st_mtime_ns).encode())
     h.update("{0:.3f}".format(speech_s).encode())
     h.update(json.dumps(track or {}, sort_keys=True).encode())
+    if extra is not None:
+        h.update(json.dumps(extra, sort_keys=True, default=str).encode())
     return h.hexdigest()[:20]
 
 
 def render_preview_file(speech_path: Optional[str], speech_s: float,
                         track: Optional[Dict[str, Any]], app_root: str,
-                        cache_dir: str) -> Tuple[str, Dict[str, Any]]:
+                        cache_dir: str,
+                        speech_segments: Optional[Sequence] = None,
+                        master: Optional[Dict[str, Any]] = None
+                        ) -> Tuple[str, Dict[str, Any]]:
     """The whole chapter mixed into ``cache_dir/<key>.wav`` (48 kHz mono,
-    16-bit), reused while speech and track are unchanged. Older previews
-    beyond :data:`PREVIEW_KEEP` are removed."""
+    16-bit), reused while speech, track, voice balance and master
+    settings are unchanged (the report is kept next to it). With
+    ``master`` the T3 chain finishes it (target + true-peak limiter).
+    Older previews beyond :data:`PREVIEW_KEEP` are removed."""
+    import json
     import soundfile as sf
     os.makedirs(cache_dir, exist_ok=True)
-    key = preview_key(speech_path, speech_s, track)
+    key = preview_key(speech_path, speech_s, track,
+                      [list(speech_segments or []), master])
     dest = os.path.join(cache_dir, key + ".wav")
+    meta = dest + ".json"
     if os.path.exists(dest):
         os.utime(dest, None)
-        return dest, {"cached": True}
-    y, report = render_chapter(speech_path, speech_s, track, app_root,
-                               0.0, speech_s)
-    tmp = dest + ".part"
-    sf.write(tmp, y, PREVIEW_SR, subtype="PCM_16", format="WAV")
-    os.replace(tmp, dest)
-    olds = sorted((os.path.join(cache_dir, f) for f in os.listdir(cache_dir)
-                   if f.endswith(".wav")), key=os.path.getmtime,
-                  reverse=True)
-    for f in olds[PREVIEW_KEEP:]:
+        report = {}
         try:
-            os.remove(f)
+            with open(meta, encoding="utf-8") as f:
+                report = json.load(f)
+        except (OSError, ValueError):
+            pass
+        report["cached"] = True
+        return dest, report
+    y, report = render_chapter(speech_path, speech_s, track, app_root,
+                               0.0, speech_s,
+                               speech_segments=speech_segments,
+                               limit=master is None)
+    if master is not None:
+        from engine.mastering import master_finish
+        y, mreport = master_finish(y, PREVIEW_SR, master)
+        report["master"] = mreport
+    import threading
+    tmp = "{0}.{1}.{2}.part".format(dest, os.getpid(), threading.get_ident())
+    sf.write(tmp, y, PREVIEW_SR, subtype="PCM_16", format="WAV")
+    try:
+        from engine.mastering import _to_json
+        with open(tmp + ".json", "w", encoding="utf-8") as f:
+            json.dump(_to_json(report), f)
+        os.replace(tmp + ".json", meta)
+    except (OSError, TypeError, ValueError):
+        pass
+    try:
+        os.replace(tmp, dest)
+    except OSError:
+        # The same preview was rendered concurrently (and may be playing):
+        # the existing copy is identical — keep it, drop ours.
+        if not os.path.exists(dest):
+            raise
+        try:
+            os.remove(tmp)
         except OSError:
             pass
+    def _mtime(path):
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return 0.0
+    olds = sorted((os.path.join(cache_dir, f) for f in os.listdir(cache_dir)
+                   if f.endswith(".wav")), key=_mtime, reverse=True)
+    for f in olds[PREVIEW_KEEP:]:
+        for victim in (f, f + ".json"):
+            try:
+                os.remove(victim)
+            except OSError:
+                pass
     report["cached"] = False
     return dest, report
 
@@ -539,3 +597,8 @@ def render_preview_file(speech_path: Optional[str], speech_s: float,
 def project_preview_dir(app_root: str, project: Any) -> str:
     return os.path.join(app_root, "projects", getattr(project, "id", "x"),
                         "cache", "mix")
+
+
+def project_loudness_dir(app_root: str, project: Any) -> str:
+    return os.path.join(app_root, "projects", getattr(project, "id", "x"),
+                        "cache", "loudness")
