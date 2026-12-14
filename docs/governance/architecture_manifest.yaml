@@ -58,7 +58,9 @@ managers owned by their dialogs): `engine.models`, `engine.events`,
 `engine.prompt_builder`, `engine.preset_manager`,
 `engine.batch_manager`, `engine.settings_manager`,
 `engine.history_manager`, `engine.voice_manager`,
-`engine.audio_manager`, plus the facade root import
+`engine.audio_manager`, `engine.book_import` (pure chapter parser and
+Scene builder, no Qt / model access — added 2026-12-14 with Book
+Import, BOOK_IMPORT_DESIGN.md), plus the facade root import
 `from engine import Engine` (exact name only).
 
 **Tier 2 — DOCUMENTED BASELINE DEBT** (direct engine-module imports

@@ -49,6 +49,8 @@ class MenuBar:
         self._add_action(menu, "save_project", "Save Project", "Ctrl+S")
         # P3.7: Export Project — creates a portable directory structure
         self._add_action(menu, "export_project", "Export Project...", "Ctrl+Shift+E")
+        # Book Import: one Scene per chapter (BOOK_IMPORT_DESIGN.md).
+        self._add_action(menu, "import_book", "Import Book…")
         # P3.22: Assemble Scenes — concatenate scene audio into combined output
         self._add_action(menu, "assemble_scenes", "Assemble Scenes...", "Ctrl+Shift+A")
         menu.addSeparator()

@@ -5713,3 +5713,23 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - A Combine üzenete most megmondja a kiutat (Edit… → OK).
 - Tesztek: TestBatchEditWriteBack (5) a
   tests/test_p3_45_8_content_identity_integrity.py fájlban.
+
+2026-12-14 — Könyvimport (Fájl → Import Book…), B1–B3
+- Új: hosszú könyv (.md / .txt) importálása, fejezetenként egy jelenet.
+  Terv: docs/design/BOOK_IMPORT_DESIGN.md.
+- engine/book_import.py: fejezetbontás (# = fejezet, a fejezet előtti
+  rövid ## rész-címsor a következő fejezethez kerül), a címsorokat
+  felolvassa, utánuk {long_pause} (kikapcsolható), a rövid nyitó részt
+  összevonja a következővel; sima szövegnél „1. fejezet”, „Első
+  fejezet”, „XII.”, „Bevezetés” stb. sorokat ismer fel.
+- Előnézeti ablak: kihagyás, átnevezés, összevonás, kettévágás
+  címsornál, összidő és becsült generálási idő. Új projektbe (a neve a
+  könyv főcíme) vagy a megnyitott projekt végére importál.
+- Az Atomi szokások hangoskönyv-szövegén: 23 jelenet, kb. 7 óra hang,
+  becsült generálás kb. 13 óra. Javítva menet közben: a rövid,
+  felsorolásos fejezet-összefoglaló nem csúszhat át a következő
+  fejezetbe.
+- Architektúra: engine.book_import felkerült a UI által importálható
+  modulok listájára (tiszta adatfeldolgozás, Qt és modell nélkül).
+- Tesztek: tests/test_book_import.py (19); a menüt érintő 17 tesztfájl
+  (664) és az 5 verify eszköz zöld; a teljes tesztkört nem futtattuk.

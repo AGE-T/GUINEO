@@ -81,6 +81,7 @@ UI_ALLOWED_ENGINE_IMPORTS: Set[str] = {
     "engine.history_manager",       # used by history tab
     "engine.voice_manager",         # used by voice library
     "engine.audio_manager",         # used by waveform player
+    "engine.book_import",           # pure chapter parser (Book Import)
 }
 
 # Tier 2 — DOCUMENTED BASELINE DEBT (P3.45.5 reconciliation). Direct

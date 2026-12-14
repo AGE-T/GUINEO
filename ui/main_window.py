@@ -414,6 +414,7 @@ class MainWindow(QMainWindow):
         self._menu_bar.connect("save_project", self._on_save_project)
         # P3.7: Export Project — portable directory export
         self._menu_bar.connect("export_project", self._on_export_project)
+        self._menu_bar.connect("import_book", self._on_import_book)
         # P3.22: Assemble Scenes — combined audio assembly
         self._menu_bar.connect("assemble_scenes", self._on_assemble_scenes)
         self._menu_bar.connect("save_scene", self._on_save_scene)
@@ -7384,6 +7385,102 @@ class MainWindow(QMainWindow):
             logger.warning("Could not persist current_project: %s", exc)
         self._status_bar.showMessage(
             "Project: {0}".format(project), 3000)
+
+    def _on_import_book(self) -> None:
+        """File → Import Book…: one Scene per chapter.
+
+        Design: docs/design/BOOK_IMPORT_DESIGN.md. Reads a .md/.txt book,
+        shows the chapter preview, then creates the Scenes in a new
+        Project (default) or appends them to the current one. The
+        Project is saved once; nothing is generated.
+        """
+        if self._chain_blocks("import a book"):  # P3.49
+            return
+        from PySide6.QtWidgets import QDialog, QFileDialog
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import Book", "",
+            "Books (*.md *.markdown *.txt);;All Files (*)")
+        if not path:
+            return
+        from engine.book_import import build_scenes, read_book_file
+        try:
+            text = read_book_file(path)
+        except OSError as exc:
+            QMessageBox.critical(self, APP_NAME,
+                                 "Could not read the book:\n{0}".format(exc))
+            return
+        if not text.strip():
+            QMessageBox.information(self, APP_NAME, "The file is empty.")
+            return
+        from ui.panels.book_import_dialog import BookImportDialog
+        dlg = BookImportDialog(
+            text, path, self,
+            has_current_project=self._active_project is not None,
+            current_project_name=(self._active_project.name
+                                  if self._active_project else ""))
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.import_book_chapters(dlg.chapters, dlg.new_project_name(),
+                                  dlg.pause_after_headings())
+
+    def import_book_chapters(self, chapters, new_project_name,
+                             pause_after_headings=True):
+        """Create the Scenes for the kept ``chapters`` (Book Import B3).
+
+        ``new_project_name`` None appends to the active Project. Returns
+        the created Scenes.
+        """
+        from engine.book_import import build_scenes
+        voice_id = None
+        try:
+            if self._control_panel is not None:
+                voice_id = self._control_panel.get_selected_voice_id()
+        except Exception:
+            voice_id = None
+        self._save_current_scene_state()
+        if new_project_name or self._active_project is None:
+            project = Project(name=new_project_name or "Book")
+            scenes = build_scenes(chapters,
+                                  pause_after_headings=pause_after_headings,
+                                  voice_profile_id=voice_id)
+            for s in scenes:
+                project.add_scene(s)
+            if self._project_manager is not None:
+                try:
+                    self._project_manager.save_project(project)
+                except Exception as exc:
+                    logger.warning("Book import: could not save project: %s",
+                                   exc)
+            self._load_native_project(project)
+        else:
+            project = self._active_project
+            start_order = max((s.sort_order for s in project.scenes),
+                              default=-1) + 1
+            scenes = build_scenes(
+                chapters, start_order=start_order,
+                start_number=len(project.scenes) + 1,
+                pause_after_headings=pause_after_headings,
+                voice_profile_id=voice_id,
+                existing_names={s.name for s in project.scenes})
+            for s in scenes:
+                project.add_scene(s)
+            if self._project_manager is not None:
+                try:
+                    self._project_manager.save_project(project)
+                except Exception as exc:
+                    logger.warning("Book import: could not save project: %s",
+                                   exc)
+            if hasattr(self, "_sidebar"):
+                self._sidebar.set_scenes([self._scene_sidebar_entry(s)
+                                          for s in self._get_sorted_scenes()])
+                if self._active_scene is not None:
+                    self._sidebar.set_active_scene(self._active_scene.id)
+        logger.info("Book import: %d Scenes created in project '%s'",
+                    len(scenes), project.name)
+        self._status_bar.showMessage(
+            "Book imported: {0} Scenes in '{1}'. Use Generate All Scenes "
+            "to generate them.".format(len(scenes), project.name), 10000)
+        return scenes
 
     def _on_new_project(self) -> None:
         """File → New Project.

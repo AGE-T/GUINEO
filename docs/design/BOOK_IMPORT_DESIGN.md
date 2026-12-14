@@ -1,6 +1,6 @@
 # Book Import — one Scene per chapter (design)
 
-Status: DESIGN (2026-12-14). No code yet.
+Status: B1–B3 IMPLEMENTED (2026-12-14); B4–B5 open.
 Owner request: "Adott egy hosszú szöveges fájl, egy könyv. Ezt … lehetne
 sessionökre bontani, nagyobb fejezetenként? És ezt az egészet importálni
 az applikációba?"
@@ -145,10 +145,32 @@ path (content identity, P3.45.8), so stale audio is never combined.
 - Import creates N Scenes in order, blocks detected, Project saved once;
   nothing generated.
 
-## 9. Open points
+## 9. Implementation record (2026-12-14, B1–B3)
 
-- Merge the 281-char front matter into Bevezetés (proposed) or keep it
-  separate?
-- Read chapter titles with a pause (proposed) — or skip headings?
-- Very long chapters (> 30 min) — keep as one Scene (proposed) or split
-  at subsections?
+- `engine/book_import.py`: `parse_book`, `chapter_text`, `book_title`,
+  `merge_short_chapters`, `merge_with_next`, `split_chapter`,
+  `scene_names`, `build_scenes`, `read_book_file` (UTF-8, cp1250
+  fallback). Whitelisted for UI import (architecture manifest Tier 1).
+- Rule refinement found on the real book: a part heading's body must be
+  empty or ONE short, non-bulleted line. A short bulleted chapter
+  summary ("A fejezet összefoglalása. • …") right before the next
+  chapter stays with its own chapter (it was moved before the fix).
+- `ui/panels/book_import_dialog.py`: preview with include checkbox,
+  editable names, Merge with next, Split at heading…, Reset, totals and
+  generation estimate. New Project name defaults to the book's first
+  H1. Screenshot: `BOOK_IMPORT_preview.png`.
+- File → Import Book…; `MainWindow.import_book_chapters` creates the
+  Scenes (Narration Blocks mode, detected blocks, current voice),
+  saves the Project once, opens a new Project or appends to the
+  current one without switching the active Scene.
+- Decisions taken with the proposed defaults: front matter merged
+  into Bevezetés, `{long_pause}` after headings (option), long
+  chapters stay one Scene.
+- Real-book check (offscreen app): 23 Scenes, 1 save, 0.16 s import;
+  Első fejezet = 89 blocks, 119 parts, longest prompt 395 chars.
+- Tests: `tests/test_book_import.py` (19).
+
+## 10. Open points
+
+- B4 `book.yaml` manifest and re-import; B5 `.docx` / `.epub` sources
+  and the clean-up options (§4).
