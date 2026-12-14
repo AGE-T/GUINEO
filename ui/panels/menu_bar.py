@@ -53,6 +53,9 @@ class MenuBar:
         self._add_action(menu, "import_book", "Import Book…")
         # P3.22: Assemble Scenes — concatenate scene audio into combined output
         self._add_action(menu, "assemble_scenes", "Assemble Scenes...", "Ctrl+Shift+A")
+        # Mix & Master timeline (MIX_AND_MASTER_DESIGN.md §13).
+        self._add_action(menu, "mix_master", "Mix && Master\u2026",
+                         "Ctrl+Shift+M")
         menu.addSeparator()
         self._add_action(menu, "save_scene", "Save Dialogue Scene...")
         self._add_action(menu, "load_scene", "Load Dialogue Scene...")

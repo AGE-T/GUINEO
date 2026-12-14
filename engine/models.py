@@ -740,9 +740,13 @@ class Project:
     combined_outputs: List[Dict[str, Any]] = field(default_factory=list)
     created_at: str = ""
     modified_at: str = ""
+    # Mix & Master (MIX_AND_MASTER_DESIGN.md §13.4): master / timeline
+    # settings such as the chapter pause. Plain dict; written only when
+    # set, so projects without it keep their exact file format.
+    mix: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        data = {
             "id": self.id,
             "name": self.name,
             "description": self.description,
@@ -753,6 +757,9 @@ class Project:
             "created_at": self.created_at,
             "modified_at": self.modified_at,
         }
+        if self.mix:
+            data["mix"] = dict(self.mix)
+        return data
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Project":
@@ -773,6 +780,8 @@ class Project:
                 for e in data.get("combined_outputs", [])],
             created_at=data.get("created_at", ""),
             modified_at=data.get("modified_at", ""),
+            mix=(dict(data["mix"]) if isinstance(data.get("mix"), dict)
+                 else {}),
         )
 
     def add_scene(self, scene: Scene) -> None:

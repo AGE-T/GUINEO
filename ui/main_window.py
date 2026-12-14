@@ -417,6 +417,7 @@ class MainWindow(QMainWindow):
         self._menu_bar.connect("import_book", self._on_import_book)
         # P3.22: Assemble Scenes — combined audio assembly
         self._menu_bar.connect("assemble_scenes", self._on_assemble_scenes)
+        self._menu_bar.connect("mix_master", self._on_open_mix_master)
         self._menu_bar.connect("save_scene", self._on_save_scene)
         self._menu_bar.connect("load_scene", self._on_load_scene)
         # Preset import/export are wired to real handlers below.
@@ -5488,6 +5489,7 @@ class MainWindow(QMainWindow):
             if (self._project_manager is not None
                     and self._active_project is not None):
                 self._project_manager.save_project(self._active_project)
+            self._after_combined_output(combined_path)
             return True
         except Exception as exc:
             logger.exception("P3.28: Scene Combine failed: %s", exc)
@@ -7846,6 +7848,9 @@ class MainWindow(QMainWindow):
             self._sidebar.set_scenes(sidebar_scenes)
             if project.scenes:
                 self._sidebar.set_active_scene(project.scenes[0].id)
+        mix_win = getattr(self, "_mix_window", None)
+        if mix_win is not None and mix_win.isVisible():
+            mix_win.set_project(project)
 
         # Persist current project selection
         try:
@@ -8073,6 +8078,105 @@ class MainWindow(QMainWindow):
             logger.info("P3.7: Project '%s' exported to %s",
                         self._active_project.name, result.export_dir)
 
+    # ------------------------------------------------------------------
+    # Mix & Master (MIX_AND_MASTER_DESIGN.md §13, T1)
+    # ------------------------------------------------------------------
+    def _on_open_mix_master(self) -> None:
+        """File → Mix & Master…: the non-modal timeline window."""
+        if self._active_project is None:
+            QMessageBox.information(self, APP_NAME,
+                "No active project.\n\nCreate or open a project first.")
+            return
+        self._save_current_scene_state()
+        win = getattr(self, "_mix_window", None)
+        if win is None:
+            from ui.panels.mix_master_window import MixMasterWindow
+            win = MixMasterWindow(
+                self._active_project, self._engine_app_root(),
+                scenes_provider=self._get_sorted_scenes,
+                position_provider=self._mix_position, parent=self)
+            win.play_requested.connect(self._on_mix_play)
+            win.stop_requested.connect(self._on_batch_stop_playback)
+            win.chapter_pause_changed.connect(self._on_mix_chapter_pause)
+            win.open_scene_requested.connect(self._on_mix_open_scene)
+            self._mix_window = win
+        elif win.timeline is not None:
+            win.set_project(self._active_project)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    def _mix_position(self):
+        """(current player path, position s, playback state)."""
+        state = "stopped"
+        try:
+            if self._engine is not None:
+                state = self._engine.get_playback_state()
+        except Exception:
+            pass
+        return (self._waveform.current_path, self._waveform.position_sec,
+                state)
+
+    def _on_mix_play(self, path: str, offset: float) -> None:
+        """Play a chapter's audio from ``offset`` in the bottom player."""
+        if self._engine is None or not path or not os.path.isfile(path):
+            return
+        self._engine.stop_playback()
+        if self._waveform.current_path != path:
+            try:
+                import soundfile as sf
+                info = sf.info(path)
+                self._waveform.set_audio_info(
+                    info.frames / float(info.samplerate or 1),
+                    info.samplerate, path)
+            except Exception:
+                logger.debug("Mix preview: could not read %s", path,
+                             exc_info=True)
+        self._engine.play_audio_from_position(path, max(0.0, offset))
+        self._waveform.set_playback_state("playing")
+        self._waveform.set_play_position(max(0.0, offset))
+
+    def _on_mix_chapter_pause(self, seconds: float) -> None:
+        if self._active_project is None:
+            return
+        self._active_project.mix["chapter_pause_s"] = round(float(seconds), 2)
+        if self._project_manager is not None:
+            try:
+                self._project_manager.save_project(self._active_project)
+            except Exception as exc:
+                logger.warning("Mix: could not save chapter pause: %s", exc)
+
+    def _on_mix_open_scene(self, scene_id: str) -> None:
+        if self._chain_blocks("switch Scenes"):  # P3.49
+            return
+        if self._active_scene is None or self._active_scene.id != scene_id:
+            self._switch_to_scene(scene_id)
+        self.raise_()
+        self.activateWindow()
+
+    def _after_combined_output(self, abs_path: str) -> None:
+        """A new combined file exists: show it in the bottom player (no
+        auto-play, never while something is playing) and refresh the
+        Mix & Master timeline. User request 2026-12-13."""
+        try:
+            playing = (self._engine is not None
+                       and self._engine.get_playback_state() == "playing")
+        except Exception:
+            playing = False
+        if abs_path and os.path.isfile(abs_path) and not playing:
+            try:
+                import soundfile as sf
+                info = sf.info(abs_path)
+                self._waveform.set_audio_info(
+                    info.frames / float(info.samplerate or 1),
+                    info.samplerate, abs_path)
+            except Exception:
+                logger.debug("Could not load combined file into player",
+                             exc_info=True)
+        win = getattr(self, "_mix_window", None)
+        if win is not None and win.isVisible():
+            win.refresh(force=True)
+
     def _on_assemble_scenes(self) -> None:
         """P3.22/P3.23 Scene Chain: File → Assemble Scenes...
 
@@ -8199,6 +8303,10 @@ class MainWindow(QMainWindow):
                         self._active_project.name,
                         dialog.assembly_result.scene_count,
                         dialog.assembly_result.total_duration)
+            out = dialog.assembly_result.output_path
+            if out and not os.path.isabs(out):
+                out = os.path.join(self._engine_app_root(), out)
+            self._after_combined_output(out)
 
     def _on_save_scene(self) -> None:
         """File → Save Dialogue Scene.

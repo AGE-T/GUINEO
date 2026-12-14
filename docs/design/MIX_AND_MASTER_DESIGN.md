@@ -2,7 +2,8 @@
 
 Status: design agreed with the user on 2026-12-13; extended 2026-12-14
 with the **timeline** and **audiobook export** (§13), which now set the
-order of work (§13.8 replaces the M1–M5 order of §9). Code: none yet.
+order of work (§13.8 replaces the M1–M5 order of §9). **T1 implemented
+2026-12-14** (§13.11); T2–T5 open.
 
 Earlier music decisions (2026-12-01, GUINEO_P3.46_FEJLESZTESI_TERV.md
 §P3.50) still apply: music belongs to the Scene (no project-level music
@@ -399,3 +400,42 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
   signals (pass and fail cases); room tone length; FFmpeg missing →
   M4B/ACX disabled with a message, WAV still works.
 - No change to generation, Generate Long or the Batch track.
+
+### 13.11 T1 implementation record (2026-12-14)
+
+- `engine/mix_timeline.py` (pure): `build_layout` (Scenes in Assemble
+  order, audio from `resolve_scene_output`, chapter pause between them;
+  a Scene without usable audio keeps its place with an **estimated**
+  length and status *not generated* / *needs review*), block marks from
+  the Scene Combined lineage (`sources` + `silence_ms`), streamed
+  min/max peaks at 50 bins/s cached in `projects/<id>/cache/peaks/`
+  (key: path + size + mtime), `reduce_peaks` per pixel column.
+  Whitelisted for UI import (architecture manifest Tier 1).
+- `Project.mix` (new, written only when set): `chapter_pause_s`
+  (default 2.0 s).
+- `ui/panels/mix_timeline_widget.py`: ruler, Chapters lane, Speech lane
+  (waveform + dashed, labelled block starts), playhead; click = playhead
+  + select, double-click = zoom to chapter, wheel = scroll, Ctrl+wheel =
+  zoom, Space = play, PageUp/PageDown = previous/next chapter,
+  Home/End. `OverviewStrip`: the whole book, drag to move the view.
+- `ui/panels/mix_master_window.py`: non-modal window (File → Mix &
+  Master…, Ctrl+Shift+M) with toolbar (Play/Pause, Stop, position,
+  zoom − / Fit / +, Chapter pause, Refresh), inspector (chapter, start,
+  length, audio, blocks, file; Play chapter, Open Scene), summary line.
+  Playback = raw speech of the chapter through the bottom player from
+  the playhead; at the end of a chapter it continues with the next one
+  that has audio; clicking while playing jumps. Peaks load in a
+  background thread. The window refreshes on activation (fingerprint of
+  Scenes / outputs) and after every combine.
+- Deviation from §6: no main-window locks in T1 — the window is
+  read-only and refreshes itself; locks come with the editing
+  milestones (T2).
+- Bottom player: the file name is drawn in the waveform's top-left
+  corner (tooltip = full name); after a Scene Combine or an Assemble the
+  new file is loaded into the player (no auto-play, never while
+  something is playing) — the two 2026-12-13 backlog items.
+- Real-data check: AtomiSzokasok S01 (Combined v02, 2:26, blocks at
+  0:00 and 0:35) followed by the 23 imported book chapters: 24 chapters,
+  7:04:41; peaks 0.22 s first time, 5 ms from cache. Screenshots:
+  `MIX_T1_timeline_book.png`, `MIX_T1_timeline_zoom.png`.
+- Tests: `tests/test_mix_timeline.py` (17).

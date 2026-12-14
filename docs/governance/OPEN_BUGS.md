@@ -3694,10 +3694,10 @@ tools/verify_*.py PASS (functional integrity 80/80).
   Most useful when several voices are used and they come out at
   different energy levels. (Related, still unconfirmed: the −14 dB
   target question.)
-- **OPEN — Combine shows the newest audio in the bottom player.** After
+- **CLOSED (Mix & Master T1, 2026-12-14) — Combine shows the newest audio in the bottom player.** After
   combining, the latest file (the combined result) should be loaded in
   the bottom transport bar.
-- **OPEN — File name in the bottom player.** The bottom transport bar
+- **CLOSED (Mix & Master T1, 2026-12-14) — File name in the bottom player.** The bottom transport bar
   should show the name of the file currently loaded, in a form that
   fits the clean design.
 - **DECIDED — Loudness targets are presets** (user, 2026-12-13): Podcast

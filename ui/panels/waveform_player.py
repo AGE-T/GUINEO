@@ -451,6 +451,7 @@ class RealWaveform(QWidget):
         self._peaks: List[float] = []
         self._duration = 0.0
         self._hover_x = -1.0
+        self._caption = ""
 
         self.setMinimumWidth(180)
         self.setMinimumHeight(68)
@@ -467,6 +468,12 @@ class RealWaveform(QWidget):
 
     def set_duration(self, duration: float) -> None:
         self._duration = duration
+
+    def set_caption(self, text: str) -> None:
+        """Small file-name caption in the top-left of the waveform."""
+        self._caption = text or ""
+        self.setToolTip(self._caption)
+        self.update()
 
     def set_state(self, playing: bool, progress: float) -> None:
         self._playing = playing
@@ -583,6 +590,20 @@ class RealWaveform(QWidget):
 
         left = rect.left() + 12.0
         right = rect.right() - 12.0
+
+        if self._caption:
+            cap_font = QFont("Segoe UI")
+            cap_font.setPixelSize(10)
+            painter.setFont(cap_font)
+            painter.setPen(QColor(190, 182, 210, 150))
+            cap_rect = QRectF(rect.left() + 12, rect.top() + 2,
+                              rect.width() - 24, 13)
+            painter.drawText(
+                cap_rect, Qt.AlignmentFlag.AlignLeft
+                | Qt.AlignmentFlag.AlignVCenter,
+                painter.fontMetrics().elidedText(
+                    self._caption, Qt.TextElideMode.ElideMiddle,
+                    int(cap_rect.width())))
 
         if not self._peaks:
             painter.setPen(QColor(160, 160, 160))
@@ -972,6 +993,9 @@ class WaveformPlayer(QWidget):
         self._duration = duration
         self._current_path = output_path
         self._position_sec = 0.0
+        # The file name in the waveform (user request 2026-12-13).
+        self._island.waveform.set_caption(
+            os.path.basename(output_path) if output_path else "")
         if output_path:
             self._island.waveform.set_duration(duration)
             self._island.waveform._load_wav_peaks(output_path)
@@ -1036,6 +1060,11 @@ class WaveformPlayer(QWidget):
     def current_path(self) -> str:
         return self._current_path
 
+    @property
+    def position_sec(self) -> float:
+        """Last real playback position reported by the audio engine."""
+        return self._position_sec
+
     def set_volume(self, volume: float) -> None:
         v = int(max(0.0, min(1.0, float(volume))) * 100)
         self._island.volume.slider.blockSignals(True)
@@ -1047,6 +1076,7 @@ class WaveformPlayer(QWidget):
 
     def clear(self) -> None:
         self._current_path = ""
+        self._island.waveform.set_caption("")
         self._duration = 0.0
         self._position_sec = 0.0
         self._visual_pos = 0.0

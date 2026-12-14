@@ -5746,3 +5746,21 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   könyvhöz. Export: M4B fejezetjelekkel és metaadatokkal (FFmpeg),
   ACX fejezetenkénti MP3 room tone-nal és ellenőrzéssel, fejezetenkénti
   MP3, egy fájl. Új sorrend: T1–T5. Kód még nincs.
+
+2026-12-14 — Mix & Master T1: idővonal
+- Új ablak: Fájl → Mix & Master… (Ctrl+Shift+M), nem blokkoló. A teljes
+  projekt egy idővonalon: fejezetsáv (jelenetenként egy szakasz, köztük
+  állítható fejezetszünet, alap 2 mp), beszédsáv hullámformával és
+  feliratozott blokkjelekkel, áttekintő sáv a teljes könyvhöz.
+  Nagyítás (Ctrl+görgő, −/Fit/+), dupla kattintás = ráközelítés a
+  fejezetre, Space = lejátszás a lejátszófejtől az alsó lejátszóban;
+  fejezet végén a következővel folytatja. A még nem generált fejezetek
+  becsült hosszal, sraffozva látszanak.
+- Jobb oldali panel: fejezet adatai, Play chapter, Open Scene.
+- A hullámforma-csúcsok háttérszálon készülnek, és a projekt
+  cache/peaks mappájába mentődnek.
+- Alsó lejátszó: kiírja a fájl nevét; összefűzés után automatikusan
+  betölti az új fájlt (lejátszás nélkül). Két 2026-12-13-as backlog-pont
+  lezárva.
+- Valódi adaton: S01 + a 23 importált fejezet = 24 fejezet, 7:04:41.
+- Tesztek: tests/test_mix_timeline.py (17).
