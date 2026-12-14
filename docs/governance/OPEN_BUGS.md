@@ -3745,7 +3745,10 @@ későbbre"). Recommended order: 1+2 before a long book run, then 3, 4, 5.
   spoken form ("élet-hacket" → "élet hekket"), applied only when the
   generation prompt is built; the Scene text stays as written, so the
   P3.45.8 content identity keeps matching. One entry covers the whole
-  book.
+  book. First entries (owner decision 2026-12-14: fix through the
+  dictionary, not in the book file): "élet-hacket" → "élet hekket",
+  "élethackekkel" → "élethekkekkel" (atomi_szokasok_hangoskonyv_vegso_audit.md
+  line 451).
 - **PARKED — Text check before generation.** Flags risky spots per
   Scene / whole book: a pause token after a lone word with no
   punctuation, digits (120 lines in Atomi szokások), abbreviations,
