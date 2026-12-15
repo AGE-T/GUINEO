@@ -5962,3 +5962,24 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   - eltűnt fejezet → a jelenet marad, csak jelzi. Semmit nem töröl.
 - Apply után Undo. Generálás közben nem indítható.
 - Tesztek: tests/test_book_manifest.py (8).
+
+2026-12-15 — Book Import B5: .docx, .epub és szövegtisztítás
+- Az Import Book mostantól .docx és .epub fájlt is olvas (új függőség
+  nélkül).
+  - Word: a címsorstílusokból lesznek a fejezetek (a magyar „Címsor 1”
+    is), a felsorolásokból pontok. A projekt neve a dokumentum címe.
+  - EPUB: a fájlok sorrendjében olvas, a lábjegyzetszámokat kihagyja.
+    A konvertált EPUB-oknál, ahol a fejezetcím csak formázott sor
+    („– 2. FEJEZET –” + CSUPA NAGYBETŰS cím), felismeri a fejezeteket
+    és a címüket, a részcímeket („Első rész – Az alapok”) is.
+  - A valódi Atomi szokások EPUB-ból 20 fejezet + Bevezetés, Függelék,
+    Köszönetnyilvánítás lett, a helyes címekkel.
+- Tisztítás az előnézetben (mindegyik a találatok számával, kikapcsolható):
+  oldalszámok és élőfejek, sorvégi elválasztás, keményen tördelt sorok
+  összevonása, idézőjelek és gondolatjelek. Csak az kapcsol be magától,
+  ami talál valamit.
+- Próba: a Markdown könyvet 68 karakterre tördelve, oldalszámokkal és
+  élőfejjel → tisztítás után szóról szóra az eredeti (52 776 szó).
+- A book.yaml a tisztítási beállításokat is megjegyzi; az újraimportálás
+  ugyanígy alakítja át a forrást.
+- Tesztek: tests/test_book_sources.py (14).

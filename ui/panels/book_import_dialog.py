@@ -18,6 +18,9 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from engine.book_sources import (
+    CLEANUPS, apply_cleanups, cleanup_counts, default_cleanups,
+)
 from engine.book_import import (
     BookChapter, book_title, merge_short_chapters, merge_with_next,
     parse_book,
@@ -41,11 +44,18 @@ class BookImportDialog(QDialog):
 
     def __init__(self, text: str, source_path: str, parent=None,
                  has_current_project: bool = False,
-                 current_project_name: str = ""):
+                 current_project_name: str = "",
+                 kind: str = "markdown", notes=None, title: str = ""):
         super().__init__(parent)
         self.setWindowTitle("Import Book")
         self.setMinimumSize(900, 600)
-        self._text = text
+        # B5: the converted source; the clean-ups chosen below make
+        # self._text (what is split and imported).
+        self._raw = text
+        self._kind = kind
+        self._counts = cleanup_counts(text)
+        self._cleanups = default_cleanups(text, kind)
+        self._text, _ = apply_cleanups(text, self._cleanups)
         self._source_path = source_path
         self._chapters: List[BookChapter] = []
         self._filling = False
@@ -60,8 +70,10 @@ class BookImportDialog(QDialog):
         # Destination
         dest = QHBoxLayout()
         self._new_project_rb = QRadioButton("New Project:")
+        # B5: a .docx / .epub names the project after its own title
+        # (metadata), not after its first heading.
         self._project_name = QLineEdit(
-            book_title(text)
+            title or (book_title(text) if kind == "markdown" else "")
             or os.path.splitext(os.path.basename(source_path))[0])
         self._current_project_rb = QRadioButton(
             "Add to current Project ({0})".format(current_project_name)
@@ -95,6 +107,33 @@ class BookImportDialog(QDialog):
                                     "import (setup wizard)")
         self._wizard_cb.setChecked(True)
         layout.addWidget(self._wizard_cb)
+
+        # B5: conversion notes and clean-up options (each with its count,
+        # each switchable off; shown only when it finds something).
+        for note in notes or []:
+            lab = QLabel("Note: " + note)
+            lab.setObjectName("Muted")
+            lab.setWordWrap(True)
+            layout.addWidget(lab)
+        self._cleanup_cbs = {}
+        clean = QHBoxLayout()
+        clean.addWidget(QLabel("Clean-up:"))
+        for c in CLEANUPS:
+            n = self._counts.get(c.key, 0)
+            if not n:
+                continue
+            cb = QCheckBox("{0} ({1})".format(c.label, n))
+            cb.setToolTip(c.note)
+            cb.setChecked(c.key in self._cleanups)
+            cb.toggled.connect(self._on_cleanup_toggled)
+            self._cleanup_cbs[c.key] = cb
+            clean.addWidget(cb)
+        if not self._cleanup_cbs:
+            none = QLabel("nothing to clean in this source")
+            none.setObjectName("Muted")
+            clean.addWidget(none)
+        clean.addStretch()
+        layout.addLayout(clean)
 
         # Table
         self._table = QTableWidget(0, 6)
@@ -155,6 +194,23 @@ class BookImportDialog(QDialog):
 
     def kept_chapters(self) -> List[BookChapter]:
         return [c for c in self._chapters if not c.skip]
+
+    def cleaned_text(self) -> str:
+        """The text that is split and imported (after the clean-ups)."""
+        return self._text
+
+    def cleanups(self) -> List[str]:
+        return list(self._cleanups)
+
+    def source_kind(self) -> str:
+        return self._kind
+
+    def _on_cleanup_toggled(self, _on: bool) -> None:
+        self._cleanups = [c.key for c in CLEANUPS
+                          if c.key in self._cleanup_cbs
+                          and self._cleanup_cbs[c.key].isChecked()]
+        self._text, _ = apply_cleanups(self._raw, self._cleanups)
+        self._reparse()
 
     def pause_after_headings(self) -> bool:
         return self._pause_cb.isChecked()

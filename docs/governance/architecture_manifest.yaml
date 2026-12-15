@@ -77,7 +77,9 @@ both added 2026-12-15 with Mix & Master T5),
 added 2026-12-15), `engine.pronunciation` (pure pronunciation
 dictionary) and `engine.text_check` (pure text check before generation —
 both added 2026-12-15), `engine.book_manifest` (pure Book Import B4:
-book.yaml manifest and re-import plan — added 2026-12-15), plus the
+book.yaml manifest and re-import plan — added 2026-12-15),
+`engine.book_sources` (pure Book Import B5: .docx / .epub to Markdown,
+clean-up options — added 2026-12-15), plus the
 facade root import
 `from engine import Engine` (exact name only).
 

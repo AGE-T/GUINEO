@@ -7521,7 +7521,7 @@ class MainWindow(QMainWindow):
     def _on_import_book(self) -> None:
         """File → Import Book…: one Scene per chapter.
 
-        Design: docs/design/BOOK_IMPORT_DESIGN.md. Reads a .md/.txt book,
+        Design: docs/design/BOOK_IMPORT_DESIGN.md. Reads a .md/.txt/.docx/.epub book (B5),
         shows the chapter preview, then creates the Scenes in a new
         Project (default) or appends them to the current one. The
         Project is saved once; nothing is generated.
@@ -7529,18 +7529,24 @@ class MainWindow(QMainWindow):
         if self._chain_blocks("import a book"):  # P3.49
             return
         from PySide6.QtWidgets import QDialog, QFileDialog
+        from engine.book_sources import SOURCE_FILTER, load_book
         path, _ = QFileDialog.getOpenFileName(
-            self, "Import Book", "",
-            "Books (*.md *.markdown *.txt);;All Files (*)")
+            self, "Import Book", "", SOURCE_FILTER)
         if not path:
             return
-        from engine.book_import import build_scenes, read_book_file
+        # B5: .md / .txt / .docx / .epub → Markdown text.
         try:
-            text = read_book_file(path)
-        except OSError as exc:
+            source = load_book(path)
+        except (OSError, ValueError, KeyError) as exc:
             QMessageBox.critical(self, APP_NAME,
                                  "Could not read the book:\n{0}".format(exc))
             return
+        except Exception as exc:              # a broken .docx / .epub
+            QMessageBox.critical(self, APP_NAME,
+                "Could not read the book (not a valid file?):\n{0}"
+                .format(exc))
+            return
+        text = source.text
         if not text.strip():
             QMessageBox.information(self, APP_NAME, "The file is empty.")
             return
@@ -7549,7 +7555,8 @@ class MainWindow(QMainWindow):
             text, path, self,
             has_current_project=self._active_project is not None,
             current_project_name=(self._active_project.name
-                                  if self._active_project else ""))
+                                  if self._active_project else ""),
+            kind=source.kind, notes=source.notes, title=source.title)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         scenes = self.import_book_chapters(dlg.chapters,
@@ -7561,8 +7568,10 @@ class MainWindow(QMainWindow):
                 dlg.new_project_name() or not getattr(
                     self._active_project, "book", None)) and len(
                 self._active_project.scenes) == len(scenes):
-            self._store_book_manifest(path, text, dlg.chapters, scenes,
-                                      dlg.pause_after_headings())
+            self._store_book_manifest(path, dlg.cleaned_text(),
+                                      dlg.chapters, scenes,
+                                      dlg.pause_after_headings(),
+                                      dlg.cleanups())
         # Text check right after the import (at the entry): the count;
         # the findings are underlined in each scene's editor.
         if scenes:
@@ -7587,13 +7596,13 @@ class MainWindow(QMainWindow):
             logger.warning("book.yaml not written: %s", exc)
 
     def _store_book_manifest(self, path, text, chapters, scenes,
-                             pause_after_headings) -> None:
+                             pause_after_headings, cleanups=()) -> None:
         from engine.book_manifest import make_manifest
         project = self._active_project
         project.book = make_manifest(path, text, chapters,
                                      [s.id for s in scenes],
                                      [s.name for s in scenes],
-                                     pause_after_headings)
+                                     pause_after_headings, cleanups)
         self._save_project_quietly("book manifest")
         self._write_book_yaml(project)
 
@@ -7603,7 +7612,9 @@ class MainWindow(QMainWindow):
             apply_reimport, normalise_manifest, plan_reimport, read_manifest,
             undo_reimport,
         )
-        from engine.book_import import read_book_file
+        from engine.book_sources import (
+            SOURCE_FILTER, apply_cleanups, load_book,
+        )
         project = self._active_project
         if project is None:
             QMessageBox.information(self, APP_NAME,
@@ -7640,12 +7651,14 @@ class MainWindow(QMainWindow):
         start = manifest.get("source_path") or ""
         path, _ = QFileDialog.getOpenFileName(
             self, "Re-import Book \u2014 the changed source", start,
-            "Books (*.md *.markdown *.txt);;All Files (*)")
+            SOURCE_FILTER)
         if not path:
             return
         try:
-            text = read_book_file(path)
-        except OSError as exc:
+            # Same conversion and the same clean-ups as at the import.
+            text, _ = apply_cleanups(load_book(path).text,
+                                     manifest.get("cleanups") or [])
+        except Exception as exc:
             QMessageBox.critical(self, APP_NAME,
                                  "Could not read the book:\n{0}".format(exc))
             return

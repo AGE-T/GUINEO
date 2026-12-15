@@ -92,7 +92,8 @@ def make_manifest(source_path: str, text: str,
                   chapters: Sequence[BookChapter],
                   scene_ids: Sequence[Optional[str]],
                   names: Sequence[str],
-                  pause_after_headings: bool = True) -> Dict[str, Any]:
+                  pause_after_headings: bool = True,
+                  cleanups: Sequence[str] = ()) -> Dict[str, Any]:
     """``chapters`` in book order (skipped ones included); ``scene_ids``
     and ``names`` are aligned with the KEPT chapters. ``text_sha256`` is
     the chapter's scene text at import time: it tells a change in the
@@ -116,6 +117,7 @@ def make_manifest(source_path: str, text: str,
             "source_path": source_path or "",
             "source_sha256": sha256_text(text),
             "pause_after_headings": bool(pause_after_headings),
+            "cleanups": [str(c) for c in cleanups],
             "chapters": rows}
 
 
@@ -144,6 +146,8 @@ def normalise_manifest(raw: Any) -> Optional[Dict[str, Any]]:
             "source_sha256": str(raw.get("source_sha256") or ""),
             "pause_after_headings": bool(raw.get("pause_after_headings",
                                                  True)),
+            "cleanups": [str(c) for c in raw.get("cleanups") or []
+                         if isinstance(c, str)],
             "chapters": rows}
 
 
@@ -165,7 +169,7 @@ def to_yaml(manifest: Dict[str, Any]) -> str:
              "# Edit names or remove a chapter line to re-split; "
              "Project → Re-import Book… uses it."]
     for key in ("version", "source", "source_path", "source_sha256",
-                "pause_after_headings"):
+                "pause_after_headings", "cleanups"):
         lines.append("{0}: {1}".format(key, _scalar(m.get(key))))
     lines.append("chapters:")
     for r in m["chapters"]:
@@ -506,6 +510,7 @@ def apply_reimport(project, plan: ReimportPlan) -> Dict[str, Any]:
         "source_path": plan.source_path,
         "source_sha256": plan.source_sha256,
         "pause_after_headings": pause,
+        "cleanups": list(plan.manifest.get("cleanups") or []),
         "chapters": rows}
     return snap
 

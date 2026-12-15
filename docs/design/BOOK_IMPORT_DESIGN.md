@@ -208,3 +208,38 @@ path (content identity, P3.45.8), so stale audio is never combined.
   then undo restores the project exactly.
 - Screenshot `BOOK_B4_reimport.png`. Tests `tests/test_book_manifest.py`
   (8).
+
+## 11. Implementation record (2026-12-15, B5)
+
+- `engine/book_sources.py` (pure, no new dependency — `zipfile`, `xml`,
+  `html.parser`): `load_book(path)` → `BookSource(text, kind, notes,
+  title)`; every source becomes Markdown for `parse_book`.
+  - `.docx`: heading styles via `styles.xml` (English base name
+    "heading N" / "Title", `basedOn` chains, `outlineLvl`), so localised
+    styles such as "Cmsor1" work; list paragraphs → "• "; tabs, breaks,
+    footnote marks handled; title from `docProps/core.xml`.
+  - `.epub`: spine order from the OPF, `nav` documents skipped,
+    `h1`–`h6` (top level shifted to 1); footnote numbers inside internal
+    links / `sup` dropped; title from `dc:title`.
+  - Chapter lines: converted books (e.g. calibre/PDF-derived EPUBs)
+    have no heading tags for chapters and split a chapter over several
+    files. Lines such as "– 2. FEJEZET –", "ELSŐ RÉSZ", "Bevezetés",
+    "Chapter 3" become headings, the ALL-CAPS lines after them the
+    title (sentence case); a part line + title becomes a part heading.
+    The source's own headings go below them. The real EPUB's table of
+    contents was unusable (PDF page labels), so the TOC is not used.
+- Clean-up (`CLEANUPS`, preview shows each count, each switchable):
+  page numbers + running heads (a capitalised short line repeated 8+
+  times — fewer repeats were table rows in the real book), end-of-line
+  hyphenation (not "kis- és"), hard-wrapped lines (on by default only
+  when the text looks hard-wrapped), quotes and dashes (on by default
+  only for non-Markdown sources).
+- The manifest stores `cleanups`; Re-import uses the same conversion
+  and clean-ups.
+- Real data: the *Atomi szokások* EPUB → 20 numbered chapters +
+  Bevezetés, Függelék, Köszönetnyilvánítás with their real titles,
+  0.12 s. The Markdown book re-wrapped at 68 columns with page numbers
+  and running heads → after clean-up word-for-word identical to the
+  original (52 776 words), same 23 chapters.
+- Screenshots `BOOK_B5_import_txt.png`, `BOOK_B5_import_epub.png`.
+  Tests `tests/test_book_sources.py` (14).

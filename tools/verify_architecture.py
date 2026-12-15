@@ -93,6 +93,7 @@ UI_ALLOWED_ENGINE_IMPORTS: Set[str] = {
     "engine.pronunciation",         # pure pronunciation dictionary
     "engine.text_check",            # pure text check before generation
     "engine.book_manifest",         # pure Book Import B4 manifest / re-import
+    "engine.book_sources",          # pure Book Import B5 docx/epub + clean-up
 }
 
 # Tier 2 — DOCUMENTED BASELINE DEBT (P3.45.5 reconciliation). Direct
