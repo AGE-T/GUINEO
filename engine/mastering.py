@@ -64,6 +64,33 @@ DEFAULT_MASTER = {"preset": DEFAULT_PRESET, "target": -20.0,
                   # T5: master EQ (engine/eq.py) and the user preset the
                   # settings came from ("" = none / edited since).
                   "eq": default_eq(), "user_preset": ""}
+# Dramatic range as named choices (the slider is only "Fine-tune").
+DYNAMICS_PRESETS = (("even", "Even", 0.25,
+                     "Parts stay close to the voice level: calm, easy "
+                     "listening."),
+                    ("natural", "Natural", 0.5,
+                     "Whispers and shouts keep half of their raw "
+                     "difference."),
+                    ("dramatic", "Dramatic", 0.8,
+                     "Most of the raw difference is kept: lively, "
+                     "theatrical."))
+DYNAMICS_CUSTOM = "custom"
+
+
+def match_dynamics(value: float) -> str:
+    for key, _label, v, _note in DYNAMICS_PRESETS:
+        if abs(float(value) - v) < 0.005:
+            return key
+    return DYNAMICS_CUSTOM
+
+
+def dynamics_value(key: str) -> float:
+    for k, _label, v, _note in DYNAMICS_PRESETS:
+        if k == key:
+            return v
+    return 0.5
+
+
 # What a saved user preset keeps (voice trims belong to a project's
 # voices, so they stay with the project).
 USER_PRESET_KEYS = ("preset", "target", "ceiling_db", "voice_balance",

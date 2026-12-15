@@ -28,6 +28,7 @@ from engine.master_file import (
     METHOD_REBUILD, MasterCancelled, MasterError, entry_label,
     master_existing, master_output_path, plan_for_entry, plan_for_file,
 )
+from engine.eq import TONE_ORDER, TONE_PRESETS, tone_eq
 from engine.mastering import (
     PRESET_ORDER, PRESETS, apply_preset, apply_user_preset,
     load_user_presets, user_presets_path,
@@ -113,6 +114,14 @@ class MasterFileDialog(QDialog):
             for name in sorted(self._user, key=str.lower):
                 self._preset.addItem("★ " + name, "user:" + name)
         form.addRow("Preset", self._preset)
+        self._tone = QComboBox()
+        self._tone.addItem("As in Mix & Master", PROJECT_SETTINGS)
+        for key in TONE_ORDER:
+            self._tone.addItem(TONE_PRESETS[key]["label"], key)
+        self._tone.setToolTip("\n".join(
+            "{0}: {1}".format(TONE_PRESETS[k]["label"], TONE_PRESETS[k]["note"])
+            for k in TONE_ORDER))
+        form.addRow("Voice tone", self._tone)
         root.addLayout(form)
         self._method = QLabel()
         self._method.setWordWrap(True)
@@ -239,13 +248,16 @@ class MasterFileDialog(QDialog):
     def chosen_settings(self) -> Dict[str, Any]:
         data = self._preset.currentData() or PROJECT_SETTINGS
         st = copy.deepcopy(self._settings)
-        if data == PROJECT_SETTINGS:
-            return st
         if data.startswith("user:"):
             name = data[5:]
-            return apply_user_preset(st, name, self._user.get(name, {}))
-        st["user_preset"] = ""
-        return apply_preset(st, data)
+            apply_user_preset(st, name, self._user.get(name, {}))
+        elif data != PROJECT_SETTINGS:
+            st["user_preset"] = ""
+            apply_preset(st, data)
+        tone = self._tone.currentData() or PROJECT_SETTINGS
+        if tone != PROJECT_SETTINGS:
+            st["eq"] = tone_eq(tone)
+        return st
 
     @property
     def plan(self):
@@ -298,7 +310,8 @@ class MasterFileDialog(QDialog):
             self._go_btn.setEnabled(False)
 
     def _set_busy(self, busy: bool) -> None:
-        for w in (self._source, self._browse, self._preset, self._music,
+        for w in (self._source, self._browse, self._preset, self._tone,
+                  self._music,
                   self._mp3):
             w.setEnabled(not busy)
         if not busy:

@@ -84,6 +84,31 @@ class TestEq(unittest.TestCase):
         self.assertEqual(E.normalise_eq("junk"), E.default_eq())
 
 
+class TestPresets(unittest.TestCase):
+    def test_every_tone_matches_itself_and_default_is_natural(self):
+        for key in E.TONE_ORDER:
+            self.assertEqual(E.match_tone(E.tone_eq(key)), key)
+            self.assertTrue(E.TONE_PRESETS[key]["note"])
+        self.assertEqual(E.match_tone(E.default_eq()), "natural")
+        eq = E.tone_eq("warm")
+        eq["bands"][2]["gain"] = 0.5
+        self.assertEqual(E.match_tone(eq), E.TONE_CUSTOM)
+
+    def test_tones_are_gentle(self):
+        freqs = [100, 300, 1000, 3000, 6000, 12000]
+        for key in E.TONE_ORDER:
+            r = E.response_db(E.tone_eq(key), freqs, 48000)
+            self.assertLess(float(np.max(np.abs(r[1:]))), 3.5, key)
+
+    def test_dynamics_presets(self):
+        for key, _l, v, _n in M.DYNAMICS_PRESETS:
+            self.assertEqual(M.match_dynamics(v), key)
+            self.assertEqual(M.dynamics_value(key), v)
+        self.assertEqual(M.match_dynamics(0.37), M.DYNAMICS_CUSTOM)
+        self.assertEqual(M.match_dynamics(
+            M.DEFAULT_MASTER["dramatic_range"]), "natural")
+
+
 class TestStreamMeter(unittest.TestCase):
     def test_equals_measure(self):
         x = _speechish(20.0)
@@ -274,6 +299,33 @@ class TestUi(unittest.TestCase):
                           pos=w.point(2).toPoint())
         self.assertEqual(w.eq()["bands"][2], E.DEFAULT_EQ["bands"][2])
 
+    def test_master_page_is_preset_first(self):
+        from engine.models import Project
+        from ui.panels.mix_master_window import MixMasterWindow
+        with tempfile.TemporaryDirectory() as d:
+            p = Project(name="P")
+            w = MixMasterWindow(p, d, scenes_provider=lambda: [],
+                                position_provider=lambda: None)
+            self.assertFalse(w._fine_btn.isChecked())
+            self.assertTrue(w._fine_box.isHidden())
+            self.assertEqual(w._tone_combo.currentData(), "natural")
+            self.assertEqual(w._dyn_combo.currentData(), "natural")
+            w._tone_combo.setCurrentIndex(w._tone_combo.findData("clear"))
+            self.assertEqual(E.match_tone(w._master["eq"]), "clear")
+            w._dyn_combo.setCurrentIndex(w._dyn_combo.findData("dramatic"))
+            self.assertAlmostEqual(w._master["dramatic_range"], 0.8)
+            # a manual curve edit shows "Custom"; Custom opens Fine-tune
+            eq = w._eq_curve.eq()
+            eq["bands"][3]["gain"] = 4.0
+            w._eq_curve.set_eq(eq)
+            w._on_eq_finished()
+            self.assertEqual(w._tone_combo.currentData(), E.TONE_CUSTOM)
+            w._preset_combo.setCurrentIndex(
+                w._preset_combo.findData("custom"))
+            self.assertTrue(w._fine_btn.isChecked())
+            w._save_timer.stop()
+            w.deleteLater()
+
     def test_dialog_plans_and_runs(self):
         from ui.panels.master_file_dialog import MasterFileDialog
         tm = TestMasterFile()
@@ -285,6 +337,8 @@ class TestUi(unittest.TestCase):
         self.assertEqual(dlg.plan.method, "rebuild")
         dlg._preset.setCurrentIndex(dlg._preset.findData("podcast"))
         self.assertEqual(dlg.chosen_settings()["preset"], "podcast")
+        dlg._tone.setCurrentIndex(dlg._tone.findData("warm"))
+        self.assertEqual(E.match_tone(dlg.chosen_settings()["eq"]), "warm")
         got = []
         dlg.mastered.connect(got.append)
         self.assertTrue(dlg.start())

@@ -646,7 +646,22 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
 - Real data (FUZES, 3 chapters, 1:46): rebuild 5.5 s, −19.6 LUFS /
   RMS −20.3 dB / −3.0 dBTP, ACX checks pass; whole-file podcast 1.6 s,
   −16.5 LUFS / −1.0 dBTP.
+- **Preset-first UI** (user decision, 2026-12-15: the main UX must not
+  be raw values). The Master page shows named choices with a one-line
+  note each:
+  - *Loudness*: the §13.4 presets + saved ★ presets;
+  - *Voice tone* (`eq.TONE_PRESETS`): Natural (default, HP 80 Hz only),
+    Warm, Clear, Bright, Less boom, Less harsh, Broadcast, No EQ — all
+    gentle (≤ 3.5 dB above 300 Hz);
+  - *Dynamics* (`mastering.DYNAMICS_PRESETS`): Even 25 %, Natural 50 %,
+    Dramatic 80 % of the raw part differences.
+  The exact values (target, ceiling, speech level, dramatic range, EQ
+  curve) sit under a folded **Fine-tune** section; a manual change shows
+  the choice as *Custom (fine-tuned)* (`match_tone` / `match_dynamics`
+  recognise the presets from the stored values, no schema change);
+  picking *Custom* opens Fine-tune. The Master… dialog has the same
+  *Voice tone* choice ("As in Mix & Master" by default).
 - Still open: stereo music (the chain stays mono).
-- Screenshots: `MIX_T5_master_eq.png`, `MIX_T5_master_file.png`,
-  `MIX_T5_master_file_done.png`.
-- Tests: `tests/test_eq_master.py` (17).
+- Screenshots: `MIX_T5_master_eq.png` (presets), `MIX_T5_master_finetune.png`
+  (Fine-tune open), `MIX_T5_master_file.png`, `MIX_T5_master_file_done.png`.
+- Tests: `tests/test_eq_master.py` (21).

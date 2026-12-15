@@ -53,6 +53,82 @@ DEFAULT_EQ: Dict[str, Any] = {
     ],
 }
 
+# ---------------------------------------------------------------------------
+# Voice tone presets — the main UI (the curve is only "Fine-tune")
+# ---------------------------------------------------------------------------
+def _tone(hp=80.0, low=0.0, low_f=200.0, pres=0.0, pres_f=3000.0,
+          pres_q=1.0, high=0.0, high_f=8000.0, enabled=True):
+    return {"enabled": enabled, "bands": [
+        {"kind": HIGHPASS, "on": True, "freq": hp, "q": 0.707},
+        {"kind": LOWSHELF, "on": True, "freq": low_f, "gain": low},
+        {"kind": PEAK, "on": True, "freq": pres_f, "gain": pres,
+         "q": pres_q},
+        {"kind": HIGHSHELF, "on": True, "freq": high_f, "gain": high}]}
+
+
+TONE_CUSTOM = "custom"
+TONE_DEFAULT = "natural"
+TONE_PRESETS: Dict[str, Dict[str, Any]] = {
+    "natural": {"label": "Natural",
+                "note": "Only removes rumble below 80 Hz. The voice as it "
+                        "was generated.",
+                "eq": _tone()},
+    "warm": {"label": "Warm",
+             "note": "A little more body, softer top. Good for calm, "
+                     "intimate narration.",
+             "eq": _tone(low=2.0, high=-1.5)},
+    "clear": {"label": "Clear",
+              "note": "Less mud, more presence: words are easier to "
+                      "follow, also on small speakers.",
+              "eq": _tone(hp=90.0, low=-1.5, low_f=250.0, pres=2.0)},
+    "bright": {"label": "Bright",
+               "note": "More air and detail on top. For dull or muffled "
+                       "voices.",
+               "eq": _tone(pres=1.0, high=2.5, high_f=10000.0)},
+    "less_boom": {"label": "Less boom",
+                  "note": "Tames a boomy, chesty low end (deep voices, "
+                          "close-up sound).",
+                  "eq": _tone(hp=100.0, low=-3.0, low_f=250.0)},
+    "less_harsh": {"label": "Less harsh",
+                   "note": "Softens sharp, piercing or hissy voices.",
+                   "eq": _tone(pres=-2.5, pres_f=3500.0, pres_q=1.2,
+                               high=-2.0)},
+    "broadcast": {"label": "Broadcast",
+                  "note": "Full and forward, like radio: a touch of "
+                          "warmth, presence and air.",
+                  "eq": _tone(hp=90.0, low=1.0, low_f=150.0, pres=2.5,
+                              high=1.0, high_f=10000.0)},
+    "none": {"label": "No EQ",
+             "note": "The master EQ is switched off.",
+             "eq": _tone(enabled=False)},
+}
+TONE_ORDER = ("natural", "warm", "clear", "bright", "less_boom",
+              "less_harsh", "broadcast", "none")
+
+
+def tone_eq(key: str) -> Dict[str, Any]:
+    """The EQ of a tone preset (unknown key → Natural)."""
+    return copy.deepcopy(TONE_PRESETS.get(key, TONE_PRESETS[TONE_DEFAULT])
+                         ["eq"])
+
+
+def match_tone(eq: Any) -> str:
+    """The tone preset this EQ is, or ``TONE_CUSTOM`` (fine-tuned)."""
+    eq = normalise_eq(eq)
+    if not eq.get("enabled"):
+        return "none"
+    for key in TONE_ORDER:
+        ref = normalise_eq(TONE_PRESETS[key]["eq"])
+        if not ref.get("enabled"):
+            continue
+        if all(a["on"] == b["on"]
+               and all(abs(float(a.get(k, 0.0)) - float(b.get(k, 0.0)))
+                       < 1e-3 for k in ("freq", "gain", "q"))
+               for a, b in zip(eq["bands"], ref["bands"])):
+            return key
+    return TONE_CUSTOM
+
+
 _IR_CACHE: Dict[Tuple, np.ndarray] = {}
 
 

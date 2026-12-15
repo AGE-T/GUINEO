@@ -5876,3 +5876,19 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   rendben; egész fájl (podcast) 1,6 s, −16,5 LUFS / −1,0 dBTP.
 - Nyitva marad: sztereó zene.
 - Tesztek: tests/test_eq_master.py (17).
+
+2026-12-15 — Master fül: presetek az első helyen
+- Felhasználói döntés: a fő felület ne nyers értékekből álljon. A Master
+  fülön névvel ellátott választások vannak, mindegyikhez egy mondatos
+  magyarázattal:
+  - Loudness: a meglévő presetek + a saját ★ presetek;
+  - Voice tone (EQ): Natural (alap), Warm, Clear, Bright, Less boom,
+    Less harsh, Broadcast, No EQ;
+  - Dynamics: Even / Natural / Dramatic (mennyit tartson meg a suttogás
+    és kiabálás különbségéből).
+- A pontos értékek (cél, plafon, beszédszint, drámai tartomány,
+  EQ-görbe) egy alapból becsukott „Fine-tune” részben vannak. Kézi
+  állítás után a választó „Custom (fine-tuned)” lesz; a Custom
+  kiválasztása kinyitja a Fine-tune részt.
+- A Master… ablakban is van Voice tone választó.
+- Tesztek: tests/test_eq_master.py (21).

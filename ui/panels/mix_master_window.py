@@ -38,13 +38,17 @@ from engine.mix_timeline import (
     chapter_pause_of, load_or_compute_peaks, project_peaks_dir,
 )
 from engine.mastering import (
-    MODE_LUFS, PRESET_ORDER, PRESETS, VOICE_SPREAD_WARN_LU, analyse_chapter,
+    DYNAMICS_CUSTOM, DYNAMICS_PRESETS, MODE_LUFS, PRESET_ORDER, PRESETS, VOICE_SPREAD_WARN_LU, analyse_chapter,
     apply_preset, apply_user_preset, chapter_parts, delete_user_preset,
-    gain_segments, load_user_presets, master_settings, part_gains,
+    dynamics_value, gain_segments, load_user_presets, match_dynamics,
+    master_settings, part_gains,
     preset_mode, save_user_preset, user_presets_path, voice_spread,
     voice_table,
 )
-from engine.eq import default_eq, describe as describe_eq
+from engine.eq import (
+    TONE_CUSTOM, TONE_ORDER, TONE_PRESETS, default_eq, describe as describe_eq,
+    match_tone, tone_eq,
+)
 from ui.panels.eq_curve_widget import EqCurveWidget
 from engine.music_mix import (
     MUSIC_EXTS, PLACE_BLOCKS, PLACE_EQUAL, PlacementError, auto_place,
@@ -1012,47 +1016,100 @@ class MixMasterWindow(QWidget):
         rng = QHBoxLayout()
         rng.addWidget(self._range_slider, 1)
         rng.addWidget(self._range_label)
-        form.addRow(self._muted("Preset"), self._preset_combo)
+        # Preset-first (user, 2026-12-15): named choices are the main
+        # UI; the raw values live folded under "Fine-tune".
+        form.addRow(self._muted("Loudness"), self._preset_combo)
         prow = QHBoxLayout()
         prow.setSpacing(4)
         prow.addWidget(self._save_preset_btn)
         prow.addWidget(self._delete_preset_btn)
         prow.addStretch(1)
         form.addRow(QLabel(""), prow)
-        form.addRow(self._muted("Target"), self._target_spin)
-        form.addRow(self._muted("Ceiling"), self._ceiling_spin)
         v.addLayout(form)
         v.addWidget(self._preset_note)
+        # Voice tone (EQ presets)
+        self._tone_combo = QComboBox()
+        for key in TONE_ORDER:
+            self._tone_combo.addItem(TONE_PRESETS[key]["label"], key)
+        self._tone_combo.addItem("Custom (fine-tuned)", TONE_CUSTOM)
+        self._tone_combo.setToolTip(
+            "The colour of the voices (master EQ), applied before level and "
+            "limiter.")
+        self._tone_combo.currentIndexChanged.connect(self._on_tone)
+        self._tone_note = QLabel()
+        self._tone_note.setObjectName("Muted")
+        self._tone_note.setWordWrap(True)
+        self._tone_note.setMinimumWidth(10)
+        tform = QFormLayout()
+        tform.setSpacing(4)
+        tform.addRow(self._muted("Voice tone"), self._tone_combo)
+        v.addLayout(tform)
+        v.addWidget(self._tone_note)
+        # Voice balance + dynamics
         v.addWidget(self._balance_chk)
+        self._dyn_combo = QComboBox()
+        for key, label, _val, _note in DYNAMICS_PRESETS:
+            self._dyn_combo.addItem(label, key)
+        self._dyn_combo.addItem("Custom (fine-tuned)", DYNAMICS_CUSTOM)
+        self._dyn_combo.setToolTip(
+            "How much of the loud / quiet difference between parts "
+            "(whisper, shout) is kept when the voices are balanced.")
+        self._dyn_combo.currentIndexChanged.connect(self._on_dynamics)
+        self._dyn_note = QLabel()
+        self._dyn_note.setObjectName("Muted")
+        self._dyn_note.setWordWrap(True)
+        self._dyn_note.setMinimumWidth(10)
+        dform = QFormLayout()
+        dform.setSpacing(4)
+        dform.addRow(self._muted("Dynamics"), self._dyn_combo)
+        v.addLayout(dform)
+        v.addWidget(self._dyn_note)
+        # Fine-tune (folded): the raw values
+        self._fine_btn = QToolButton()
+        self._fine_btn.setObjectName("ToolButton")
+        self._fine_btn.setText("Fine-tune")
+        self._fine_btn.setCheckable(True)
+        self._fine_btn.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._fine_btn.setArrowType(Qt.ArrowType.RightArrow)
+        self._fine_btn.setToolTip(
+            "Exact values: target, ceiling, speech level, dramatic range "
+            "and the EQ curve. Changing them makes the choice above "
+            "\u201cCustom\u201d.")
+        self._fine_btn.toggled.connect(self.set_fine_tune_open)
+        v.addWidget(self._fine_btn)
+        self._fine_box = QWidget()
+        fv = QVBoxLayout(self._fine_box)
+        fv.setContentsMargins(8, 0, 0, 0)
+        fv.setSpacing(4)
         form2 = QFormLayout()
         form2.setSpacing(4)
+        form2.addRow(self._muted("Target"), self._target_spin)
+        form2.addRow(self._muted("Ceiling"), self._ceiling_spin)
         form2.addRow(self._muted("Speech level"), self._speech_spin)
         form2.addRow(self._muted("Dramatic range"), rng)
-        v.addLayout(form2)
-        # T5: master EQ
+        fv.addLayout(form2)
         eq_row = QHBoxLayout()
         eq_row.setSpacing(6)
-        self._eq_chk = QCheckBox("EQ")
-        self._eq_chk.setToolTip(
-            "Master EQ on the mixed chapter, before level and limiter. "
-            "Default: high-pass at 80 Hz, the rest flat.")
-        self._eq_chk.toggled.connect(self._on_eq_toggled)
+        eq_title = self._muted("EQ")
         self._eq_label = QLabel()
         self._eq_label.setObjectName("Muted")
         self._eq_label.setWordWrap(True)          # never widens the panel
         self._eq_label.setMinimumWidth(10)
         self._eq_reset = QPushButton("Reset")
         self._eq_reset.setObjectName("ToolButton")
-        self._eq_reset.setToolTip("Back to the default EQ.")
+        self._eq_reset.setToolTip("Back to the Natural tone.")
         self._eq_reset.clicked.connect(self._on_eq_reset)
-        eq_row.addWidget(self._eq_chk)
+        eq_row.addWidget(eq_title)
         eq_row.addWidget(self._eq_label, 1)
         eq_row.addWidget(self._eq_reset)
-        v.addLayout(eq_row)
+        fv.addLayout(eq_row)
         self._eq_curve = EqCurveWidget()
         self._eq_curve.changed.connect(self._on_eq_dragged)
         self._eq_curve.edit_finished.connect(self._on_eq_finished)
-        v.addWidget(self._eq_curve)
+        fv.addWidget(self._eq_curve)
+        self._fine_box.setVisible(False)
+        v.addWidget(self._fine_box)
         self._meters_title = QLabel()
         self._meters_title.setObjectName("InspectorTitle")
         self._meters = QLabel()
@@ -1182,13 +1239,29 @@ class MixMasterWindow(QWidget):
         return True
 
     # EQ (T5) ----------------------------------------------------------
+    def set_fine_tune_open(self, open_: bool) -> None:
+        self._fine_btn.blockSignals(True)
+        self._fine_btn.setChecked(bool(open_))
+        self._fine_btn.blockSignals(False)
+        self._fine_btn.setArrowType(Qt.ArrowType.DownArrow if open_
+                                    else Qt.ArrowType.RightArrow)
+        self._fine_box.setVisible(bool(open_))
+
     def _sync_eq_widgets(self) -> None:
         eq = self._master.get("eq") or default_eq()
-        self._eq_chk.blockSignals(True)
-        self._eq_chk.setChecked(bool(eq.get("enabled")))
-        self._eq_chk.blockSignals(False)
-        self._eq_curve.set_eq(eq)
         off = self._master.get("preset") == "off"
+        tone = match_tone(eq)
+        self._tone_combo.blockSignals(True)
+        self._tone_combo.setCurrentIndex(
+            max(0, self._tone_combo.findData(tone)))
+        self._tone_combo.blockSignals(False)
+        self._tone_combo.setEnabled(not off)
+        self._tone_note.setText(
+            "Not used with the Off preset." if off else
+            TONE_PRESETS[tone]["note"] if tone in TONE_PRESETS else
+            "Fine-tuned: " + (describe_eq(eq) if eq.get("enabled")
+                              else "off"))
+        self._eq_curve.set_eq(eq)
         self._eq_curve.setEnabled(bool(eq.get("enabled")) and not off)
         self._eq_label.setText("not used with Off" if off else
                                describe_eq(eq) if eq.get("enabled")
@@ -1200,9 +1273,25 @@ class MixMasterWindow(QWidget):
         self._sync_eq_widgets()
         self._master_edited()
 
-    def _on_eq_toggled(self, on: bool) -> None:
-        self._master.setdefault("eq", default_eq())["enabled"] = bool(on)
+    def _on_tone(self, _index: int) -> None:
+        key = self._tone_combo.currentData()
+        if key == TONE_CUSTOM:              # pick "Custom" = open the curve
+            self.set_fine_tune_open(True)
+            self._sync_eq_widgets()
+            return
+        self._master["eq"] = tone_eq(key)
         self._eq_edited()
+
+    def _on_dynamics(self, _index: int) -> None:
+        key = self._dyn_combo.currentData()
+        if key == DYNAMICS_CUSTOM:
+            self.set_fine_tune_open(True)
+            self._sync_master_widgets()
+            return
+        self._range_slider.blockSignals(True)
+        self._range_slider.setValue(int(round(dynamics_value(key) * 100)))
+        self._range_slider.blockSignals(False)
+        self._on_master_edited()
 
     def _on_eq_dragged(self, eq: dict) -> None:
         self._master["eq"] = eq            # saved / played on release
@@ -1213,7 +1302,7 @@ class MixMasterWindow(QWidget):
         self._eq_edited()
 
     def _on_eq_reset(self) -> None:
-        self._master["eq"] = default_eq()
+        self._master["eq"] = tone_eq("natural")
         self._eq_edited()
 
     def _load_master_controls(self) -> None:
@@ -1248,6 +1337,16 @@ class MixMasterWindow(QWidget):
         self._speech_spin.setEnabled(bool(m.get("voice_balance")))
         self._range_slider.setEnabled(bool(m.get("voice_balance")))
         self._range_label.setText("{0} %".format(self._range_slider.value()))
+        dyn = match_dynamics(float(m.get("dramatic_range", 0.5)))
+        self._dyn_combo.blockSignals(True)
+        self._dyn_combo.setCurrentIndex(max(0, self._dyn_combo.findData(dyn)))
+        self._dyn_combo.blockSignals(False)
+        self._dyn_combo.setEnabled(bool(m.get("voice_balance")))
+        notes = {k: n for k, _l, _v, n in DYNAMICS_PRESETS}
+        self._dyn_note.setText(
+            notes.get(dyn) or "Fine-tuned: {0} % of the raw difference "
+            "is kept.".format(self._range_slider.value()))
+        self._dyn_note.setVisible(bool(m.get("voice_balance")))
 
     def _on_preset(self, _index: int) -> None:
         data = self._preset_combo.currentData() or ""
@@ -1260,6 +1359,8 @@ class MixMasterWindow(QWidget):
         else:
             apply_preset(self._master, data)
             self._master["user_preset"] = ""
+            if data == "custom":            # custom levels = exact values
+                self.set_fine_tune_open(True)
         self._load_master_controls()
         self._master_edited()
 
