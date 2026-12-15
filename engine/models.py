@@ -317,6 +317,9 @@ class GenerationRequest:
     # prompt) do NOT change this identity: same slot + new settings = a new
     # generation_run / part_version of the SAME slot.
     slot_id: Optional[str] = None
+    # Setup wizard "Listen" sample: not stored in History and never
+    # registered on a Scene (the UI drops it; the file is temporary).
+    preview: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -367,6 +370,9 @@ class GenerationResult:
     # registration writer to stamp the AudioAsset — see
     # GenerationRequest.slot_id.
     slot_id: Optional[str] = None
+    # Setup wizard sample (GenerationRequest.preview): no History entry,
+    # never registered on a Scene.
+    preview: bool = False
     # P3.30(d): True when the pipeline was stopped by a cooperative
     # cancel at a safe checkpoint (before the model call). A cancelled
     # result never has output audio; the BatchManager renders it as a
@@ -762,6 +768,9 @@ class Project:
     # settings such as the chapter pause. Plain dict; written only when
     # set, so projects without it keep their exact file format.
     mix: Dict[str, Any] = field(default_factory=dict)
+    # Setup wizard (SETUP_WIZARD_DESIGN.md §4): the last choices (kind,
+    # reading style, narrator, completed_at). Written only when set.
+    setup: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         data = {
@@ -777,6 +786,8 @@ class Project:
         }
         if self.mix:
             data["mix"] = dict(self.mix)
+        if self.setup:
+            data["setup"] = dict(self.setup)
         return data
 
     @classmethod
@@ -800,6 +811,8 @@ class Project:
             modified_at=data.get("modified_at", ""),
             mix=(dict(data["mix"]) if isinstance(data.get("mix"), dict)
                  else {}),
+            setup=(dict(data["setup"]) if isinstance(data.get("setup"),
+                                                     dict) else {}),
         )
 
     def add_scene(self, scene: Scene) -> None:

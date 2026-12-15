@@ -91,6 +91,10 @@ class BookImportDialog(QDialog):
         opts.addWidget(self._merge_cb)
         opts.addStretch()
         layout.addLayout(opts)
+        self._wizard_cb = QCheckBox("Set up voices and style after the "
+                                    "import (setup wizard)")
+        self._wizard_cb.setChecked(True)
+        layout.addWidget(self._wizard_cb)
 
         # Table
         self._table = QTableWidget(0, 6)
@@ -154,6 +158,9 @@ class BookImportDialog(QDialog):
 
     def pause_after_headings(self) -> bool:
         return self._pause_cb.isChecked()
+
+    def open_setup_wizard(self) -> bool:
+        return self._wizard_cb.isChecked()
 
     def new_project_name(self) -> Optional[str]:
         """The new Project's name, or None when adding to the current."""

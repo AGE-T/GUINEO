@@ -72,7 +72,9 @@ no Qt — added 2026-12-14 with Mix & Master T4),
 apply, undo — added 2026-12-15),
 `engine.eq` (pure master EQ: biquads, response curve, no Qt) and
 `engine.master_file` (Master… on already assembled audio, no Qt —
-both added 2026-12-15 with Mix & Master T5), plus the
+both added 2026-12-15 with Mix & Master T5),
+`engine.project_setup` (pure setup wizard: presets, plan, apply, undo —
+added 2026-12-15), plus the
 facade root import
 `from engine import Engine` (exact name only).
 

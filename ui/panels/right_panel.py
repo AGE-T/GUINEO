@@ -72,6 +72,7 @@ class RightPanel(QWidget):
     block_override_changed = Signal(str, str)
     # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md).
     apply_to_scenes_requested = Signal()
+    setup_wizard_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -178,6 +179,8 @@ class RightPanel(QWidget):
 
         # --- Tab 0: Friendly (single QScrollArea → FriendlyView) ---
         self._friendly = FriendlyView()
+        self._friendly.setup_wizard_clicked.connect(
+            self.setup_wizard_requested.emit)
         self._friendly_scroll = self._make_scroll_area(self._friendly)
         self._stack.addWidget(self._friendly_scroll)
 
@@ -403,6 +406,11 @@ class RightPanel(QWidget):
     def set_delivery(self, value):
         self._advanced.set_delivery(value)
         self._sync_advanced_to_friendly()
+
+    def set_setup_summary(self, text) -> None:
+        """Setup wizard summary on the FRIENDLY banner (None = not set
+        up yet)."""
+        self._friendly.set_setup_summary(text)
 
     def set_selected_voice_id(self, voice_id):
         self._advanced.set_selected_voice_id(voice_id)
@@ -689,6 +697,7 @@ class FriendlyView(QWidget):
     parameters_changed = Signal()      # generation params changed
     generate_clicked = Signal()
     change_voice_clicked = Signal()
+    setup_wizard_clicked = Signal()
 
     # 8 primary Friendly emotions.
     # Each maps to an underlying engine emotion/style.
@@ -776,10 +785,42 @@ class FriendlyView(QWidget):
     # ==================================================================
     # UI CONSTRUCTION
     # ==================================================================
+    def set_setup_summary(self, text) -> None:
+        """The project setup line (None = not set up yet)."""
+        self._setup_text.setText(
+            "Project setup: " + text if text else
+            "Set up the voices, reading style and sound of the whole "
+            "project in a few steps.")
+
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 6, 8, 6)
         layout.setSpacing(8)
+
+        # --- Project setup banner (setup wizard; SETUP_WIZARD_DESIGN §2):
+        # the project-wide choices + the wizard button. The per-Scene
+        # controls below stay until FRIENDLY is retired.
+        self._setup_banner = QFrame()
+        self._setup_banner.setObjectName("SetupBanner")
+        self._setup_banner.setStyleSheet(
+            "QFrame#SetupBanner { background: #211F2A; border: 1px solid "
+            "#3A3550; border-radius: 8px; }")
+        sb = QVBoxLayout(self._setup_banner)
+        sb.setContentsMargins(10, 8, 10, 8)
+        sb.setSpacing(6)
+        self._setup_text = QLabel("Set up the voices, reading style and "
+                                  "sound of the whole project in a few "
+                                  "steps.")
+        self._setup_text.setWordWrap(True)
+        self._setup_text.setStyleSheet("color: #D8D8E8;")
+        self._setup_btn = QPushButton("Setup wizard\u2026")
+        self._setup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._setup_btn.setToolTip(
+            "Project setup: voices, reading style, scenes and sound.")
+        self._setup_btn.clicked.connect(self.setup_wizard_clicked.emit)
+        sb.addWidget(self._setup_text)
+        sb.addWidget(self._setup_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self._setup_banner)
 
         # --- Sub-tab bar: VOICE | GENERATION ---
         self._sub_tab_bar = self._build_sub_tab_bar()

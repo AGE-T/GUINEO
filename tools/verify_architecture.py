@@ -89,6 +89,7 @@ UI_ALLOWED_ENGINE_IMPORTS: Set[str] = {
     "engine.scene_settings_apply",  # pure Apply settings to scenes
     "engine.eq",                    # pure master EQ (Mix T5)
     "engine.master_file",           # Master… on assembled files (Mix T5)
+    "engine.project_setup",         # pure setup wizard presets / apply
 }
 
 # Tier 2 — DOCUMENTED BASELINE DEBT (P3.45.5 reconciliation). Direct

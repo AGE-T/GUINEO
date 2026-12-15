@@ -5892,3 +5892,25 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   kiválasztása kinyitja a Fine-tune részt.
 - A Master… ablakban is van Voice tone választó.
 - Tesztek: tests/test_eq_master.py (21).
+
+2026-12-15 — Beállítási varázsló (Project → Setup Wizard…)
+- Hat lépés, mindenhol kártyákból választasz (a pontos értékek csak a
+  becsukott „Fine-tune” részben):
+  1. Mit készítesz? Audiobook / Drama / Podcast / Short story — ez adja
+     a későbbi lépések alapértékeit.
+  2. Hangok: narrátor-kártyák lejátszás gombbal, karakterenként hang
+     (alapból a narrátoré), „Add a voice…”.
+  3. Felolvasási stílus: Calm narrator, Lively storyteller,
+     Conversational, Bedtime, Documentary, Dramatic.
+  4. Meghallgatás: rövid minta a választott és egy szomszédos stílussal.
+     Ideiglenes, nem kerül History-ba és egyik jelenetbe sem; bezáráskor
+     törlődik.
+  5. Jelenetek: hang nélküliek (alap) / mind / kiválasztottak.
+  6. Hangzás: Loudness, Voice tone, Dynamics; összefoglaló, Apply,
+     Undo, „Open Generate All Scenes…” (nem indít el semmit magától).
+- Nem nyúl a szöveghez, a blokkokhoz és saját beállításaikhoz, a kész
+  hanghoz és a zenéhez. A max tokens, a szünet és a seed marad.
+- Elérhető: Project menü, a FRIENDLY fül új sávja (összefoglaló +
+  gomb), és a Book Import után (új opció, alapból be).
+- Generálás közben nem indítható.
+- Tesztek: tests/test_project_setup.py (17).

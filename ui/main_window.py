@@ -70,6 +70,7 @@ class MainWindow(QMainWindow):
     _model_load_for_gen_signal = Signal(object, str)  # ModelStatus, text
     _generation_finished_signal = Signal(object)   # GenerationResult
     _generation_failed_signal = Signal(object)     # GenerationResult
+    _wizard_sample_signal = Signal(str, object)    # style key, result
     _playback_position_signal = Signal(float, float)  # position_sec, duration_sec
     _playback_finished_signal = Signal()
     # P3.23 FIX (audit: thread affinity — HISTORY_UPDATED was emitted on
@@ -197,6 +198,7 @@ class MainWindow(QMainWindow):
         # queued signal delivery (the previous QTimer.singleShot(0) from
         # the worker thread never fired).
         self._model_status_signal.connect(self._refresh_model_status)
+        self._wizard_sample_signal.connect(self._on_wizard_sample_done)
         self._generation_failed_signal.connect(self._on_generation_failed_ui)
         self._playback_position_signal.connect(self._on_playback_position)
         self._playback_finished_signal.connect(self._on_playback_finished)
@@ -420,6 +422,8 @@ class MainWindow(QMainWindow):
         self._menu_bar.connect("mix_master", self._on_open_mix_master)
         self._menu_bar.connect("apply_scene_settings",
                                self._on_apply_scene_settings)
+        self._menu_bar.connect("setup_wizard",
+                               lambda: self._on_setup_wizard())
         self._menu_bar.connect("master_existing",
                                lambda: self._on_master_existing())
         self._menu_bar.connect("save_scene", self._on_save_scene)
@@ -512,6 +516,8 @@ class MainWindow(QMainWindow):
         self._control_panel.generate_requested.connect(self._on_generate)
         self._control_panel.apply_to_scenes_requested.connect(
             self._on_apply_scene_settings)
+        self._control_panel.setup_wizard_requested.connect(
+            lambda: self._on_setup_wizard())
 
         # Editor text change -> update prompt preview + narration editor
         self._editor.text_changed.connect(self._on_editor_text_changed)
@@ -2878,6 +2884,9 @@ class MainWindow(QMainWindow):
         if self._engine is not None:
             status = self._engine.get_model_status()
             self._status_bar.update_model_status(status)
+            wiz = getattr(self, "_setup_wizard", None)
+            if wiz is not None and wiz.isVisible():
+                wiz.set_model_loaded(self._engine.is_model_loaded)
 
     def _on_model_unloaded(self, event) -> None:
         self._model_status_signal.emit()
@@ -2908,6 +2917,8 @@ class MainWindow(QMainWindow):
         self._editor.refresh_generate_capability()
         self._toolbar.set_stop_enabled(False)
         self._status_bar.showMessage("Ready", 3000)
+        if result is not None and getattr(result, "preview", False):
+            return      # setup wizard sample: never registered on a Scene
         if result and result.success:
             self._status_bar.set_generation_time(
                 result.generation_time, result.realtime_factor)
@@ -3001,6 +3012,8 @@ class MainWindow(QMainWindow):
         self._editor.refresh_generate_capability()
         self._toolbar.set_stop_enabled(False)
         self._status_bar.showMessage("Generation failed", 5000)
+        if result is not None and getattr(result, "preview", False):
+            return      # setup wizard sample: no Scene state to update
         # P3.28 (§5 / Rec 9): failure is per-slot. The Scene's coverage
         # is DERIVED from its assets — a failed (re)generation never
         # destroys previous successful versions, so a covered Scene
@@ -7526,8 +7539,12 @@ class MainWindow(QMainWindow):
                                   if self._active_project else ""))
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
-        self.import_book_chapters(dlg.chapters, dlg.new_project_name(),
-                                  dlg.pause_after_headings())
+        scenes = self.import_book_chapters(dlg.chapters,
+                                           dlg.new_project_name(),
+                                           dlg.pause_after_headings())
+        # Setup wizard right after the import (option on, default on).
+        if scenes and getattr(dlg, "open_setup_wizard", lambda: False)():
+            QTimer.singleShot(0, lambda: self._on_setup_wizard())
 
     def import_book_chapters(self, chapters, new_project_name,
                              pause_after_headings=True):
@@ -7955,6 +7972,7 @@ class MainWindow(QMainWindow):
         mix_win = getattr(self, "_mix_window", None)
         if mix_win is not None and mix_win.isVisible():
             mix_win.set_project(project)
+        self._update_setup_summary()
 
         # Persist current project selection
         try:
@@ -8278,6 +8296,177 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 logger.warning("Mix: could not save master settings: %s",
                                exc)
+
+    # ------------------------------------------------------------------
+    # Setup wizard (docs/design/SETUP_WIZARD_DESIGN.md)
+    # ------------------------------------------------------------------
+    def _wizard_voices(self) -> list:
+        out = []
+        root = self._engine_app_root()
+        for v in (self._engine.list_voices() if self._engine else []):
+            ref = getattr(v, "reference_audio_path", "") or ""
+            if ref and not os.path.isabs(ref):
+                ref = os.path.join(root, ref)
+            out.append({"id": v.id, "name": v.name or v.id,
+                        "duration": getattr(v, "duration", 0.0) or 0.0,
+                        "reference_path": ref})
+        return out
+
+    def _update_setup_summary(self) -> None:
+        try:
+            from engine.project_setup import project_summary
+            text = (project_summary(self._active_project,
+                                    self._voice_display_name)
+                    if self._active_project is not None else None)
+            self._control_panel.set_setup_summary(text)
+        except Exception:
+            logger.debug("setup summary unavailable", exc_info=True)
+
+    def _on_setup_wizard(self):
+        """Project → Setup Wizard… / FRIENDLY banner / after Book Import.
+        Refused while any generation runs (same lock as Apply Settings)."""
+        if self._active_project is None:
+            QMessageBox.information(self, APP_NAME,
+                "No active project.\n\nCreate or open a project first.")
+            return None
+        if self._chain_blocks("set up the project"):
+            return None
+        busy = ((self._batch_manager is not None
+                 and self._batch_manager.is_running)
+                or (self._engine is not None
+                    and getattr(self._engine, "is_generating", False)))
+        if busy:
+            QMessageBox.information(
+                self, APP_NAME,
+                "Audio generation is running.\n\nWait for it to finish "
+                "before changing the project setup.")
+            return None
+        self._save_current_scene_state()
+        from ui.panels.setup_wizard_dialog import SetupWizardDialog
+        dlg = SetupWizardDialog(
+            self._active_project, self._wizard_voices(),
+            active_scene=self._active_scene,
+            locked=self._apply_settings_locks(),
+            model_loaded=bool(self._engine
+                              and self._engine.is_model_loaded),
+            play=(self._engine.play_audio if self._engine else None),
+            parent=self)
+        dlg.applied.connect(self._on_setup_applied)
+        dlg.undone.connect(self._on_setup_undone)
+        dlg.sample_requested.connect(self._on_wizard_sample)
+        dlg.load_model_requested.connect(self._load_model)
+        dlg.add_voice_requested.connect(self._on_wizard_add_voice)
+        dlg.open_batch_requested.connect(
+            lambda d=dlg: (d.accept(),
+                           QTimer.singleShot(0, self._on_generate_all_scenes)))
+        dlg.finished.connect(lambda _r, d=dlg: self._cleanup_wizard(d))
+        self._setup_wizard = dlg
+        dlg.open()
+        return dlg
+
+    def _on_wizard_add_voice(self) -> None:
+        self._on_open_voice_library()
+        wiz = getattr(self, "_setup_wizard", None)
+        if wiz is not None:
+            wiz.set_voices(self._wizard_voices())
+
+    def _after_setup_change(self, what: str) -> None:
+        self._save_project_quietly(what)
+        if self._active_scene is not None:
+            self._load_scene_state(self._active_scene)
+        mix_win = getattr(self, "_mix_window", None)
+        if mix_win is not None and mix_win.isVisible():
+            mix_win.set_project(self._active_project)
+        if hasattr(self, "_sidebar") and self._active_project is not None:
+            self._sidebar.set_project(self._active_project.name)
+        self._refresh_scene_voice_icons()
+        self._update_editor_characters()
+        self._update_setup_summary()
+
+    def _on_setup_applied(self, snapshot: dict) -> None:
+        self._after_setup_change("setup wizard")
+        n = len(snapshot.get("changed", []))
+        self._status_bar.showMessage(
+            "Project setup applied to {0} scene{1}.".format(
+                n, "" if n == 1 else "s"), 8000)
+
+    def _on_setup_undone(self, _snapshot: dict) -> None:
+        self._after_setup_change("setup wizard undo")
+        self._status_bar.showMessage("Project setup undone.", 6000)
+
+    def _on_wizard_sample(self, key: str, text: str, voice_id: str,
+                          values: dict) -> None:
+        """A Listen sample: a *preview* generation (no History entry,
+        never registered on a Scene, never the batch)."""
+        wiz = getattr(self, "_setup_wizard", None)
+        if self._engine is None or not self._engine.is_model_loaded:
+            if wiz is not None:
+                wiz.sample_failed(key, "the model is not loaded.")
+            return
+        if (getattr(self._engine, "is_generating", False)
+                or (self._batch_manager is not None
+                    and self._batch_manager.is_running)):
+            if wiz is not None:
+                wiz.sample_failed(key, "another generation is running.")
+            return
+        import copy as _copy
+        from engine.models import GenerationParameters, GenerationRequest
+        base = (getattr(self._active_scene, "parameters", None)
+                if self._active_scene is not None else None)
+        params = _copy.deepcopy(base) if isinstance(
+            base, GenerationParameters) else GenerationParameters()
+        for f in ("temperature", "top_p", "top_k"):
+            if f in values:
+                setattr(params, f, values[f])
+        params.auto_play = False
+        params.seed = None
+        self._wizard_sample_n = getattr(self, "_wizard_sample_n", 0) + 1
+        request = GenerationRequest(
+            text=text, emotion=values.get("emotion"),
+            style=values.get("style"), speed=values.get("speed"),
+            pitch=values.get("pitch"), delivery=values.get("delivery"),
+            voice_id=voice_id or None, parameters=params,
+            project=self._current_project,
+            output_filename="_setup_sample_{0}_{1}.wav".format(
+                key, self._wizard_sample_n),
+            preview=True)
+        try:
+            future = self._engine.generate(request)
+        except RuntimeError as exc:
+            if wiz is not None:
+                wiz.sample_failed(key, str(exc))
+            return
+        future.add_done_callback(
+            lambda f, k=key: self._wizard_sample_signal.emit(
+                k, f.result() if not f.exception() else None))
+
+    def _on_wizard_sample_done(self, key: str, result) -> None:
+        wiz = getattr(self, "_setup_wizard", None)
+        path = getattr(result, "output_path", "") if result else ""
+        if path and not os.path.isabs(path):
+            path = os.path.join(self._engine_app_root(), path)
+        if result is not None and result.success and path:
+            self._wizard_samples = getattr(self, "_wizard_samples", [])
+            self._wizard_samples.append(path)
+            if wiz is not None and wiz.isVisible():
+                wiz.sample_ready(key, path)
+            return
+        msg = "the generation failed."
+        if result is not None and getattr(result, "errors", None):
+            msg = str(result.errors[0].get("message") or msg)
+        if wiz is not None and wiz.isVisible():
+            wiz.sample_failed(key, msg)
+
+    def _cleanup_wizard(self, dlg) -> None:
+        """Listen samples are temporary: removed when the wizard closes."""
+        for p in getattr(self, "_wizard_samples", []) + dlg.sample_paths():
+            try:
+                if p and os.path.isfile(p) and os.path.basename(
+                        p).startswith("_setup_sample_"):
+                    os.remove(p)
+            except OSError:
+                pass
+        self._wizard_samples = []
 
     def _on_master_existing(self, entry_id=None, parent=None):
         """Project → Master Existing Audio… / "Master…" on a Previous

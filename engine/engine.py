@@ -206,6 +206,7 @@ class Engine:
                 prompt=request.text,
                 timestamp=datetime.now().strftime("%Y%m%d_%H%M%S"),
                 cancelled=True,
+                preview=bool(getattr(request, "preview", False)),
                 errors=[{
                     "type": "Cancelled",
                     "message": "Generation cancelled by user.",
@@ -352,10 +353,15 @@ class Engine:
             if getattr(request, 'slot_id', None) is not None:
                 result.slot_id = request.slot_id
 
+            # Setup wizard sample: no History entry (the UI ignores it).
+            if getattr(request, 'preview', False):
+                result.preview = True
+
             # --- Step 5: Store history ---
             if result.success:
-                self._history.add(result)
-                self._event_bus.emit(Event(EventType.HISTORY_UPDATED))
+                if not result.preview:
+                    self._history.add(result)
+                    self._event_bus.emit(Event(EventType.HISTORY_UPDATED))
                 self._event_bus.emit(Event(EventType.GENERATION_FINISHED, result))
 
             return result
@@ -372,6 +378,7 @@ class Engine:
                 prompt=request.text,
                 timestamp=datetime.now().strftime("%Y%m%d_%H%M%S"),
                 errors=[exc.to_dict()],
+                preview=bool(getattr(request, "preview", False)),
             )
             self._event_bus.emit(Event(EventType.GENERATION_FAILED, failed_result))
             return failed_result
@@ -388,6 +395,7 @@ class Engine:
                     "message": str(exc),
                     "suggested_action": "Check logs/engine.log for details.",
                 }],
+                preview=bool(getattr(request, "preview", False)),
             )
             self._event_bus.emit(Event(EventType.GENERATION_FAILED, failed_result))
             return failed_result

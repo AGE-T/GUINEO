@@ -57,6 +57,7 @@ class MenuBar:
         self._add_action(menu, "mix_master", "Mix && Master\u2026",
                          "Ctrl+Shift+M")
         # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md).
+        self._add_action(menu, "setup_wizard", "Setup Wizard\u2026")
         self._add_action(menu, "apply_scene_settings",
                          "Apply Settings to Scenes\u2026")
         # Mix & Master T5: master an assembled file (§7).
