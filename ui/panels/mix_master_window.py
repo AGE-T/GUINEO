@@ -54,6 +54,7 @@ from engine.music_mix import (
     MUSIC_EXTS, PLACE_BLOCKS, PLACE_EQUAL, PlacementError, auto_place,
     clamp_clip, clip_end, clips_of, ensure_track, import_music, new_clip,
     project_loudness_dir, project_preview_dir, render_preview_file,
+    resolve_channels,
 )
 from ui.panels.mix_timeline_widget import (
     MixTimelineWidget, OverviewStrip, format_time,
@@ -621,6 +622,10 @@ class MixMasterWindow(QWidget):
         loud_cache = project_loudness_dir(self._app_root, self._project)
         analysis = dict(self._analysis)
         root, sig = self._app_root, self._sig
+        # The preview plays what the export makes: stereo when the
+        # export's Channels choice resolves to stereo for this chapter.
+        from engine.audiobook_export import export_settings
+        mode = export_settings(self._project).get("channels", "auto")
 
         def work():
             try:
@@ -640,7 +645,8 @@ class MixMasterWindow(QWidget):
                         parts, values, table, settings), ch.duration_s)
                 path, report = render_preview_file(
                     ch.audio_path, ch.duration_s, track, root, cache,
-                    speech_segments=segs, master=settings)
+                    speech_segments=segs, master=settings,
+                    channels=resolve_channels(mode, [track], root))
             except Exception as exc:     # noqa: BLE001
                 path, report = "", {"error": str(exc)}
             sig.rendered.emit(token, ch.scene_id, path, offset, report)

@@ -557,8 +557,7 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
     checks re-measured on the padded file; > 120 min flagged.
   - **MP3 per chapter**: `NN – Title.mp3`, 48 kHz, ID3 (track n/N).
   - **Single file**: WAV 48 kHz 16-bit (works without FFmpeg) or MP3,
-    chapter pauses included. Mono — the chain is mono today; stereo
-    music is a T5 topic.
+    chapter pauses included. Mono at T4; stereo since §13.16.
 - Sources (speech and music) are resampled by **FFmpeg with soxr**
   into a work folder before mixing (the preview's linear resampler is
   never used for an export; without FFmpeg the single WAV falls back to
@@ -661,7 +660,57 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
   recognise the presets from the stored values, no schema change);
   picking *Custom* opens Fine-tune. The Master… dialog has the same
   *Voice tone* choice ("As in Mix & Master" by default).
-- Still open: stereo music (the chain stays mono).
+- Stereo music: done in §13.16.
 - Screenshots: `MIX_T5_master_eq.png` (presets), `MIX_T5_master_finetune.png`
   (Fine-tune open), `MIX_T5_master_file.png`, `MIX_T5_master_file_done.png`.
 - Tests: `tests/test_eq_master.py` (21).
+
+### 13.16 Stereo music (2026-12-15)
+
+- **Choice** (export dialog, *Channels*, stored in
+  `Project.mix["export"]["channels"]`): **Auto — stereo when the music
+  is stereo** (default) / Mono / Stereo. A note beside it says what the
+  book will be ("→ stereo (the music is stereo)"). One format for the
+  whole book (`chapter_channels`: Auto = stereo when any used music clip
+  is a stereo file — `music_mix.resolve_channels`).
+- **Mix** (`render_chapter(..., channels=2)`): the voice stays mono and
+  sits in the centre (the same signal on both sides); the music is read
+  in stereo (`music_mix._read`; a mono music file goes to both sides,
+  more than two channels → the first two). Ducking, fades and gain are
+  the same on both sides. The average of the two sides equals the mono
+  mix exactly.
+- **Meters** (`loudness`): every function takes 1-D (mono, unchanged)
+  or (n, 2). Loudness = BS.1770 sum of the K-weighted channel energies
+  (weight 1.0 for L/R), so a centred voice reads +3 LU in stereo — the
+  way players and platforms measure it; the LUFS presets level to the
+  target either way. RMS and the noise floor use the channel mean of
+  x² (a centred voice reads the same RMS as mono — the ACX/RMS presets
+  give the same RMS in both). Peaks and true peak = the louder channel.
+  `StreamMeter` keeps (samples, channels) internally and stays equal to
+  `measure` (tested chunked).
+- **Limiter / EQ**: `true_peak_limit` and `music_mix.safety_limit` are
+  **linked** (one gain curve from the louder channel — the image never
+  moves); `apply_eq` runs per channel. The mono path is bit-identical
+  (tested).
+- **Export**: the FFmpeg writer takes `-ac 2` (interleaved 16-bit), the
+  WAV writer `channels=2`, the chapter pause and the ACX head/tail are
+  stereo silence, the ACX room tone is the same on both sides; the
+  source cache converts the music with `-ac 2` (the voice always
+  `-ac 1`); the post-encode peak check decodes stereo (no downmix);
+  the report has `"channels"`.
+- **Master…**: a rebuild follows the export's Channels choice; a
+  whole-file master keeps the source's channels (stereo stays stereo,
+  linked limiter).
+- **Preview** plays what the export makes: the window resolves the
+  export choice per chapter; a stereo preview has its own cache key
+  (`"stereo"` added), mono preview keys are unchanged (no re-render of
+  existing caches).
+- Unchanged: generation, Long, batch, the Combine/RMS normalize — this
+  is only the Mix & Master chain.
+- Real check (S01 voice + *Brisa de Tarde*, stereo MP3, 90 s,
+  Audiobook preset): M4B 48 kHz / 2 ch, RMS −20.07 dB, TP −3.10 dB after
+  AAC; single WAV 2 ch, L–R correlation 0.999 (music stereo under a
+  centred voice). The noise-floor check fails the same way in mono
+  (music under the voice), not a stereo effect.
+- Screenshot: `MIX_STEREO_export.png`. Tests: `tests/test_stereo_mix.py`
+  (19).

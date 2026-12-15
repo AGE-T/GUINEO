@@ -7,7 +7,9 @@ designed for any sample rate) is applied as its impulse response,
 truncated where it has decayed below −150 dB, with FFT overlap-add —
 the same result as the recursive filter to well under 0.01 LU.
 
-Mono input (the speech and the previews are mono). Silence → ``-inf``.
+Mono (1-D) or stereo ((samples, channels)) input: the channel energies
+add up for loudness (BS.1770, weight 1.0 for L/R), peaks are the
+louder channel's, the limiter is linked. Silence → ``-inf``.
 """
 from __future__ import annotations
 
@@ -94,7 +96,19 @@ def fft_convolve(x: np.ndarray, h: np.ndarray) -> np.ndarray:
 
 
 def k_weight(x: np.ndarray, sr: int) -> np.ndarray:
+    """K-weighted signal; a (n, channels) input is filtered per channel."""
+    if np.ndim(x) == 2:
+        ir = k_weighting_ir(sr)
+        return np.stack([fft_convolve(x[:, c], ir)
+                         for c in range(x.shape[1])], axis=1)
     return fft_convolve(x, k_weighting_ir(sr))
+
+
+def _power(x: np.ndarray) -> np.ndarray:
+    """Per-sample power: x² (mono) or the channel mean of x² (stereo —
+    equal to the mono value when both channels carry the same signal)."""
+    x = np.asarray(x, dtype=np.float64)
+    return np.mean(x * x, axis=1) if x.ndim == 2 else x * x
 
 
 # ---------------------------------------------------------------------------
@@ -105,7 +119,9 @@ def _block_powers(kw: np.ndarray, sr: int, win_s: float, step_s: float
     win, step = int(round(win_s * sr)), int(round(step_s * sr))
     if len(kw) < win:
         return np.zeros(0)
-    c = np.concatenate([[0.0], np.cumsum(kw * kw)])
+    # BS.1770: the channel energies add up (weight 1.0 for L and R).
+    e = np.sum(kw * kw, axis=1) if kw.ndim == 2 else kw * kw
+    c = np.concatenate([[0.0], np.cumsum(e)])
     starts = np.arange(0, len(kw) - win + 1, step)
     return (c[starts + win] - c[starts]) / win
 
@@ -216,6 +232,8 @@ def true_peak_db(x: np.ndarray, blk: int = 4096) -> float:
     if not len(x):
         return NEG_INF
     x = np.asarray(x)
+    if x.ndim == 2:
+        return max(true_peak_db(x[:, c], blk) for c in range(x.shape[1]))
     nb = -(-len(x) // blk)
     pad = np.zeros(nb * blk)
     pad[:len(x)] = x
@@ -247,7 +265,7 @@ def noise_floor_db(x: np.ndarray, sr: int, win_s: float = 0.5) -> float:
     win = int(sr * win_s)
     if len(x) < win:
         return rms_db(x)
-    c = np.concatenate([[0.0], np.cumsum(np.square(x, dtype=np.float64))])
+    c = np.concatenate([[0.0], np.cumsum(_power(x))])
     starts = np.arange(0, len(x) - win + 1, max(1, win // 5))
     ms = (c[starts + win] - c[starts]) / win
     return to_db(float(np.sqrt(ms.min())))
@@ -296,22 +314,16 @@ def _limit_pass(x: np.ndarray, sr: int, ceiling_db: float,
     ceiling = 10 ** (ceiling_db / 20.0)
     blk = max(1, sr // 1000)
     nb = -(-len(x) // blk)
-    pad = np.zeros(nb * blk, dtype=np.float32)
-    pad[:len(x)] = x
-    peak = np.abs(pad).reshape(nb, blk).max(axis=1)
-    # Oversample only the blocks that could pass the ceiling between
-    # samples (in runs, with a few samples of context).
-    cand = peak * ISP_MARGIN > ceiling
-    if not cand.any():
-        return x, 0.0
-    for a, b in _runs(cand):
-        lo = max(0, a * blk - 32)
-        seg = np.abs(oversample(pad[lo:b * blk + 32]))
-        off = (a * blk - lo) * 4
-        seg = seg[off:off + (b - a) * blk * 4]
-        peak[a:b] = np.maximum(peak[a:b],
-                               seg.reshape(b - a, blk * 4).max(axis=1))
-    if float(peak.max()) <= ceiling:
+    # Stereo: one gain for both channels (linked — the image never
+    # moves), driven by the louder channel.
+    chans = [x[:, c] for c in range(x.shape[1])] if x.ndim == 2 else [x]
+    peak = None
+    for ch in chans:
+        p = _block_true_peaks(ch, nb, blk, ceiling)
+        if p is None:
+            continue
+        peak = p if peak is None else np.maximum(peak, p)
+    if peak is None or float(peak.max()) <= ceiling:
         return x, 0.0
     need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-12))
     la = max(1, int(round(lookahead_s * 1000)))
@@ -325,10 +337,33 @@ def _limit_pass(x: np.ndarray, sr: int, ceiling_db: float,
             g[i] = g[i - 1] + rel
     centers = (np.arange(nb) + 0.5) * blk
     gs = np.interp(np.arange(len(x)), centers, g).astype(np.float32)
+    if x.ndim == 2:
+        gs = gs[:, None]
     # Interpolation between blocks may leave a hair over: final clamp at
     # the sample level (true peak stays within a few hundredths of a dB).
     y = np.clip(x * gs, -ceiling, ceiling).astype(np.float32)
     return y, float(-to_db(float(g.min())))
+
+
+def _block_true_peaks(x: np.ndarray, nb: int, blk: int, ceiling: float):
+    """Per 1 ms block: the (4× oversampled where it matters) peak of one
+    channel; None when no block can reach the ceiling."""
+    pad = np.zeros(nb * blk, dtype=np.float32)
+    pad[:len(x)] = x
+    peak = np.abs(pad).reshape(nb, blk).max(axis=1)
+    # Oversample only the blocks that could pass the ceiling between
+    # samples (in runs, with a few samples of context).
+    cand = peak * ISP_MARGIN > ceiling
+    if not cand.any():
+        return None
+    for a, b in _runs(cand):
+        lo = max(0, a * blk - 32)
+        seg = np.abs(oversample(pad[lo:b * blk + 32]))
+        off = (a * blk - lo) * 4
+        seg = seg[off:off + (b - a) * blk * 4]
+        peak[a:b] = np.maximum(peak[a:b],
+                               seg.reshape(b - a, blk * 4).max(axis=1))
+    return peak
 
 
 # ---------------------------------------------------------------------------
@@ -345,10 +380,11 @@ class StreamMeter:
         self.sr = sr
         self.step = int(round(0.1 * sr))
         self._ir = k_weighting_ir(sr)
-        self._ctx = np.zeros(0)            # last input samples (K context)
-        self._tp_tail = np.zeros(0)        # last samples (true-peak context)
-        self._kw_rest = np.zeros(0)        # K-weighted samples < one step
-        self._x_rest = np.zeros(0)
+        # Internally (samples, channels); mono is one channel.
+        self._ctx = None                   # last input samples (K context)
+        self._tp_tail = None               # last samples (true-peak context)
+        self._kw_rest = None               # K-weighted energy < one step
+        self._x_rest = None                # power < one step
         self._kw_sums: List[float] = []
         self._x_sums: List[float] = []
         self.n = 0
@@ -357,28 +393,40 @@ class StreamMeter:
         self._tp = NEG_INF
 
     def add(self, x: np.ndarray) -> None:
-        x = np.asarray(x, dtype=np.float64).ravel()
+        """Mono samples (1-D) or (samples, channels)."""
+        x = np.asarray(x, dtype=np.float64)
+        x = x.reshape(-1, 1) if x.ndim == 1 else x
         if not len(x):
             return
+        ch = x.shape[1]
+        if self._ctx is None:
+            self._ctx = np.zeros((0, ch))
+            self._tp_tail = np.zeros((0, ch))
+            self._kw_rest = np.zeros(0)
+            self._x_rest = np.zeros(0)
         m = len(self._ir) - 1
-        pre = self._ctx[-m:] if m > 0 else np.zeros(0)
-        kw = fft_convolve(np.concatenate([pre, x]), self._ir)[len(pre):]
-        self._ctx = np.concatenate([pre, x])[-max(m, 1):]
+        pre = self._ctx[-m:] if m > 0 else np.zeros((0, ch))
+        joined = np.concatenate([pre, x])
+        kw = np.stack([fft_convolve(joined[:, c], self._ir)[len(pre):]
+                       for c in range(ch)], axis=1)
+        self._ctx = joined[-max(m, 1):]
         self.n += len(x)
-        self._sq += float(np.sum(x * x))
+        pw = np.mean(x * x, axis=1)            # = x² for mono
+        self._sq += float(np.sum(pw))
         self._peak = max(self._peak, float(np.max(np.abs(x))))
         seg = np.concatenate([self._tp_tail, x])
-        self._tp = max(self._tp, true_peak_db(seg))
+        self._tp = max(self._tp, true_peak_db(seg if ch > 1
+                                              else seg[:, 0]))
         self._tp_tail = x[-64:]
-        kw = np.concatenate([self._kw_rest, kw])
-        xs = np.concatenate([self._x_rest, x])
-        full = len(kw) // self.step * self.step
+        ke = np.concatenate([self._kw_rest, np.sum(kw * kw, axis=1)])
+        xs = np.concatenate([self._x_rest, pw])
+        full = len(ke) // self.step * self.step
         if full:
             self._kw_sums.extend(np.sum(
-                (kw[:full] ** 2).reshape(-1, self.step), axis=1).tolist())
+                ke[:full].reshape(-1, self.step), axis=1).tolist())
             self._x_sums.extend(np.sum(
-                (xs[:full] ** 2).reshape(-1, self.step), axis=1).tolist())
-        self._kw_rest = kw[full:]
+                xs[:full].reshape(-1, self.step), axis=1).tolist())
+        self._kw_rest = ke[full:]
         self._x_rest = xs[full:]
 
     def _windows(self, sums: np.ndarray, k: int) -> np.ndarray:

@@ -272,6 +272,12 @@ def apply_eq(x: np.ndarray, sr: int, eq: Dict[str, Any],
     ir = eq_ir(eq, sr)
     if ir is None:
         return np.asarray(x, dtype=np.float32)
+    if np.ndim(x) == 2:                     # stereo: per channel
+        cols = []
+        for c in range(np.shape(x)[1]):
+            ctx = None if context is None else np.asarray(context)[:, c]
+            cols.append(apply_eq(np.asarray(x)[:, c], sr, eq, ctx))
+        return np.stack(cols, axis=1).astype(np.float32)
     x = np.asarray(x, dtype=np.float64)
     pre = np.zeros(0) if context is None else \
         np.asarray(context, dtype=np.float64)[-(len(ir) - 1):] \

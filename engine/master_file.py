@@ -190,10 +190,13 @@ def master_existing(plan: MasterPlan, settings: Dict[str, Any],
                     include_music: bool = True, mp3: bool = False,
                     out_path: Optional[str] = None,
                     progress: Optional[Callable[[str, float], None]] = None,
-                    cancel: Optional[Callable[[], bool]] = None
+                    cancel: Optional[Callable[[], bool]] = None,
+                    channels: str = "auto"
                     ) -> MasterResult:
     """Write the mastered file (+ report, + MP3 copy when asked). On
-    cancel or error nothing is left behind."""
+    cancel or error nothing is left behind. ``channels`` (auto / mono /
+    stereo) applies to a rebuild; a whole-file master keeps the source's
+    channels."""
     say = progress or (lambda _t, _f: None)
     stop = cancel or (lambda: False)
     t0 = time.time()
@@ -203,7 +206,7 @@ def master_existing(plan: MasterPlan, settings: Dict[str, Any],
         if plan.method == METHOD_REBUILD:
             before, after, rep = _run_rebuild(plan, settings, app_root,
                                               loudness_cache, include_music,
-                                              tmp, say, stop)
+                                              tmp, say, stop, channels)
         else:
             before, after, rep = _run_whole(plan.source_path, settings, tmp,
                                             say, stop)
@@ -267,7 +270,7 @@ def mastered_entry(plan: MasterPlan, out: str, mp3_path: str,
 
 
 def _run_rebuild(plan, settings, app_root, loudness_cache, include_music,
-                 tmp, say, stop):
+                 tmp, say, stop, channels="auto"):
     import soundfile as sf
     from engine import audiobook_export as X
     sr = X.EXPORT_SR
@@ -276,15 +279,17 @@ def _run_rebuild(plan, settings, app_root, loudness_cache, include_music,
         chapters = [X.ExportChapter(_no_music(c.scene), c.title,
                                     c.speech_path, c.duration_s, c.entry)
                     for c in chapters]
+    nch = X.chapter_channels(chapters, channels, app_root)
     say("Measuring voices…", 0.0)
     segs = X.book_segments(chapters, settings, loudness_cache, stop)
     before_m, after_m = L.StreamMeter(sr), L.StreamMeter(sr)
     work = tempfile.mkdtemp(prefix="ss_master_")
-    sources = X.SourceCache(work, sr, X.ffmpeg_available())
+    sources = X.SourceCache(work, sr, X.ffmpeg_available(), nch)
     reports = []
-    gap = np.zeros(int(round(plan.silence_s * sr)), dtype=np.float32)
+    k = int(round(plan.silence_s * sr))
+    gap = np.zeros((k, 2) if nch == 2 else k, dtype=np.float32)
     try:
-        with sf.SoundFile(tmp, "w", samplerate=sr, channels=1,
+        with sf.SoundFile(tmp, "w", samplerate=sr, channels=nch,
                           subtype="PCM_24", format="WAV") as f:
             n = len(chapters)
             for i, ch in enumerate(chapters, 1):
@@ -294,7 +299,7 @@ def _run_rebuild(plan, settings, app_root, loudness_cache, include_music,
                     (i - 1) / n)
                 y, rep = X.render_final(ch, app_root, sr, settings,
                                         segs.get(ch.scene.id), index=i,
-                                        sources=sources)
+                                        sources=sources, channels=nch)
                 if i > 1 and len(gap):
                     f.write(gap)
                     after_m.add(gap)
@@ -312,8 +317,9 @@ def _run_rebuild(plan, settings, app_root, loudness_cache, include_music,
         shutil.rmtree(work, ignore_errors=True)
     say("Measuring the source…", 0.98)
     _meter_file(plan.source_path, before_m, stop)
-    return before_m.result(), after_m.result(), {"chapters": reports,
-                                                 "sample_rate": sr}
+    return before_m.result(), after_m.result(), {
+        "chapters": reports, "sample_rate": sr,
+        "channels": "stereo" if nch == 2 else "mono"}
 
 
 def _no_music(scene):
@@ -326,7 +332,8 @@ def _no_music(scene):
 
 
 def _blocks(path: str, chunk_s: float = CHUNK_S):
-    """Mono float64 chunks of a file (+ its sample rate first)."""
+    """float64 chunks of a file (+ its sample rate first): 1-D for a mono
+    file, (n, 2) for a stereo one (more channels: the first two)."""
     import soundfile as sf
     with sf.SoundFile(path) as f:
         sr = f.samplerate
@@ -336,7 +343,7 @@ def _blocks(path: str, chunk_s: float = CHUNK_S):
             x = f.read(n, dtype="float64", always_2d=True)
             if not len(x):
                 break
-            yield x.mean(axis=1)
+            yield x[:, :2] if x.shape[1] >= 2 else x[:, 0]
 
 
 def _meter_file(path: str, meter, stop) -> int:
@@ -363,6 +370,7 @@ def _run_whole(path, settings, tmp, say, stop):
     mode = preset_mode(settings)
     ceiling = float(settings.get("ceiling_db", -1.0))
     say("Measuring…", 0.02)
+    nch = _file_channels(path)
     before_m = L.StreamMeter(sr)
     eq_m = L.StreamMeter(sr) if eq is not None else before_m
     ctx = None
@@ -384,20 +392,26 @@ def _run_whole(path, settings, tmp, say, stop):
         if math.isfinite(level):
             gain_db = float(settings.get("target", -18.0)) - level
     after, gr = _write_whole(path, tmp, sr, eq, gain_db, ceiling, say, stop,
-                             total, 0.3, 0.65)
+                             total, 0.3, 0.65, nch)
     if mode is not None and gr > 0:
         moved = after["integrated" if mode == MODE_LUFS else "rms"] - \
             float(settings.get("target"))
         if abs(moved) > 0.5:            # the limiter pulled the level down
             gain_db -= moved
             after, gr = _write_whole(path, tmp, sr, eq, gain_db, ceiling,
-                                     say, stop, total, 0.65, 0.98)
+                                     say, stop, total, 0.65, 0.98, nch)
     return before, after, {"gain_db": gain_db, "limiter_db": gr,
-                           "sample_rate": sr}
+                           "sample_rate": sr,
+                           "channels": "stereo" if nch == 2 else "mono"}
+
+
+def _file_channels(path: str) -> int:
+    import soundfile as sf
+    return 2 if sf.info(path).channels >= 2 else 1
 
 
 def _write_whole(path, tmp, sr, eq, gain_db, ceiling, say, stop, total,
-                 f0, f1):
+                 f0, f1, nch=1):
     """EQ + gain + limiter, chunk by chunk with context on both sides of
     each join; returns (meters after, max gain reduction)."""
     import soundfile as sf
@@ -409,7 +423,8 @@ def _write_whole(path, tmp, sr, eq, gain_db, ceiling, say, stop, total,
     it = _blocks(path)
     next(it)
     ctx_in = None
-    prev_tail = np.zeros(0)
+    empty = np.zeros((0, 2) if nch == 2 else 0, np.float32)
+    prev_tail = empty
     cur = None
     done = 0.0
 
@@ -422,7 +437,7 @@ def _write_whole(path, tmp, sr, eq, gain_db, ceiling, say, stop, total,
 
     def flush(cur, nxt):
         nonlocal prev_tail, max_gr
-        ahead = nxt[:la] if nxt is not None else np.zeros(0, np.float32)
+        ahead = nxt[:la] if nxt is not None else empty
         seg = np.concatenate([prev_tail, cur, ahead]).astype(np.float32)
         lim, gr = L.true_peak_limit(seg, sr, ceiling)
         max_gr = max(max_gr, gr)
@@ -430,7 +445,7 @@ def _write_whole(path, tmp, sr, eq, gain_db, ceiling, say, stop, total,
         prev_tail = cur[-hist:]
         return out
 
-    with sf.SoundFile(tmp, "w", samplerate=sr, channels=1,
+    with sf.SoundFile(tmp, "w", samplerate=sr, channels=nch,
                       subtype="PCM_24", format="WAV") as f:
         for x in it:
             if stop():

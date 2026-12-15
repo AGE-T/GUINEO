@@ -279,6 +279,9 @@ class MasterFileDialog(QDialog):
         music, mp3 = self._music.isChecked(), self._mp3.isChecked()
         root, loud, sig, stop = self._app_root, self._loud, self._sig, \
             self._stop
+        # A rebuild follows the export's Channels choice.
+        from engine.audiobook_export import export_settings
+        channels = export_settings(self._project).get("channels", "auto")
         stop.clear()
         self._result = None
         self._set_busy(True)
@@ -287,7 +290,7 @@ class MasterFileDialog(QDialog):
             try:
                 res = master_existing(
                     plan, st, root, loudness_cache=loud,
-                    include_music=music, mp3=mp3,
+                    include_music=music, mp3=mp3, channels=channels,
                     progress=lambda t, f: sig.progress.emit(t, float(f)),
                     cancel=stop.is_set)
             except MasterCancelled:

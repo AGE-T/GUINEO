@@ -25,8 +25,9 @@ from PySide6.QtWidgets import (
 from engine.audiobook_export import (
     PROFILE_ACX, PROFILE_M4B, PROFILE_MP3, PROFILE_ORDER, PROFILE_SINGLE,
     PROFILES, ExportCancelled, ExportChapter, ExportOptions,
-    export_audiobook, export_folder, ffmpeg_available,
+    chapter_channels, export_audiobook, export_folder, ffmpeg_available,
 )
+from engine.music_mix import CHANNEL_LABELS, CHANNEL_MODES
 
 DIALOG_QSS = """
 QDialog#AudiobookExportDialog { background: #141414; }
@@ -152,7 +153,24 @@ class AudiobookExportDialog(QDialog):
         form.addRow(self._format_label, self._format)
         self._bitrate_label = QLabel("Bitrate")
         form.addRow(self._bitrate_label, self._bitrate)
+        # Channels (preset choice): Auto = stereo when the music is.
+        self._channels = QComboBox()
+        for m in CHANNEL_MODES:
+            self._channels.addItem(CHANNEL_LABELS[m], m)
+        self._channels.setCurrentIndex(max(0, self._channels.findData(
+            settings.get("channels", "auto"))))
+        self._channels_note = QLabel()
+        self._channels_note.setObjectName("Muted")
+        self._channels.currentIndexChanged.connect(self._sync_channels)
+        ch_row = QHBoxLayout()
+        ch_row.setContentsMargins(0, 0, 0, 0)
+        ch_row.addWidget(self._channels)
+        ch_row.addWidget(self._channels_note, 1)
+        ch_w = QWidget()
+        ch_w.setLayout(ch_row)
+        form.addRow("Channels", ch_w)
         root.addLayout(form)
+        self._sync_channels()
 
         # Chapters
         total = sum(c.duration_s for c in self._chapters)
@@ -261,14 +279,29 @@ class AudiobookExportDialog(QDialog):
             bitrate_kbps=int(self._bitrate.currentData() or
                              DEFAULT_BITRATE.get(prof, 96)),
             single_format=self._format.currentData() or "wav",
-            chapter_pause_s=self._pause, master=dict(self._master))
+            chapter_pause_s=self._pause, master=dict(self._master),
+            channels=self._channels.currentData() or "auto")
 
     def settings(self) -> Dict[str, Any]:
         o = self.options()
         return {"profile": o.profile, "book_title": o.book_title,
                 "author": o.author, "narrator": o.narrator, "year": o.year,
                 "cover_path": o.cover_path, "bitrate_kbps": o.bitrate_kbps,
-                "single_format": o.single_format}
+                "single_format": o.single_format, "channels": o.channels}
+
+    def _sync_channels(self) -> None:
+        """What this book will be: '→ stereo (the music is stereo)'."""
+        mode = self._channels.currentData() or "auto"
+        try:
+            n = chapter_channels(self._chapters, mode, self._app_root)
+        except Exception:                # noqa: BLE001
+            n = 1
+        why = ""
+        if mode == "auto":
+            why = (" (the music is stereo)" if n == 2
+                   else " (no stereo music)")
+        self._channels_note.setText("\u2192 {0}{1}".format(
+            "stereo" if n == 2 else "mono", why))
 
     @property
     def running(self) -> bool:

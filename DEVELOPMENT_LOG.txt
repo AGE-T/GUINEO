@@ -5983,3 +5983,23 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - A book.yaml a tisztítási beállításokat is megjegyzi; az újraimportálás
   ugyanígy alakítja át a forrást.
 - Tesztek: tests/test_book_sources.py (14).
+
+2026-12-15 — Mix & Master: sztereó zene
+- Az export ablakban új „Channels” választó: Auto (sztereó, ha a zene
+  sztereó — ez az alap) / Mono / Stereo. Mellette látszik, mi lesz a
+  könyv („→ stereo (the music is stereo)”). A projekt megjegyzi.
+- A hang mono marad és középen szól (mindkét oldalon ugyanaz); a zene
+  sztereóban szól, ahogy felvették. Mono zenefájl mindkét oldalra megy.
+- Mérés, limiter, EQ: mind kezeli a sztereót. A limiter a két oldalt
+  együtt halkítja (a hangkép nem mozdul). A mono út bitre azonos maradt.
+- A szintmérés a szabvány szerint összeadja a két csatornát: középre
+  tett hang sztereóban +3 LU-t mér (a lejátszók/platformok is így
+  mérik). Az RMS (Audiobook/ACX preset) mono és sztereó esetén azonos.
+- M4B, MP3, ACX, egyfájlos WAV/MP3 és a „Master…” újraépítés is
+  sztereót ír; a „Master…” egész fájlon megtartja a forrás csatornáit.
+  Az előnézet azt szólaltatja meg, amit az export készít; a meglévő
+  mono előnézet-cache érvényes marad.
+- Generálás, Long, batch, Combine nem változott.
+- Próba: S01 hang + Brisa de Tarde (sztereó mp3): M4B 48 kHz 2 csatorna,
+  RMS −20,07 dB, TP −3,10 dB az AAC után.
+- Tesztek: tests/test_stereo_mix.py (19).

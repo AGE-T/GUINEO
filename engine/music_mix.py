@@ -320,30 +320,81 @@ def _resample(x, sr_in: int, sr_out: int):
     import numpy as np
     if sr_in == sr_out or not len(x):
         return np.asarray(x, dtype=np.float32)
+    if np.ndim(x) == 2:
+        return np.stack([_resample(x[:, c], sr_in, sr_out)
+                         for c in range(x.shape[1])], axis=1)
     n_out = int(round(len(x) * sr_out / float(sr_in)))
     t = np.arange(n_out) * (sr_in / float(sr_out))
     return np.interp(t, np.arange(len(x)), x).astype(np.float32)
 
 
 def _read_mono(path: str, start_s: float, dur_s: float):
+    return _read(path, start_s, dur_s, 1)
+
+
+def _read(path: str, start_s: float, dur_s: float, channels: int = 1):
+    """Samples at the file's rate: 1-D mono (a stereo file is averaged)
+    or, with ``channels`` = 2, (n, 2) — a mono file goes to both sides."""
     import numpy as np
     import soundfile as sf
     with sf.SoundFile(path) as f:
         sr = f.samplerate
         start = max(0, int(round(start_s * sr)))
         if start >= f.frames:
-            return np.zeros(0, dtype=np.float32), sr
+            shape = (0, 2) if channels == 2 else 0
+            return np.zeros(shape, dtype=np.float32), sr
         f.seek(start)
         data = f.read(max(0, int(round(dur_s * sr))), dtype="float32",
                       always_2d=True)
+    if channels == 2:
+        if data.shape[1] == 1:
+            data = np.repeat(data, 2, axis=1)
+        elif data.shape[1] > 2:
+            data = data[:, :2]
+        return np.ascontiguousarray(data, dtype=np.float32), sr
     mono = data.mean(axis=1) if data.shape[1] > 1 else data[:, 0]
     return mono.astype(np.float32), sr
 
 
+def file_channels(path: str) -> int:
+    """Channel count of an audio file (0 when it cannot be read)."""
+    try:
+        import soundfile as sf
+        return int(sf.info(path).channels)
+    except Exception:                      # noqa: BLE001
+        return 0
+
+
+CHANNELS_AUTO = "auto"
+CHANNELS_MONO = "mono"
+CHANNELS_STEREO = "stereo"
+CHANNEL_MODES = (CHANNELS_AUTO, CHANNELS_MONO, CHANNELS_STEREO)
+CHANNEL_LABELS = {
+    CHANNELS_AUTO: "Auto \u2014 stereo when the music is stereo",
+    CHANNELS_MONO: "Mono",
+    CHANNELS_STEREO: "Stereo"}
+
+
+def resolve_channels(mode: str, tracks: Sequence[Optional[Dict[str, Any]]],
+                     app_root: str) -> int:
+    """1 or 2. Auto = 2 when any music clip used is a stereo file (the
+    voice is mono and stays in the centre either way)."""
+    if mode == CHANNELS_STEREO:
+        return 2
+    if mode == CHANNELS_MONO:
+        return 1
+    for t in tracks:
+        for c in clips_of(SimpleTrack(t)) if t else []:
+            if file_channels(abs_path(app_root, c.get("path", ""))) >= 2:
+                return 2
+    return 1
+
+
 def _clip_audio(clip: Dict[str, Any], app_root: str, rel_from: float,
-                dur: float, out_sr: int):
+                dur: float, out_sr: int, channels: int = 1):
     """``dur`` seconds of the clip's audio starting ``rel_from`` seconds
-    into the clip (looping when asked), mono at ``out_sr``."""
+    into the clip (looping when asked), at ``out_sr`` — 1-D mono or
+    (n, 2) stereo."""
     import numpy as np
     path = abs_path(app_root, clip.get("path", ""))
     in_s = float(clip.get("in_s", 0.0))
@@ -354,7 +405,7 @@ def _clip_audio(clip: Dict[str, Any], app_root: str, rel_from: float,
         if pos >= src_len:
             break
         take = min(left, src_len - pos)
-        data, sr = _read_mono(path, in_s + pos, take)
+        data, sr = _read(path, in_s + pos, take, channels)
         data = _resample(data, sr, out_sr)
         if not len(data):
             break
@@ -363,7 +414,8 @@ def _clip_audio(clip: Dict[str, Any], app_root: str, rel_from: float,
         left -= take
         if not clip.get("loop"):
             break
-    out = np.zeros(int(round(dur * out_sr)), dtype=np.float32)
+    n = int(round(dur * out_sr))
+    out = np.zeros((n, 2) if channels == 2 else n, dtype=np.float32)
     if pieces:
         cat = np.concatenate(pieces)[:len(out)]
         out[:len(cat)] = cat
@@ -396,7 +448,9 @@ def safety_limit(x, sr: int, ceiling: float = LIMIT_CEILING,
     blk = max(1, sr // 1000)
     nb = -(-len(x) // blk)
     pad = np.zeros(nb * blk, dtype=np.float32)
-    pad[:len(x)] = np.abs(x)
+    # Stereo: linked — one gain from the louder channel.
+    pad[:len(x)] = np.max(np.abs(x), axis=1) if np.ndim(x) == 2 \
+        else np.abs(x)
     peak = pad.reshape(nb, blk).max(axis=1)
     need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-9))
     need = np.minimum(need, np.concatenate([need[1:], [1.0]]))  # look-ahead
@@ -408,6 +462,8 @@ def safety_limit(x, sr: int, ceiling: float = LIMIT_CEILING,
             g[i] = g[i - 1] + rel
     centers = (np.arange(nb) + 0.5) * blk
     gs = np.interp(np.arange(len(x)), centers, g).astype(np.float32)
+    if np.ndim(x) == 2:
+        gs = gs[:, None]
     y = np.clip(x * gs, -ceiling, ceiling).astype(np.float32)
     return y, True
 
@@ -418,8 +474,12 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
                    with_music: bool = True,
                    speech_segments: Optional[Sequence[Tuple[float, float,
                                                             float]]] = None,
-                   limit: bool = True) -> Tuple[Any, Dict[str, Any]]:
-    """Mono mix of one chapter for [start_s, start_s + dur_s).
+                   limit: bool = True,
+                   channels: int = 1) -> Tuple[Any, Dict[str, Any]]:
+    """Mix of one chapter for [start_s, start_s + dur_s): mono (1-D), or
+    with ``channels`` = 2 stereo (n, 2) — the voice in the centre (the
+    same signal on both sides), the music as recorded (a mono music file
+    on both sides).
 
     Speech is resampled and, when ``speech_segments`` (start, end, dB —
     the T3 voice balance) are given, levelled; otherwise unchanged.
@@ -430,7 +490,8 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
     import numpy as np
     dur_s = max(0.0, min(dur_s, speech_s - start_s))
     n = int(round(dur_s * out_sr))
-    out = np.zeros(n, dtype=np.float32)
+    stereo = channels == 2
+    out = np.zeros((n, 2) if stereo else n, dtype=np.float32)
     report = {"limiter": False, "clips": 0, "speech_over": False}
     if n == 0:
         return out, report
@@ -450,7 +511,11 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
         body = _resample(sp[int(round(lead * sr)):
                             int(round(lead * sr)) + int(round(dur_s * sr))],
                          sr, out_sr)
-        out[:min(n, len(body))] += body[:n]
+        k = min(n, len(body))
+        if stereo:
+            out[:k] += body[:k, None]
+        else:
+            out[:k] += body[:k]
         speech_peak = float(np.max(np.abs(body))) if len(body) else 0.0
     clips = clips_of(SimpleTrack(track)) if track else []
     if with_music and clips:
@@ -474,12 +539,14 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
             a, b = max(c0, start_s), min(c1, start_s + dur_s)
             if b <= a:
                 continue
-            seg = _clip_audio(c, app_root, a - c0, b - a, out_sr)
-            seg *= _fade_envelope(c, a - c0, len(seg), out_sr)
+            seg = _clip_audio(c, app_root, a - c0, b - a, out_sr, channels)
+            env = _fade_envelope(c, a - c0, len(seg), out_sr)
+            seg *= env[:, None] if stereo else env
             seg *= base * 10 ** (float(c.get("gain_db", 0.0)) / 20.0)
             i0 = int(round((a - start_s) * out_sr))
             i1 = min(n, i0 + len(seg))
-            out[i0:i1] += seg[:i1 - i0] * duck_lin[i0:i1]
+            dl = duck_lin[i0:i1]
+            out[i0:i1] += seg[:i1 - i0] * (dl[:, None] if stereo else dl)
             report["clips"] += 1
     acted = False
     if limit:
@@ -524,18 +591,21 @@ def render_preview_file(speech_path: Optional[str], speech_s: float,
                         track: Optional[Dict[str, Any]], app_root: str,
                         cache_dir: str,
                         speech_segments: Optional[Sequence] = None,
-                        master: Optional[Dict[str, Any]] = None
+                        master: Optional[Dict[str, Any]] = None,
+                        channels: int = 1
                         ) -> Tuple[str, Dict[str, Any]]:
-    """The whole chapter mixed into ``cache_dir/<key>.wav`` (48 kHz mono,
-    16-bit), reused while speech, track, voice balance and master
+    """The whole chapter mixed into ``cache_dir/<key>.wav`` (48 kHz mono
+    or stereo, 16-bit), reused while speech, track, voice balance and master
     settings are unchanged (the report is kept next to it). With
     ``master`` the T3 chain finishes it (target + true-peak limiter).
     Older previews beyond :data:`PREVIEW_KEEP` are removed."""
     import json
     import soundfile as sf
     os.makedirs(cache_dir, exist_ok=True)
-    key = preview_key(speech_path, speech_s, track,
-                      [list(speech_segments or []), master])
+    extra = [list(speech_segments or []), master]
+    if channels == 2:                 # mono keys stay as they were
+        extra.append("stereo")
+    key = preview_key(speech_path, speech_s, track, extra)
     dest = os.path.join(cache_dir, key + ".wav")
     meta = dest + ".json"
     if os.path.exists(dest):
@@ -551,7 +621,7 @@ def render_preview_file(speech_path: Optional[str], speech_s: float,
     y, report = render_chapter(speech_path, speech_s, track, app_root,
                                0.0, speech_s,
                                speech_segments=speech_segments,
-                               limit=master is None)
+                               limit=master is None, channels=channels)
     if master is not None:
         from engine.mastering import master_finish
         y, mreport = master_finish(y, PREVIEW_SR, master)

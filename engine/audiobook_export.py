@@ -121,6 +121,10 @@ class ExportOptions:
     single_format: str = "wav"            # "wav" | "mp3"
     chapter_pause_s: float = 2.0
     master: Dict[str, Any] = field(default_factory=dict)
+    # "auto" / "mono" / "stereo" (music_mix.CHANNEL_MODES); the export
+    # resolves it once into ``n_channels`` (1 or 2).
+    channels: str = "auto"
+    n_channels: int = 0
 
 
 @dataclass
@@ -138,7 +142,7 @@ class ExportResult:
 # Names and folders
 # ---------------------------------------------------------------------------
 EXPORT_KEYS = ("profile", "author", "narrator", "year", "cover_path",
-               "bitrate_kbps", "single_format", "book_title")
+               "bitrate_kbps", "single_format", "book_title", "channels")
 
 
 def export_settings(project) -> Dict[str, Any]:
@@ -150,7 +154,7 @@ def export_settings(project) -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "profile": PROFILE_M4B, "author": "", "narrator": "", "year": "",
         "cover_path": "", "bitrate_kbps": 96, "single_format": "wav",
-        "book_title": ""}
+        "book_title": "", "channels": "auto"}
     for k in EXPORT_KEYS:
         if k in raw and raw[k] is not None:
             out[k] = raw[k]
@@ -162,6 +166,9 @@ def export_settings(project) -> Dict[str, Any]:
         out["bitrate_kbps"] = 96
     if out["single_format"] not in ("wav", "mp3"):
         out["single_format"] = "wav"
+    from engine.music_mix import CHANNEL_MODES
+    if out["channels"] not in CHANNEL_MODES:
+        out["channels"] = "auto"
     if not out["book_title"]:
         out["book_title"] = getattr(project, "name", "") or "Audiobook"
     return out
@@ -243,6 +250,14 @@ def _track_for(ch: ExportChapter) -> Optional[Dict[str, Any]]:
     return t
 
 
+def chapter_channels(chapters: Sequence[ExportChapter], mode: str,
+                     app_root: str) -> int:
+    """1 or 2 for the whole book (one format for every file)."""
+    from engine.music_mix import resolve_channels
+    return resolve_channels(mode, [_track_for(c) for c in chapters],
+                            app_root)
+
+
 def room_tone(n: int, db: float = ROOM_TONE_DB, seed: int = 0) -> np.ndarray:
     """Quiet pink-ish noise at ``db`` RMS (deterministic)."""
     if n <= 0:
@@ -281,17 +296,21 @@ class SourceCache:
     preview's linear interpolation is never used for an export. Without
     FFmpeg the sources are used as they are."""
 
-    def __init__(self, work_dir: str, sr: int, use_ffmpeg: bool):
+    def __init__(self, work_dir: str, sr: int, use_ffmpeg: bool,
+                 music_channels: int = 1):
         self.dir = work_dir
         self.sr = sr
         self.use = use_ffmpeg
+        # The voice is always converted to mono; the music keeps its
+        # stereo for a stereo export.
+        self.music_channels = music_channels
         self._music: Dict[str, str] = {}
         os.makedirs(work_dir, exist_ok=True)
 
-    def _convert(self, src: str, name: str) -> str:
+    def _convert(self, src: str, name: str, channels: int = 1) -> str:
         dst = os.path.join(self.dir, name)
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-               "-i", src, "-ac", "1", "-ar", str(self.sr)]
+               "-i", src, "-ac", str(channels), "-ar", str(self.sr)]
         if soxr_available():
             cmd += ["-af", "aresample=resampler=soxr:precision=28"]
         cmd += ["-c:a", "pcm_f32le", dst]
@@ -323,7 +342,8 @@ class SourceCache:
             src = abs_path(app_root, c.get("path", ""))
             if src not in self._music:
                 self._music[src] = self._convert(
-                    src, "music_{0}.wav".format(len(self._music) + 1))
+                    src, "music_{0}.wav".format(len(self._music) + 1),
+                    self.music_channels)
             c["path"] = self._music[src]
         return track
 
@@ -334,8 +354,9 @@ class SourceCache:
 def render_final(ch: ExportChapter, app_root: str, sr: int,
                  master: Dict[str, Any], segments=None,
                  acx: bool = False, index: int = 0,
-                 sources: Optional[SourceCache] = None):
-    """The finished chapter (mono float32) and its master report."""
+                 sources: Optional[SourceCache] = None, channels: int = 1):
+    """The finished chapter (float32; 1-D mono or (n, 2) stereo) and its
+    master report."""
     speech, track = ch.speech_path, _track_for(ch)
     if sources is not None:
         speech = sources.speech(speech)
@@ -343,7 +364,8 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
     try:
         y, _ = render_chapter(speech, ch.duration_s, track, app_root, 0.0,
                               ch.duration_s, out_sr=sr,
-                              speech_segments=segments, limit=False)
+                              speech_segments=segments, limit=False,
+                              channels=channels)
     finally:
         if sources is not None:
             sources.release_speech()
@@ -351,9 +373,11 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
     if acx:
         head = int(round(ACX_HEAD_S * sr))
         tail = int(round(ACX_TAIL_S * sr))
-        body = np.concatenate([np.zeros(head, np.float32), y,
-                               np.zeros(tail, np.float32)])
-        body = body + room_tone(len(body), seed=index)
+        shape = (lambda k: (k, 2)) if np.ndim(y) == 2 else (lambda k: k)
+        body = np.concatenate([np.zeros(shape(head), np.float32), y,
+                               np.zeros(shape(tail), np.float32)])
+        tone = room_tone(len(body), seed=index)
+        body = body + (tone[:, None] if np.ndim(y) == 2 else tone)
         y = body.astype(np.float32)
         report["after"] = L.measure(y, sr)
         from engine.mastering import checks
@@ -362,21 +386,25 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
 
 
 def to_pcm16(y: np.ndarray) -> bytes:
-    return (np.clip(y, -1.0, 32767 / 32768.0) * 32768.0).astype(
-        "<i2").tobytes()
+    """16-bit little-endian; a (n, 2) array comes out interleaved."""
+    return np.ascontiguousarray(
+        (np.clip(y, -1.0, 32767 / 32768.0) * 32768.0).astype("<i2")
+    ).tobytes()
 
 
 # ---------------------------------------------------------------------------
 # FFmpeg
 # ---------------------------------------------------------------------------
 class _Encoder:
-    """FFmpeg reading 16-bit mono PCM from stdin; stderr goes to a temp
-    file (never a pipe that could fill up and block)."""
+    """FFmpeg reading 16-bit PCM (mono, or interleaved stereo) from
+    stdin; stderr goes to a temp file (never a pipe that could fill up
+    and block)."""
 
-    def __init__(self, args: List[str], sr: int):
+    def __init__(self, args: List[str], sr: int, channels: int = 1):
         self._err = tempfile.TemporaryFile()
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-               "-f", "s16le", "-ar", str(sr), "-ac", "1", "-i", "pipe:0"]
+               "-f", "s16le", "-ar", str(sr), "-ac", str(channels),
+               "-i", "pipe:0"]
         cmd += args
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
@@ -491,6 +519,10 @@ def export_audiobook(chapters: Sequence[ExportChapter], opts: ExportOptions,
             opts.master = dict(opts.master)
             opts.master["ceiling_db"] = float(
                 opts.master.get("ceiling_db", -1.0)) - margin
+        import copy as _copy2
+        opts = _copy2.copy(opts)
+        opts.n_channels = opts.n_channels or chapter_channels(
+            chapters, opts.channels, app_root)
         say("Measuring voices…", 0.0)
         segs = book_segments(chapters, opts.master, loudness_cache, stop)
         runner = {PROFILE_M4B: _export_m4b, PROFILE_ACX: _export_per_chapter,
@@ -498,7 +530,7 @@ def export_audiobook(chapters: Sequence[ExportChapter], opts: ExportOptions,
                   PROFILE_SINGLE: _export_single}[prof]
         sr = ACX_SR if prof == PROFILE_ACX else EXPORT_SR
         sources = SourceCache(os.path.join(folder, ".work"), sr,
-                              ffmpeg_available())
+                              ffmpeg_available(), opts.n_channels)
         try:
             files, reports = runner(chapters, opts, app_root, segs, folder,
                                     say, stop, sources)
@@ -511,7 +543,7 @@ def export_audiobook(chapters: Sequence[ExportChapter], opts: ExportOptions,
                     raise ExportCancelled()
                 say("Checking {0}\u2026".format(os.path.basename(f)),
                     0.99)
-                tp = decoded_peak(f)
+                tp = decoded_peak(f, channels=opts.n_channels)
                 encoded.append({
                     "file": os.path.basename(f), "true_peak_db": tp,
                     "ok": tp is None or tp <= user_ceiling + 0.05})
@@ -532,28 +564,32 @@ def export_audiobook(chapters: Sequence[ExportChapter], opts: ExportOptions,
                         seconds=time.time() - t_start, encoded=encoded)
 
 
-def decoded_peak(path: str, chunk_s: float = 30.0) -> Optional[float]:
+def decoded_peak(path: str, chunk_s: float = 30.0,
+                 channels: int = 1) -> Optional[float]:
     """True peak (dBTP) of an encoded file, decoded by FFmpeg and measured
-    in chunks so a whole book never sits in memory. None if FFmpeg could
-    not decode it."""
+    in chunks so a whole book never sits in memory (stereo: the louder
+    channel, never a downmix). None if FFmpeg could not decode it."""
     from engine.loudness import true_peak_db
     sr = 48000
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", path,
-           "-map", "0:a:0", "-ac", "1", "-ar", str(sr), "-f", "f32le",
-           "pipe:1"]
+           "-map", "0:a:0", "-ac", str(channels), "-ar", str(sr), "-f",
+           "f32le", "pipe:1"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL,
                             creationflags=getattr(subprocess,
                                                   "CREATE_NO_WINDOW", 0))
     best = float("-inf")
-    n = int(chunk_s * sr) * 4
-    tail = np.zeros(0, dtype=np.float32)
+    frame = 4 * channels
+    n = int(chunk_s * sr) * frame
+    tail = np.zeros((0, channels) if channels > 1 else 0, dtype=np.float32)
     try:
         while True:
             buf = proc.stdout.read(n)
             if not buf:
                 break
-            x = np.frombuffer(buf[:len(buf) // 4 * 4], dtype="<f4")
+            x = np.frombuffer(buf[:len(buf) // frame * frame], dtype="<f4")
+            if channels > 1:
+                x = x.reshape(-1, channels)
             seg = np.concatenate([tail, x])
             if len(seg):
                 best = max(best, true_peak_db(seg.astype(np.float64)))
@@ -593,7 +629,8 @@ def _export_per_chapter(chapters, opts, app_root, segs, folder, say, stop,
         say("Chapter {0} / {1}: {2}".format(i, n, title), (i - 1) / n)
         y, rep = render_final(ch, app_root, sr, opts.master,
                               segs.get(ch.scene.id), acx=acx, index=i,
-                              sources=sources)
+                              sources=sources,
+                              channels=opts.n_channels or 1)
         if acx and len(y) / sr > ACX_MAX_MINUTES * 60:
             rep.setdefault("checks", []).append(
                 ("Length ≤ 120 min", False,
@@ -609,7 +646,7 @@ def _export_per_chapter(chapters, opts, app_root, segs, folder, say, stop,
                  "-ar", str(sr)]
         args += _meta_args(opts, title, "{0}/{1}".format(i, n))
         args.append(path)
-        enc = _Encoder(args, sr)
+        enc = _Encoder(args, sr, opts.n_channels or 1)
         try:
             enc.write(y)
             enc.finish()
@@ -641,7 +678,9 @@ def _stream_book(chapters, opts, app_root, segs, write, say, stop, sr,
     """Render every chapter into ``write`` with the pauses between."""
     reports = []
     n = len(chapters)
-    pause = np.zeros(int(round(opts.chapter_pause_s * sr)), np.float32)
+    nch = opts.n_channels or 1
+    k = int(round(opts.chapter_pause_s * sr))
+    pause = np.zeros((k, 2) if nch == 2 else k, np.float32)
     for i, ch in enumerate(chapters, 1):
         if stop():
             raise ExportCancelled()
@@ -649,10 +688,13 @@ def _stream_book(chapters, opts, app_root, segs, write, say, stop, sr,
         say("Chapter {0} / {1}: {2}".format(i, n, title), (i - 1) / n)
         y, rep = render_final(ch, app_root, sr, opts.master,
                               segs.get(ch.scene.id), index=i,
-                              sources=sources)
+                              sources=sources, channels=nch)
         want = int(round(ch.duration_s * sr))
         if len(y) != want:                       # keep the marks exact
-            y = np.pad(y, (0, max(0, want - len(y))))[:want]
+            pad = ((0, max(0, want - len(y))),) + (((0, 0),)
+                                                   if np.ndim(y) == 2
+                                                   else ())
+            y = np.pad(y, pad)[:want]
         write(y)
         if i < n and len(pause):
             write(pause)
@@ -676,7 +718,7 @@ def _export_m4b(chapters, opts, app_root, segs, folder, say, stop,
         args += _cover_args(opts, 2)
     args += AAC_ARGS + ["-b:a", "{0}k".format(int(opts.bitrate_kbps)),
              "-movflags", "+faststart", "-f", "mp4", path]
-    enc = _Encoder(args, sr)
+    enc = _Encoder(args, sr, opts.n_channels or 1)
     try:
         reports = _stream_book(chapters, opts, app_root, segs, enc.write,
                                say, stop, sr, sources)
@@ -705,7 +747,7 @@ def _export_single(chapters, opts, app_root, segs, folder, say, stop,
         args = ["-c:a", "libmp3lame",
                 "-b:a", "{0}k".format(int(opts.bitrate_kbps))]
         args += _meta_args(opts, opts.book_title) + [path]
-        enc = _Encoder(args, sr)
+        enc = _Encoder(args, sr, opts.n_channels or 1)
         try:
             reports = _stream_book(chapters, opts, app_root, segs,
                                    enc.write, say, stop, sr, sources)
@@ -715,7 +757,8 @@ def _export_single(chapters, opts, app_root, segs, folder, say, stop,
             raise
     else:
         path = os.path.join(folder, base + ".wav")
-        with sf.SoundFile(path, "w", samplerate=sr, channels=1,
+        with sf.SoundFile(path, "w", samplerate=sr,
+                          channels=opts.n_channels or 1,
                           subtype="PCM_16", format="WAV") as f:
             reports = _stream_book(chapters, opts, app_root, segs,
                                    f.write, say, stop, sr, sources)
@@ -747,6 +790,7 @@ def _write_report(folder, opts, reports, files, seconds, encoded=None,
             "preset_label": PRESETS.get(opts.master.get("preset"),
                                         {}).get("label"),
             "master": opts.master, "chapter_pause_s": opts.chapter_pause_s,
+            "channels": "stereo" if opts.n_channels == 2 else "mono",
             "codec_margin_db": codec_margin(opts),
             "files": [os.path.basename(f) for f in files],
             "resampler": ("FFmpeg soxr" if ffmpeg_available()
@@ -761,7 +805,8 @@ def _write_report(folder, opts, reports, files, seconds, encoded=None,
     total = sum(r["duration_s"] for r in reports)
     lines = ["{0} — {1}".format(opts.book_title or "Book",
                                 PROFILES[opts.profile]["label"]),
-             "Preset: {0}".format(data["preset_label"] or "—"),
+             "Preset: {0}   Channels: {1}".format(
+                 data["preset_label"] or "—", data["channels"]),
              "Chapters: {0}   Total: {1}".format(
                  len(reports), _hms(total)), ""]
     for r in reports:
