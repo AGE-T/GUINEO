@@ -308,20 +308,24 @@ class MainWindow(QMainWindow):
         # P3.16: Side panel widths are now loaded from settings (previously
         # hardcoded to 400px). The saved values persist across restarts.
         # Falls back to 400 if no setting exists.
-        sidebar_w = self._settings_manager.get("window", "sidebar_width", 400)
-        control_w = self._settings_manager.get("window", "control_panel_width", 400)
-        SIDE_PANEL_WIDTH = sidebar_w
-        CONTROL_PANEL_WIDTH = control_w
+        #
+        # 2026-12-15: the side panels can be dragged wider in steps
+        # (440 → 500 → 600 → 700 → 800, SnapSplitter); the widths are
+        # saved when a drag ends and on close, and restored here.
+        from ui.widgets.snap_splitter import SnapSplitter, snap_width
+        sidebar_w = self._settings_manager.get("window", "sidebar_width", 440)
+        control_w = self._settings_manager.get("window", "control_panel_width", 440)
+        SIDE_PANEL_WIDTH = snap_width(sidebar_w)
+        CONTROL_PANEL_WIDTH = snap_width(control_w)
 
-        self._h_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._h_splitter = SnapSplitter()
         self._h_splitter.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._h_splitter.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self._h_splitter.setAutoFillBackground(False)
         self._h_splitter.setHandleWidth(6)
 
-        # Left sidebar: width from settings (previously fixed at 400).
+        # Left sidebar: width from settings, 440–800 in steps (drag).
         self._sidebar = ProjectSceneSidebar()
-        self._sidebar.setFixedWidth(SIDE_PANEL_WIDTH)
         self._h_splitter.addWidget(self._sidebar)
 
         # Editor: EXPANDING — absorbs all remaining horizontal space.
@@ -339,14 +343,14 @@ class MainWindow(QMainWindow):
         # recursion). The control_panel renders its own opaque background
         # via its stylesheet — no translucency needed.
         self._control_panel = ControlPanel()
-        self._control_panel.setFixedWidth(CONTROL_PANEL_WIDTH)
         self._h_splitter.addWidget(self._control_panel)
 
-        # Set initial sizes: side panels at their configured widths, editor gets the rest.
-        self._h_splitter.setSizes([SIDE_PANEL_WIDTH, 700, CONTROL_PANEL_WIDTH])
-        self._h_splitter.setStretchFactor(0, 0)  # sidebar doesn't stretch
-        self._h_splitter.setStretchFactor(1, 1)  # editor stretches (flexible)
-        self._h_splitter.setStretchFactor(2, 0)  # control panel doesn't stretch
+        # Side panels at their saved widths (the splitter keeps them —
+        # stretch 0 — and gives the editor the rest).
+        self._h_splitter.set_panel_widths(SIDE_PANEL_WIDTH,
+                                          CONTROL_PANEL_WIDTH)
+        self._h_splitter.panel_widths_changed.connect(
+            self._on_panel_widths_changed)
 
         main_layout.addWidget(self._h_splitter, 1)
 
@@ -9286,28 +9290,34 @@ class MainWindow(QMainWindow):
             "Scene ID: {0}\nScene name: {1}".format(scene_id, scene_name or "Unknown"))
 
     def _reset_layout(self) -> None:
-        """Reset the splitter sizes: symmetric 400px side panels, fluid editor."""
-        self._h_splitter.setSizes([400, 700, 400])
+        """Reset the layout: both side panels 440 px, fluid editor."""
+        from ui.widgets.snap_splitter import PANEL_DEFAULT_W
+        self._h_splitter.set_panel_widths(PANEL_DEFAULT_W, PANEL_DEFAULT_W)
         self.resize(1440, 900)
         self._save_layout()
 
+    def _on_panel_widths_changed(self, left: int, right: int) -> None:
+        """A panel drag ended: keep the widths right away (a crash
+        later must not lose them)."""
+        self._save_layout()
+
     def _save_layout(self) -> None:
-        """Save window geometry. Side panel widths are fixed (400px) via
-        setFixedWidth() and are NOT saved — only window size is persisted."""
+        """Save the window size and the chosen side panel widths."""
         if self._engine is None:
             return
         try:
             s = self._engine._settings
             s.set("window", "width", self.width())
             s.set("window", "height", self.height())
-            # Deliberately do NOT save sidebar_width / control_panel_width.
-            # The panels are fixed-width via setFixedWidth(400).
+            left, right = self._h_splitter.panel_widths()
+            s.set("window", "sidebar_width", int(left))
+            s.set("window", "control_panel_width", int(right))
         except Exception:
             pass
 
     def _restore_layout(self) -> None:
-        """Restore window geometry. Side panel widths are fixed (400px) via
-        setFixedWidth() and are NOT restored from saved settings."""
+        """Restore the window size; the side panel widths were applied
+        when the splitter was built (the splitter fits them on resize)."""
         if self._engine is None:
             return
         try:
@@ -9320,9 +9330,6 @@ class MainWindow(QMainWindow):
             if height < 600:
                 height = 900
             self.resize(width, height)
-            # Panels are fixed-width — just set splitter sizes for the editor
-            editor_w = max(200, width - 800 - 32 - 12)  # 2×400 panels + margins + handles
-            self._h_splitter.setSizes([400, editor_w, 400])
         except Exception:
             pass
 

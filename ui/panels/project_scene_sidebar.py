@@ -279,6 +279,25 @@ class _NavItemButton(QWidget):
 ROW_ACTION_BTN_PX = 28
 
 
+def _fit_scroll_content(scroll, container) -> None:
+    """Re-apply a scroll area's content size WITHOUT changing its width.
+
+    ``adjustSize()`` (used before 2026-12-15) shrank the content to its
+    size hint — narrower than the viewport — until the scroll area
+    stretched it back on the next layout pass. Every scene switch did it
+    twice (the active-row reveal), so the rows were laid out narrow and
+    wide again: the right-aligned icons visibly slid right-to-left. The
+    content keeps the viewport width here; only the height follows the
+    rows exactly as adjustSize() set it (the P3.34 panel sizing relies
+    on that)."""
+    width = scroll.viewport().width() if scroll is not None else 0
+    if width <= 0:
+        width = container.width()
+    height = container.sizeHint().height()
+    if container.width() != width or container.height() != height:
+        container.resize(width, height)
+
+
 class _SceneRow(QWidget):
     """A row in the Recents or Context list.
 
@@ -1584,7 +1603,7 @@ class Sidebar(QWidget):
             # scrollbar (e.g. 20 scenes: rows clipped at y≈153 in a 120px
             # viewport, barMax 0). adjustSize() re-applies the content's
             # proper size so the scrollbar range is computed correctly.
-            self._context_container.adjustSize()
+            _fit_scroll_content(self._context_scroll, self._context_container)
             self._context_scroll.updateGeometry()
             # P3.24: the CHARACTERS empty state must be actionable —
             # show a real "+ Add Character" button so the user
@@ -1700,7 +1719,7 @@ class Sidebar(QWidget):
         # P3.34 FIX (pre-existing): re-apply the content size so the
         # scrollbar range reflects the newly added rows (see the empty-
         # state branch above for the full rationale).
-        self._context_container.adjustSize()
+        _fit_scroll_content(self._context_scroll, self._context_container)
         self._context_scroll.updateGeometry()
         # P3.47 #1: scroll the active row into view.
         self._schedule_reveal_active()
@@ -1822,7 +1841,7 @@ class Sidebar(QWidget):
         self._scene_scroll.setMinimumHeight(desired)
         # Re-apply the content size so the scrollbar range matches the
         # new rows (see the docstring, point 1).
-        self._scene_container.adjustSize()
+        _fit_scroll_content(self._scene_scroll, self._scene_container)
         self._scene_scroll.updateGeometry()
         # The synchronous minimum application is swallowed by the
         # deleteLater reaping of the replaced rows — re-apply once the
@@ -1841,7 +1860,7 @@ class Sidebar(QWidget):
 
     def _deferred_recents_sync(self) -> None:
         """P3.34: second half of _sync_recents_content_size (deferred)."""
-        self._scene_container.adjustSize()
+        _fit_scroll_content(self._scene_scroll, self._scene_container)
         self._scene_scroll.updateGeometry()
 
     def _on_library_clicked(self, label: str) -> None:
@@ -1918,7 +1937,7 @@ class Sidebar(QWidget):
             row = self._find_row(layout, active)
             if row is None:
                 continue
-            container.adjustSize()
+            _fit_scroll_content(scroll, container)
             scroll.ensureWidgetVisible(row, 0, self._REVEAL_MARGIN)
 
     def _schedule_reveal_active(self) -> None:

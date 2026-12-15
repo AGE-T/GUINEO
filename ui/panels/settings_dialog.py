@@ -336,19 +336,21 @@ class SettingsDialog(QDialog):
         layout.addRow("Application Theme:", self._app_theme)
 
         self._sidebar_width = QSpinBox()
-        self._sidebar_width.setRange(150, 500)
+        self._sidebar_width.setRange(440, 800)
         self._sidebar_width.setSuffix(" px")
         self._sidebar_width.setToolTip(
-            "Width of the left sidebar panel.\n"
-            "Applied on next application startup.")
+            "Width of the left sidebar panel (440\u2013800 px, rounded to\n"
+            "440 / 500 / 600 / 700 / 800). You can also drag the panel's\n"
+            "edge. Applied on next application startup.")
         layout.addRow("Sidebar Width:", self._sidebar_width)
 
         self._control_width = QSpinBox()
-        self._control_width.setRange(250, 600)
+        self._control_width.setRange(440, 800)
         self._control_width.setSuffix(" px")
         self._control_width.setToolTip(
-            "Width of the right control panel.\n"
-            "Applied on next application startup.")
+            "Width of the right control panel (440\u2013800 px, rounded to\n"
+            "440 / 500 / 600 / 700 / 800). You can also drag the panel's\n"
+            "edge. Applied on next application startup.")
         layout.addRow("Control Panel Width:", self._control_width)
 
         # P3.16B AUDIT: "Collapse sidebar on startup" was DEAD — saved but
@@ -397,8 +399,8 @@ class SettingsDialog(QDialog):
         # Developer (P3.16B: _dev_startup removed — dead)
         # Appearance (P3.16B: _sidebar_collapsed removed — dead)
         self._app_theme.setCurrentText(s.get("application", "theme", "dark"))
-        self._sidebar_width.setValue(s.get("window", "sidebar_width", 280))
-        self._control_width.setValue(s.get("window", "control_panel_width", 360))
+        self._sidebar_width.setValue(s.get("window", "sidebar_width", 440))
+        self._control_width.setValue(s.get("window", "control_panel_width", 440))
 
     def _on_save(self) -> None:
         """Save all settings to disk."""
@@ -476,8 +478,8 @@ class SettingsDialog(QDialog):
                 "release_tensors_after_generation": True,
                 "model_precision": "bfloat16"})
             self._settings.set_section("window", {
-                "width": 1400, "height": 900, "sidebar_width": 280,
-                "control_panel_width": 360, "sidebar_collapsed": False,
+                "width": 1400, "height": 900, "sidebar_width": 440,
+                "control_panel_width": 440, "sidebar_collapsed": False,
                 "control_panel_collapsed": False})
             self._load_values()
             self.settings_changed.emit()

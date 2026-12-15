@@ -313,6 +313,13 @@ class _BlockGutterWidget(QWidget):
 
             # Block height in pixels — determines how much header text fits
             block_height = y_bottom - y_top
+            # Each row paints only inside its own band: a stacked row
+            # squeezed between its neighbours (two sentence blocks on one
+            # text line followed by a single blank line — the row gets
+            # less than MIN_ROW_HEIGHT) can never draw into the next one.
+            painter.save()
+            painter.setClipRect(QRect(0, y_top, gw, block_height + 1))
+            squeezed = block_height < self.MIN_ROW_HEIGHT
             # Minimum heights for each level of detail
             MIN_FOR_FULL = 60   # Block N + E: + S: + P:
             MIN_FOR_MEDIUM = 40  # Block N + E:
@@ -377,7 +384,9 @@ class _BlockGutterWidget(QWidget):
 
             # Header text — adapt detail level to block height
             gx = 8  # P3.15: consistent left padding (was 6)
-            gy = y_top
+            # A squeezed row uses a slightly smaller header that starts
+            # 1 px higher, so it stays readable inside the shorter band.
+            gy = y_top - 1 if squeezed else y_top
 
             # P3.45.6 Phase 4 — build the status text LADDER (most
             # informative → most compact) with the P3.45.1 semantics
@@ -419,7 +428,7 @@ class _BlockGutterWidget(QWidget):
                 status_candidates = [base_label] + (
                     [symbol] if symbol and symbol != base_label else [])
 
-            status_font = QFont("Segoe UI", 8)
+            status_font = QFont("Segoe UI", 7 if squeezed else 8)
             status_font.setBold(True)
             fm_status = QFontMetrics(status_font)
             label_rect, status_rect, pill_rect, status_text = \
@@ -430,7 +439,7 @@ class _BlockGutterWidget(QWidget):
                         text, Qt.TextElideMode.ElideRight, budget))
 
             # Block number (always shown) — P3.15: clear, bold
-            num_font = QFont("Segoe UI", 9)
+            num_font = QFont("Segoe UI", 8 if squeezed else 9)
             num_font.setBold(True)
             painter.setFont(num_font)
             painter.setPen(
@@ -565,6 +574,7 @@ class _BlockGutterWidget(QWidget):
                 flash = QColor(Palette.ACCENT)
                 flash.setAlpha(int(90 * editor._flash_alpha))
                 painter.fillRect(QRect(0, y_top, gw, y_bottom - y_top), flash)
+            painter.restore()
 
         painter.end()
 

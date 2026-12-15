@@ -41,6 +41,17 @@ def _muted(text: str) -> QLabel:
     return lab
 
 
+TABLE_ROW_H = 36
+TABLE_EDITOR_QSS = """
+QTableWidget QLineEdit {
+    padding: 2px 6px; margin: 0px; border-radius: 3px; min-height: 0px;
+}
+QTableWidget QComboBox {
+    padding: 2px 6px; margin: 0px 4px; border-radius: 3px; min-height: 24px;
+}
+"""
+
+
 def _match_combo(current: str = MATCH_START) -> QComboBox:
     combo = QComboBox()
     for m in MATCH_MODES:
@@ -161,10 +172,19 @@ class _EntryTable(QWidget):
         hdr = self.table.horizontalHeader()
         hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(0, 140)
         self.table.verticalHeader().setVisible(False)
+        # Rows tall enough for an editor, and compact editors inside the
+        # cells: the theme's input padding (6px 8px) and rounding squeezed
+        # the cell editor and the Match combo into a thin pill whose text
+        # was cut off (user report 2026-12-15).
+        self.table.verticalHeader().setDefaultSectionSize(TABLE_ROW_H)
+        self.table.setStyleSheet(TABLE_EDITOR_QSS)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        fm = _match_combo().fontMetrics()
+        self.table.setColumnWidth(2, max(
+            fm.horizontalAdvance(MATCH_LABELS[m]) for m in MATCH_MODES) + 96)
         self.table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
         v.addWidget(self.table, 1)

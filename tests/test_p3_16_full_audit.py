@@ -111,7 +111,9 @@ class TestPanelWidthsFromSettings(unittest.TestCase):
         """Control panel must use CONTROL_PANEL_WIDTH, not SIDE_PANEL_WIDTH."""
         with open(os.path.join(_ROOT, "ui/main_window.py"), encoding="utf-8") as f:
             src = f.read()
-        self.assertIn("self._control_panel.setFixedWidth(CONTROL_PANEL_WIDTH)", src)
+        # 2026-12-15: the widths go to the SnapSplitter (drag in steps).
+        self.assertRegex(
+            src, r"set_panel_widths\(SIDE_PANEL_WIDTH,\s*CONTROL_PANEL_WIDTH\)")
 
 
 # ===========================================================================
@@ -162,32 +164,32 @@ class TestSettingsDialogLoadSave(unittest.TestCase):
     def test_dialog_loads_sidebar_width(self):
         """Sidebar width must load into the Appearance tab's spinbox."""
         from ui.panels.settings_dialog import SettingsDialog
-        self.sm.set("window", "sidebar_width", 350)
+        self.sm.set("window", "sidebar_width", 600)
         dlg = SettingsDialog(self.sm, None)
-        self.assertEqual(dlg._sidebar_width.value(), 350)
+        self.assertEqual(dlg._sidebar_width.value(), 600)
 
     def test_dialog_saves_sidebar_width(self):
         """Sidebar width must save from the Appearance tab's spinbox."""
         from ui.panels.settings_dialog import SettingsDialog
         dlg = SettingsDialog(self.sm, None)
-        dlg._sidebar_width.setValue(350)
+        dlg._sidebar_width.setValue(600)
         dlg._on_save()
-        self.assertEqual(self.sm.get("window", "sidebar_width"), 350)
+        self.assertEqual(self.sm.get("window", "sidebar_width"), 600)
 
     def test_dialog_loads_control_panel_width(self):
         """Control panel width must load."""
         from ui.panels.settings_dialog import SettingsDialog
-        self.sm.set("window", "control_panel_width", 450)
+        self.sm.set("window", "control_panel_width", 500)
         dlg = SettingsDialog(self.sm, None)
-        self.assertEqual(dlg._control_width.value(), 450)
+        self.assertEqual(dlg._control_width.value(), 500)
 
     def test_dialog_saves_control_panel_width(self):
         """Control panel width must save."""
         from ui.panels.settings_dialog import SettingsDialog
         dlg = SettingsDialog(self.sm, None)
-        dlg._control_width.setValue(450)
+        dlg._control_width.setValue(500)
         dlg._on_save()
-        self.assertEqual(self.sm.get("window", "control_panel_width"), 450)
+        self.assertEqual(self.sm.get("window", "control_panel_width"), 500)
 
     def test_dialog_loads_concatenate_silence(self):
         """Dialogue Silence must load."""
@@ -258,13 +260,13 @@ class TestFullDialogPersistenceRoundTrip(unittest.TestCase):
 
     def test_sidebar_width_round_trip(self):
         self._round_trip(
-            lambda dlg: dlg._sidebar_width.setValue(350),
-            ("window", "sidebar_width"), 350)
+            lambda dlg: dlg._sidebar_width.setValue(600),
+            ("window", "sidebar_width"), 600)
 
     def test_control_panel_width_round_trip(self):
         self._round_trip(
-            lambda dlg: dlg._control_width.setValue(450),
-            ("window", "control_panel_width"), 450)
+            lambda dlg: dlg._control_width.setValue(500),
+            ("window", "control_panel_width"), 500)
 
     def test_concat_silence_round_trip(self):
         self._round_trip(

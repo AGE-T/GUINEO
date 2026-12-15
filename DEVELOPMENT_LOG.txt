@@ -6003,3 +6003,26 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Próba: S01 hang + Brisa de Tarde (sztereó mp3): M4B 48 kHz 2 csatorna,
   RMS −20,07 dB, TP −3,10 dB az AAC után.
 - Tesztek: tests/test_stereo_mix.py (19).
+
+2026-12-15 — Panelszélesség, jelenetlista-mocorgás, blokkcímke, szótártáblázat
+- Bal és jobb panel: az elválasztót egérrel befelé húzva lépésekben
+  szélesíthető: 440 → 500 → 600 → 700 → 800 px. Dupla kattintás az
+  elválasztón: vissza 440-re. A szélességet a húzás végén és bezáráskor
+  elmenti, induláskor visszaállítja. Ha az ablak túl keskeny, a panelek
+  ideiglenesen keskenyebbek (a szerkesztő legalább 360 px marad), és a
+  választott szélesség visszajön, amikor az ablak újra nagyobb.
+  (ui/widgets/snap_splitter.py; a Beállítások ablak mezői 440–800.)
+- Jelenetlista: jelenetváltáskor a lista elemei jobbról balra
+  „mocorogtak”. Ok: az aktív sorhoz görgetés adjustSize()-zal egy
+  pillanatra összehúzta a listát (386 → 368 px), majd visszafeszült —
+  váltásonként kétszer. Most a lista szélessége nem változik, csak a
+  magassága igazodik (4 váltás alatt 16 szélességváltás → 0).
+- Blokkcímke (B9): ha két mondatblokk egy sorban kezdődik, és utána csak
+  egy üres sor jön, a második címkének kevesebb hely jut, mint egy
+  címkesor — a betűi belelógtak a következő blokkéba. Most a szűk sor
+  kicsit kisebb betűvel, a saját sávjába vágva rajzolódik.
+- Kiejtési szótár táblázata: szerkesztéskor a cellák mezői és a „Match”
+  lenyíló összenyomódtak (a téma beviteli margója nem fért a sorba).
+  Magasabb sorok, tömör cellaszerkesztők, a Match oszlop a leghosszabb
+  felirathoz méretezve.
+- Tesztek: tests/test_panel_resize_list_jitter.py (10).
