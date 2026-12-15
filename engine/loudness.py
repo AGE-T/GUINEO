@@ -12,7 +12,7 @@ Mono input (the speech and the previews are mono). Silence → ``-inf``.
 from __future__ import annotations
 
 import math
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -329,3 +329,94 @@ def _limit_pass(x: np.ndarray, sr: int, ceiling_db: float,
     # the sample level (true peak stays within a few hundredths of a dB).
     y = np.clip(x * gs, -ceiling, ceiling).astype(np.float32)
     return y, float(-to_db(float(g.min())))
+
+
+# ---------------------------------------------------------------------------
+# Streaming meters (Mix & Master T5: "Master…" on long files)
+# ---------------------------------------------------------------------------
+class StreamMeter:
+    """The ``measure`` meters for audio that arrives in chunks (a whole
+    book never sits in memory). Keeps only 100 ms sums: K-weighted energy
+    (gating blocks, short-term, LRA), raw energy (RMS, noise floor) and
+    the peaks. Equal to ``measure`` on the joined signal (the K filter
+    runs with the previous samples as context)."""
+
+    def __init__(self, sr: int):
+        self.sr = sr
+        self.step = int(round(0.1 * sr))
+        self._ir = k_weighting_ir(sr)
+        self._ctx = np.zeros(0)            # last input samples (K context)
+        self._tp_tail = np.zeros(0)        # last samples (true-peak context)
+        self._kw_rest = np.zeros(0)        # K-weighted samples < one step
+        self._x_rest = np.zeros(0)
+        self._kw_sums: List[float] = []
+        self._x_sums: List[float] = []
+        self.n = 0
+        self._sq = 0.0
+        self._peak = 0.0
+        self._tp = NEG_INF
+
+    def add(self, x: np.ndarray) -> None:
+        x = np.asarray(x, dtype=np.float64).ravel()
+        if not len(x):
+            return
+        m = len(self._ir) - 1
+        pre = self._ctx[-m:] if m > 0 else np.zeros(0)
+        kw = fft_convolve(np.concatenate([pre, x]), self._ir)[len(pre):]
+        self._ctx = np.concatenate([pre, x])[-max(m, 1):]
+        self.n += len(x)
+        self._sq += float(np.sum(x * x))
+        self._peak = max(self._peak, float(np.max(np.abs(x))))
+        seg = np.concatenate([self._tp_tail, x])
+        self._tp = max(self._tp, true_peak_db(seg))
+        self._tp_tail = x[-64:]
+        kw = np.concatenate([self._kw_rest, kw])
+        xs = np.concatenate([self._x_rest, x])
+        full = len(kw) // self.step * self.step
+        if full:
+            self._kw_sums.extend(np.sum(
+                (kw[:full] ** 2).reshape(-1, self.step), axis=1).tolist())
+            self._x_sums.extend(np.sum(
+                (xs[:full] ** 2).reshape(-1, self.step), axis=1).tolist())
+        self._kw_rest = kw[full:]
+        self._x_rest = xs[full:]
+
+    def _windows(self, sums: np.ndarray, k: int) -> np.ndarray:
+        if len(sums) < k:
+            return np.zeros(0)
+        c = np.concatenate([[0.0], np.cumsum(sums)])
+        return (c[k:] - c[:-k]) / (k * self.step)
+
+    def result(self) -> Dict[str, float]:
+        kws = np.asarray(self._kw_sums)
+        xs = np.asarray(self._x_sums)
+        z4 = self._windows(kws, 4)
+        z30 = self._windows(kws, 30)
+        if len(z30):
+            l = -0.691 + 10.0 * np.log10(np.maximum(z30, 1e-30))
+            z1 = z30[l > ABS_GATE]
+            lra = 0.0
+            if len(z1):
+                rel = _lufs(float(z1.mean())) + LRA_REL_GATE
+                l1 = -0.691 + 10.0 * np.log10(z1)
+                l2 = l1[l1 > rel]
+                if len(l2) >= 2:
+                    lra = float(np.percentile(l2, 95)
+                                - np.percentile(l2, 10))
+            st = _lufs(float(z30.max()))
+        else:
+            lra, st = 0.0, NEG_INF
+        win = int(self.sr * 0.5)
+        if self.n < win:
+            floor = to_db(math.sqrt(self._sq / self.n)) if self.n else \
+                NEG_INF
+        else:
+            w5 = self._windows(xs, 5) * (5 * self.step) / win
+            floor = to_db(math.sqrt(float(w5.min()))) if len(w5) else \
+                NEG_INF
+        return {"integrated": integrated_from_powers(z4),
+                "short_term_max": st, "lra": lra, "true_peak": self._tp,
+                "sample_peak": to_db(self._peak),
+                "rms": to_db(math.sqrt(self._sq / self.n)) if self.n
+                else NEG_INF,
+                "noise_floor": floor}

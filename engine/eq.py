@@ -1,0 +1,219 @@
+"""Master EQ — 4 bands (MIX_AND_MASTER_DESIGN.md §4 step 3; Mix & Master
+T5). Pure numpy.
+
+Bands (RBJ "Audio EQ Cookbook" biquads, applied in series):
+
+1. high-pass (default on, 80 Hz, Q 0.707) — rumble / proximity boom
+2. low shelf (default 200 Hz, 0 dB)
+3. peaking "presence" (default 3 kHz, Q 1.0, 0 dB)
+4. high shelf (default 8 kHz, 0 dB)
+
+Settings (``Project.mix["master"]["eq"]``)::
+
+    {"enabled": True,
+     "bands": [{"kind": "highpass", "on": True, "freq": 80.0, "q": 0.707},
+               {"kind": "lowshelf", "on": True, "freq": 200.0, "gain": 0.0},
+               {"kind": "peak", "on": True, "freq": 3000.0, "gain": 0.0,
+                "q": 1.0},
+               {"kind": "highshelf", "on": True, "freq": 8000.0,
+                "gain": 0.0}]}
+
+The filter is applied as its (cached) impulse response with FFT
+overlap-add — the same technique as the K-weighting in ``loudness``; the
+result equals the recursive filter.
+"""
+from __future__ import annotations
+
+import copy
+import math
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from engine.loudness import _biquad_impulse, fft_convolve
+
+HIGHPASS, LOWSHELF, PEAK, HIGHSHELF = "highpass", "lowshelf", "peak", \
+    "highshelf"
+BAND_ORDER = (HIGHPASS, LOWSHELF, PEAK, HIGHSHELF)
+BAND_LABELS = {HIGHPASS: "High-pass", LOWSHELF: "Low shelf",
+               PEAK: "Presence", HIGHSHELF: "High shelf"}
+FREQ_RANGE = {HIGHPASS: (20.0, 300.0), LOWSHELF: (40.0, 800.0),
+              PEAK: (500.0, 8000.0), HIGHSHELF: (2000.0, 16000.0)}
+GAIN_RANGE = (-12.0, 12.0)
+Q_RANGE = (0.3, 4.0)
+SHELF_SLOPE = 1.0
+
+DEFAULT_EQ: Dict[str, Any] = {
+    "enabled": True,
+    "bands": [
+        {"kind": HIGHPASS, "on": True, "freq": 80.0, "q": 0.707},
+        {"kind": LOWSHELF, "on": True, "freq": 200.0, "gain": 0.0},
+        {"kind": PEAK, "on": True, "freq": 3000.0, "gain": 0.0, "q": 1.0},
+        {"kind": HIGHSHELF, "on": True, "freq": 8000.0, "gain": 0.0},
+    ],
+}
+
+_IR_CACHE: Dict[Tuple, np.ndarray] = {}
+
+
+def default_eq() -> Dict[str, Any]:
+    return copy.deepcopy(DEFAULT_EQ)
+
+
+def _clamp(v, lo, hi, default):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(v):
+        return default
+    return min(hi, max(lo, v))
+
+
+def normalise_eq(raw: Any) -> Dict[str, Any]:
+    """Tolerant read: missing / broken values fall back to the defaults,
+    values are clamped to the band ranges."""
+    out = default_eq()
+    if not isinstance(raw, dict):
+        return out
+    out["enabled"] = bool(raw.get("enabled", True))
+    got = {b.get("kind"): b for b in raw.get("bands") or []
+           if isinstance(b, dict)}
+    for band in out["bands"]:
+        src = got.get(band["kind"])
+        if not src:
+            continue
+        lo, hi = FREQ_RANGE[band["kind"]]
+        band["on"] = bool(src.get("on", band["on"]))
+        band["freq"] = _clamp(src.get("freq"), lo, hi, band["freq"])
+        if "gain" in band:
+            band["gain"] = _clamp(src.get("gain"), *GAIN_RANGE,
+                                  band["gain"])
+        if "q" in band:
+            band["q"] = _clamp(src.get("q"), *Q_RANGE, band["q"])
+    return out
+
+
+def active_bands(eq: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The bands that change the sound (a flat shelf / peak is skipped)."""
+    if not eq or not eq.get("enabled"):
+        return []
+    out = []
+    for b in eq.get("bands") or []:
+        if not b.get("on"):
+            continue
+        if b["kind"] != HIGHPASS and abs(float(b.get("gain", 0.0))) < 1e-6:
+            continue
+        out.append(b)
+    return out
+
+
+def biquad(band: Dict[str, Any], sr: int):
+    """(b, a) normalised (a0 = 1) for one band (RBJ cookbook)."""
+    kind = band["kind"]
+    f0 = min(float(band["freq"]), 0.45 * sr)
+    w0 = 2.0 * math.pi * f0 / sr
+    cw, sw = math.cos(w0), math.sin(w0)
+    if kind == HIGHPASS:
+        alpha = sw / (2.0 * float(band.get("q", 0.707)))
+        b = [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2]
+        a = [1 + alpha, -2 * cw, 1 - alpha]
+    elif kind == PEAK:
+        A = 10 ** (float(band["gain"]) / 40.0)
+        alpha = sw / (2.0 * float(band.get("q", 1.0)))
+        b = [1 + alpha * A, -2 * cw, 1 - alpha * A]
+        a = [1 + alpha / A, -2 * cw, 1 - alpha / A]
+    else:
+        A = 10 ** (float(band["gain"]) / 40.0)
+        alpha = sw / 2.0 * math.sqrt((A + 1 / A) * (1 / SHELF_SLOPE - 1)
+                                     + 2)
+        sq = 2 * math.sqrt(A) * alpha
+        if kind == LOWSHELF:
+            b = [A * ((A + 1) - (A - 1) * cw + sq),
+                 2 * A * ((A - 1) - (A + 1) * cw),
+                 A * ((A + 1) - (A - 1) * cw - sq)]
+            a = [(A + 1) + (A - 1) * cw + sq,
+                 -2 * ((A - 1) + (A + 1) * cw),
+                 (A + 1) + (A - 1) * cw - sq]
+        else:
+            b = [A * ((A + 1) + (A - 1) * cw + sq),
+                 -2 * A * ((A - 1) + (A + 1) * cw),
+                 A * ((A + 1) + (A - 1) * cw - sq)]
+            a = [(A + 1) - (A - 1) * cw + sq,
+                 2 * ((A - 1) - (A + 1) * cw),
+                 (A + 1) - (A - 1) * cw - sq]
+    a0 = a[0]
+    return [v / a0 for v in b], [1.0, a[1] / a0, a[2] / a0]
+
+
+def response_db(eq: Dict[str, Any], freqs: Sequence[float],
+                sr: int = 48000) -> np.ndarray:
+    """Magnitude response (dB) of the whole EQ at ``freqs`` (the curve)."""
+    f = np.asarray(freqs, dtype=np.float64)
+    z = np.exp(-1j * 2.0 * np.pi * f / sr)
+    total = np.zeros(len(f))
+    for band in active_bands(eq):
+        b, a = biquad(band, sr)
+        h = (b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z
+                                                 + a[2] * z * z)
+        total += 20.0 * np.log10(np.maximum(np.abs(h), 1e-12))
+    return total
+
+
+def _key(eq: Dict[str, Any], sr: int) -> Tuple:
+    return (sr,) + tuple((b["kind"], round(float(b["freq"]), 3),
+                          round(float(b.get("gain", 0.0)), 3),
+                          round(float(b.get("q", 0.0)), 4))
+                         for b in active_bands(eq))
+
+
+def eq_ir(eq: Dict[str, Any], sr: int) -> Optional[np.ndarray]:
+    """Impulse response of the active bands (None = nothing to do)."""
+    bands = active_bands(eq)
+    if not bands:
+        return None
+    key = _key(eq, sr)
+    ir = _IR_CACHE.get(key)
+    if ir is None:
+        n = int(sr * 1.0)
+        x = np.zeros(n)
+        x[0] = 1.0
+        for band in bands:
+            b, a = biquad(band, sr)
+            x = _biquad_impulse(b, a, x)
+        tail = np.flatnonzero(np.abs(x) > 1e-7)
+        ir = x[:tail[-1] + 1] if len(tail) else x[:1]
+        if len(_IR_CACHE) > 32:
+            _IR_CACHE.clear()
+        _IR_CACHE[key] = ir
+    return ir
+
+
+def apply_eq(x: np.ndarray, sr: int, eq: Dict[str, Any],
+             context: Optional[np.ndarray] = None) -> np.ndarray:
+    """``x`` through the EQ (float32). ``context`` = the samples just
+    before ``x`` (chunked processing keeps the filter continuous)."""
+    ir = eq_ir(eq, sr)
+    if ir is None:
+        return np.asarray(x, dtype=np.float32)
+    x = np.asarray(x, dtype=np.float64)
+    pre = np.zeros(0) if context is None else \
+        np.asarray(context, dtype=np.float64)[-(len(ir) - 1):] \
+        if len(ir) > 1 else np.zeros(0)
+    y = fft_convolve(np.concatenate([pre, x]), ir)[len(pre):]
+    return y.astype(np.float32)
+
+
+def describe(eq: Dict[str, Any]) -> str:
+    """'HP 80 Hz · presence +2 dB @ 3 kHz' (report / tooltips)."""
+    parts = []
+    for b in active_bands(eq):
+        f = b["freq"]
+        fs = "{0:g} kHz".format(round(f / 1000.0, 1)) if f >= 1000 else \
+            "{0:g} Hz".format(round(f))
+        if b["kind"] == HIGHPASS:
+            parts.append("HP " + fs)
+        else:
+            parts.append("{0} {1:+.1f} dB @ {2}".format(
+                BAND_LABELS[b["kind"]].lower(), b["gain"], fs))
+    return " · ".join(parts) if parts else "flat"

@@ -5849,3 +5849,30 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   zárolt.
 - Visszavonás (Undo) pontosan visszaállít; mentés mindkét esetben.
 - Tesztek: tests/test_scene_settings_apply.py (14).
+
+2026-12-15 — Mix & Master T5: EQ, saját presetek, „Master…” kész fájlokra
+- Master EQ (engine/eq.py): 4 sáv — mélyvágó (80 Hz, alapból be),
+  mély polc 200 Hz, jelenlét 3 kHz, magas polc 8 kHz, ±12 dB. A Master
+  fülön húzható görbe: oldalra = frekvencia, fel/le = erősítés, görgő =
+  szélesség (Q), dupla katt = alaphelyzet, jobb katt = sáv ki/be.
+- Az EQ a lánc elején fut, utána újramérünk, így a célszint így is
+  pontos. Az „Off” preset az EQ-t is kihagyja.
+- Saját presetek: „Save…” / „Delete” a preset-lista mellett, ★-gal a
+  listában, minden projektben elérhetők (presets/master_presets.json).
+  A hangonkénti finomhangolás (voice trims) a projektben marad.
+- Master… kész fájlokra (engine/master_file.py): az Assemble ablak
+  korábbi összefűzéseinél „Master…” gomb, és Project → Master Existing
+  Audio…. Mindig új fájl készül (<név>_Mastered_vNN.wav + JSON
+  jelentés), az eredeti nem változik.
+  - Ha minden fejezetfájl megvan: újraépítés fejezetenként (hangok
+    kiegyenlítése, zene, EQ, szint, limiter).
+  - Ha hiányzik egy fejezetfájl, vagy sima fájl: az egész fájl
+    darabolva (30 s), mérés + EQ + szint + limiter; az ablak megmondja,
+    miért és hogy a hangok közti eltérést így nem lehet javítani.
+  - Az eredmény új bejegyzés a korábbi összefűzések között.
+- Új mérő: loudness.StreamMeter (darabolt mérés, ugyanazt adja, mint az
+  egyben mérés).
+- Valódi adaton (FUZES, 1:46): újraépítés 5,5 s, ACX ellenőrzések
+  rendben; egész fájl (podcast) 1,6 s, −16,5 LUFS / −1,0 dBTP.
+- Nyitva marad: sztereó zene.
+- Tesztek: tests/test_eq_master.py (17).

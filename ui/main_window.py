@@ -420,6 +420,8 @@ class MainWindow(QMainWindow):
         self._menu_bar.connect("mix_master", self._on_open_mix_master)
         self._menu_bar.connect("apply_scene_settings",
                                self._on_apply_scene_settings)
+        self._menu_bar.connect("master_existing",
+                               lambda: self._on_master_existing())
         self._menu_bar.connect("save_scene", self._on_save_scene)
         self._menu_bar.connect("load_scene", self._on_load_scene)
         # Preset import/export are wired to real handlers below.
@@ -8277,6 +8279,54 @@ class MainWindow(QMainWindow):
                 logger.warning("Mix: could not save master settings: %s",
                                exc)
 
+    def _on_master_existing(self, entry_id=None, parent=None):
+        """Project → Master Existing Audio… / "Master…" on a Previous
+        Assemblies row (MIX_AND_MASTER_DESIGN.md §7, T5). Uses the
+        project's Mix & Master settings unless another preset is picked."""
+        if self._active_project is None:
+            QMessageBox.information(self, APP_NAME,
+                "No active project.\n\nCreate or open a project first.")
+            return None
+        if self._chain_blocks("master audio"):
+            return None
+        batch_running = (self._batch_manager is not None
+                         and self._batch_manager.is_running)
+        engine_busy = (self._engine is not None
+                       and getattr(self._engine, "is_generating", False))
+        if batch_running or engine_busy:
+            QMessageBox.warning(
+                parent or self, APP_NAME,
+                "Audio generation is running.\n\nWait for it to finish "
+                "before mastering — the chapter files may still change.")
+            return None
+        self._save_current_scene_state()
+        from engine.mastering import master_settings
+        from engine.music_mix import project_loudness_dir
+        from ui.panels.master_file_dialog import MasterFileDialog
+        root = self._engine_app_root()
+        dlg = MasterFileDialog(
+            self._active_project, root,
+            master_settings(self._active_project),
+            loudness_cache=project_loudness_dir(root, self._active_project),
+            entry_id=entry_id, parent=parent or self)
+        dlg.mastered.connect(self._on_master_file_done)
+        self._master_file_dialog = dlg
+        dlg.open()
+        return dlg
+
+    def _on_master_file_done(self, entry: dict) -> None:
+        """A mastered file is a new Previous Assemblies entry (the source
+        entry stays)."""
+        if self._active_project is None or not isinstance(entry, dict):
+            return
+        self._active_project.combined_outputs.append(dict(entry))
+        self._save_project_quietly("mastering")
+        try:
+            self._status_bar.showMessage("Mastered: {0}".format(
+                os.path.basename(entry.get("output_path", ""))), 8000)
+        except Exception:
+            pass
+
     def _on_mix_export_settings_changed(self, settings: dict) -> None:
         """Mix & Master T4: the export dialog's last values (profile,
         metadata, cover) are kept in ``Project.mix["export"]``."""
@@ -8362,6 +8412,9 @@ class MainWindow(QMainWindow):
         # Now] rows route through the SAME combine handler, by scene id.
         dialog.combine_scene_now_requested.connect(
             self._on_combine_scene_by_id)
+        # Mix & Master T5: "Master…" on a Previous Assemblies row.
+        dialog.master_requested.connect(
+            lambda eid, d=dialog: self._on_master_existing(eid, parent=d))
         dialog.exec()
         if dialog.assembly_result and dialog.assembly_result.success:
             result = dialog.assembly_result

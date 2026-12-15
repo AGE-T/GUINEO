@@ -438,6 +438,7 @@ class TopNavigation(QWidget):
         project_menu.addAction(mb.get_action("generate_all_scenes"))
         # Mix & Master timeline (MIX_AND_MASTER_DESIGN.md §13).
         project_menu.addAction(mb.get_action("mix_master"))
+        project_menu.addAction(mb.get_action("master_existing"))
         # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md).
         project_menu.addAction(mb.get_action("apply_scene_settings"))
         project_menu.addSeparator()

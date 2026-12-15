@@ -87,6 +87,8 @@ UI_ALLOWED_ENGINE_IMPORTS: Set[str] = {
     "engine.mastering",             # pure presets / voice balance / master (Mix T3)
     "engine.audiobook_export",      # audiobook export profiles (Mix T4)
     "engine.scene_settings_apply",  # pure Apply settings to scenes
+    "engine.eq",                    # pure master EQ (Mix T5)
+    "engine.master_file",           # Master… on assembled files (Mix T5)
 }
 
 # Tier 2 — DOCUMENTED BASELINE DEBT (P3.45.5 reconciliation). Direct

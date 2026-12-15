@@ -589,3 +589,64 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
   file −20.1 LUFS, −3.2 dBTP, noise floor −73 dB; all checks pass.
 - Screenshots: `MIX_T4_export.png`, `MIX_T4_export_done.png`.
 - Tests: `tests/test_audiobook_export.py` (19).
+
+### 13.15 T5 implementation record (2026-12-15)
+
+- **Master EQ** (`engine/eq.py`, pure, whitelisted Tier 1): four
+  RBJ biquad bands — high-pass (default 80 Hz, Q 0.707, on), low shelf
+  200 Hz, presence peak 3 kHz, high shelf 8 kHz (all 0 dB) — gains
+  ±12 dB, frequency ranges per band. Flat bands are skipped; the whole
+  EQ becomes one cached impulse response applied by FFT convolution
+  (chunk-continuous with `context`). `response_db` draws the curve and
+  matches the filtered sine levels exactly (band centres within 0.01
+  dB; high-pass −3.01 dB at its corner).
+- **In the chain**: `DEFAULT_MASTER["eq"]`; `master_finish` applies the
+  EQ first, then measures again, so the gain still lands on the preset
+  target (an EQ boost cannot push the chapter off target). The *Off*
+  preset skips the EQ as well. The preview cache key contains the
+  master settings, so an EQ change re-renders the preview.
+- **Saved presets**: `APP_ROOT/presets/master_presets.json`, app-wide,
+  `{version, presets: {name: …}}`. A preset keeps base preset, target,
+  ceiling, voice balance, speech level, dramatic range, tag offsets
+  and EQ — **not** the voice trims (they belong to a project's voices).
+  They appear with ★ under the built-in presets; any edit clears the
+  `user_preset` marker; *Save…* / *Delete* next to the combo.
+- **Master page UI** (`ui/panels/eq_curve_widget.py`): EQ on/off,
+  description, *Reset*, and the curve — log 20 Hz–20 kHz × ±12 dB, four
+  draggable points (sideways = frequency, up/down = gain in 0.5 dB
+  steps), wheel = Q, double-click = reset that band, right-click = band
+  on/off. Saved and replayed on release.
+- **Master… on existing files** (`engine/master_file.py`, §7): source =
+  a Previous Assemblies entry or any audio file; always a **new** file
+  `<name>_Mastered_vNN.wav` next to the source + a JSON report, the
+  source is never changed.
+  - *Rebuild* (every chapter file of the assembly exists): each
+    chapter goes through `audiobook_export.render_final` — voice
+    balance over the whole book, the Scene's music with ducking
+    (optional), EQ, gain, limiter — joined with the assembly's own
+    silence. Fixes voice-to-voice differences.
+  - *Whole file* (a chapter file is gone, or a plain file): streamed in
+    30 s chunks — pass 1 measures (new `loudness.StreamMeter`, equal to
+    `measure` to 0.01 on S01), pass 2 EQ + one gain + true-peak limiter
+    with 1 s of history and 50 ms look-ahead across chunk joins; if the
+    limiter pulled the level > 0.5 dB off target, one more pass. The
+    plan says why it fell back and that voice differences can't be
+    fixed.
+  - A new Previous Assemblies entry with `mastered_from`,
+    `mastered_from_path` and `master` (method, preset, LUFS, TP); the
+    source entry stays.
+- **Dialog** (`ui/panels/master_file_dialog.py`): source (newest first,
+  mastered ones tagged) + *Browse…*, preset (project settings / built-in
+  / saved), method line in green (rebuild) or amber (whole file),
+  music on/off, MP3 copy (FFmpeg), output name, background run with
+  progress and Cancel (nothing written), result line, *Open folder*.
+  Entry points: *Master…* on every Previous Assemblies row of the
+  Assemble dialog, and Project → *Master Existing Audio…*. Refused while
+  generation or Generate All Scenes runs.
+- Real data (FUZES, 3 chapters, 1:46): rebuild 5.5 s, −19.6 LUFS /
+  RMS −20.3 dB / −3.0 dBTP, ACX checks pass; whole-file podcast 1.6 s,
+  −16.5 LUFS / −1.0 dBTP.
+- Still open: stereo music (the chain stays mono).
+- Screenshots: `MIX_T5_master_eq.png`, `MIX_T5_master_file.png`,
+  `MIX_T5_master_file_done.png`.
+- Tests: `tests/test_eq_master.py` (17).

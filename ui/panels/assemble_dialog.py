@@ -419,6 +419,8 @@ class AssembleScenesDialog(QDialog):
     # through the SAME combine handler as the Batch window (by id, so
     # non-active Scenes work) and rebuilds the dialog's rows afterwards.
     combine_scene_now_requested = Signal(str)
+    # Mix & Master T5: "Master…" on a Previous Assemblies row (entry id).
+    master_requested = Signal(str)
 
     # Creation sequence (deterministic "newest open dialog wins" for the
     # review-remedy refresh lookup).
@@ -671,7 +673,19 @@ class AssembleScenesDialog(QDialog):
                 label.setStyleSheet(
                     "color: {0}; font-size: 12px; font-family: "
                     "'JetBrains Mono', monospace;".format(status_color))
-                existing_layout.addWidget(label)
+                row = QHBoxLayout()
+                row.setContentsMargins(0, 0, 0, 0)
+                row.addWidget(label, 1)
+                master_btn = QPushButton("Master\u2026")
+                master_btn.setToolTip(
+                    "Master this assembly with the Mix & Master chain "
+                    "(writes a new file next to it).")
+                master_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                master_btn.clicked.connect(
+                    lambda _c=False, eid=entry.get("id", ""):
+                    self.master_requested.emit(eid))
+                row.addWidget(master_btn)
+                existing_layout.addLayout(row)
             layout.addWidget(existing_group)
 
         # --- Buttons (§53: empty selection → disabled) ---

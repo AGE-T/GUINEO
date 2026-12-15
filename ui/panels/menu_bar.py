@@ -59,6 +59,9 @@ class MenuBar:
         # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md).
         self._add_action(menu, "apply_scene_settings",
                          "Apply Settings to Scenes\u2026")
+        # Mix & Master T5: master an assembled file (§7).
+        self._add_action(menu, "master_existing",
+                         "Master Existing Audio\u2026")
         menu.addSeparator()
         self._add_action(menu, "save_scene", "Save Dialogue Scene...")
         self._add_action(menu, "load_scene", "Load Dialogue Scene...")

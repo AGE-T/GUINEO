@@ -25,7 +25,8 @@ from typing import Callable, List, Optional, Sequence, Tuple
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu,
+    QFormLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
+    QMenu,
     QMessageBox, QPushButton, QScrollArea, QScrollBar, QSlider,
     QStackedWidget,
     QTabBar, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
@@ -38,9 +39,13 @@ from engine.mix_timeline import (
 )
 from engine.mastering import (
     MODE_LUFS, PRESET_ORDER, PRESETS, VOICE_SPREAD_WARN_LU, analyse_chapter,
-    apply_preset, chapter_parts, gain_segments, master_settings,
-    part_gains, preset_mode, voice_spread, voice_table,
+    apply_preset, apply_user_preset, chapter_parts, delete_user_preset,
+    gain_segments, load_user_presets, master_settings, part_gains,
+    preset_mode, save_user_preset, user_presets_path, voice_spread,
+    voice_table,
 )
+from engine.eq import default_eq, describe as describe_eq
+from ui.panels.eq_curve_widget import EqCurveWidget
 from engine.music_mix import (
     MUSIC_EXTS, PLACE_BLOCKS, PLACE_EQUAL, PlacementError, auto_place,
     clamp_clip, clip_end, clips_of, ensure_track, import_music, new_clip,
@@ -966,9 +971,19 @@ class MixMasterWindow(QWidget):
         form = QFormLayout()
         form.setSpacing(4)
         self._preset_combo = QComboBox()
-        for key in PRESET_ORDER:
-            self._preset_combo.addItem(PRESETS[key]["label"], key)
+        self._user_presets: dict = {}
+        self._fill_preset_combo()
         self._preset_combo.currentIndexChanged.connect(self._on_preset)
+        self._save_preset_btn = QPushButton("Save\u2026")
+        self._save_preset_btn.setObjectName("ToolButton")
+        self._save_preset_btn.setToolTip(
+            "Save the whole chain (preset, levels, voice balance, EQ) under "
+            "a name — available in every project.")
+        self._save_preset_btn.clicked.connect(self.save_user_preset)
+        self._delete_preset_btn = QPushButton("Delete")
+        self._delete_preset_btn.setObjectName("ToolButton")
+        self._delete_preset_btn.setToolTip("Delete the selected saved preset.")
+        self._delete_preset_btn.clicked.connect(self.delete_user_preset)
         self._preset_note = QLabel()
         self._preset_note.setObjectName("Muted")
         self._preset_note.setWordWrap(True)
@@ -998,6 +1013,12 @@ class MixMasterWindow(QWidget):
         rng.addWidget(self._range_slider, 1)
         rng.addWidget(self._range_label)
         form.addRow(self._muted("Preset"), self._preset_combo)
+        prow = QHBoxLayout()
+        prow.setSpacing(4)
+        prow.addWidget(self._save_preset_btn)
+        prow.addWidget(self._delete_preset_btn)
+        prow.addStretch(1)
+        form.addRow(QLabel(""), prow)
         form.addRow(self._muted("Target"), self._target_spin)
         form.addRow(self._muted("Ceiling"), self._ceiling_spin)
         v.addLayout(form)
@@ -1008,6 +1029,30 @@ class MixMasterWindow(QWidget):
         form2.addRow(self._muted("Speech level"), self._speech_spin)
         form2.addRow(self._muted("Dramatic range"), rng)
         v.addLayout(form2)
+        # T5: master EQ
+        eq_row = QHBoxLayout()
+        eq_row.setSpacing(6)
+        self._eq_chk = QCheckBox("EQ")
+        self._eq_chk.setToolTip(
+            "Master EQ on the mixed chapter, before level and limiter. "
+            "Default: high-pass at 80 Hz, the rest flat.")
+        self._eq_chk.toggled.connect(self._on_eq_toggled)
+        self._eq_label = QLabel()
+        self._eq_label.setObjectName("Muted")
+        self._eq_label.setWordWrap(True)          # never widens the panel
+        self._eq_label.setMinimumWidth(10)
+        self._eq_reset = QPushButton("Reset")
+        self._eq_reset.setObjectName("ToolButton")
+        self._eq_reset.setToolTip("Back to the default EQ.")
+        self._eq_reset.clicked.connect(self._on_eq_reset)
+        eq_row.addWidget(self._eq_chk)
+        eq_row.addWidget(self._eq_label, 1)
+        eq_row.addWidget(self._eq_reset)
+        v.addLayout(eq_row)
+        self._eq_curve = EqCurveWidget()
+        self._eq_curve.changed.connect(self._on_eq_dragged)
+        self._eq_curve.edit_finished.connect(self._on_eq_finished)
+        v.addWidget(self._eq_curve)
         self._meters_title = QLabel()
         self._meters_title.setObjectName("InspectorTitle")
         self._meters = QLabel()
@@ -1064,14 +1109,120 @@ class MixMasterWindow(QWidget):
         v.addWidget(self._voices_warn)
         return page
 
+    # Presets (T5: + saved user presets) --------------------------------
+    def _presets_path(self) -> str:
+        return user_presets_path(self._app_root)
+
+    def _fill_preset_combo(self) -> None:
+        combo = self._preset_combo
+        combo.blockSignals(True)
+        combo.clear()
+        for key in PRESET_ORDER:
+            combo.addItem(PRESETS[key]["label"], key)
+        self._user_presets = load_user_presets(self._presets_path())
+        if self._user_presets:
+            combo.insertSeparator(combo.count())
+            for name in sorted(self._user_presets, key=str.lower):
+                combo.addItem("\u2605 " + name, "user:" + name)
+        combo.blockSignals(False)
+
+    def _select_preset_entry(self) -> None:
+        m = self._master
+        name = m.get("user_preset") or ""
+        key = "user:" + name if name in self._user_presets else m["preset"]
+        if not name or name not in self._user_presets:
+            m["user_preset"] = ""
+        self._preset_combo.blockSignals(True)
+        self._preset_combo.setCurrentIndex(
+            max(0, self._preset_combo.findData(key)))
+        self._preset_combo.blockSignals(False)
+        if hasattr(self, "_delete_preset_btn"):
+            self._delete_preset_btn.setEnabled(bool(m.get("user_preset")))
+
+    def user_preset_names(self) -> list:
+        return sorted(self._user_presets, key=str.lower)
+
+    def save_user_preset(self, name: Optional[str] = None) -> bool:
+        if name is None:
+            name, ok = QInputDialog.getText(
+                self, "Save preset", "Name of the preset:",
+                text=self._master.get("user_preset") or "")
+            if not ok:
+                return False
+        name = (name or "").strip()
+        if not name:
+            return False
+        try:
+            save_user_preset(self._presets_path(), name, self._master)
+        except Exception as exc:          # noqa: BLE001
+            QMessageBox.warning(self, "Save preset",
+                                "Could not save the preset:\n{0}".format(exc))
+            return False
+        self._master["user_preset"] = name
+        self._fill_preset_combo()
+        self._select_preset_entry()
+        self._master_edited()
+        return True
+
+    def delete_user_preset(self, confirm: bool = True) -> bool:
+        name = self._master.get("user_preset") or ""
+        if not name:
+            return False
+        if confirm and QMessageBox.question(
+                self, "Delete preset",
+                "Delete the saved preset \u201c{0}\u201d?\n\nProjects that "
+                "use its settings keep them.".format(name)) != \
+                QMessageBox.StandardButton.Yes:
+            return False
+        delete_user_preset(self._presets_path(), name)
+        self._master["user_preset"] = ""
+        self._fill_preset_combo()
+        self._select_preset_entry()
+        self._master_edited()
+        return True
+
+    # EQ (T5) ----------------------------------------------------------
+    def _sync_eq_widgets(self) -> None:
+        eq = self._master.get("eq") or default_eq()
+        self._eq_chk.blockSignals(True)
+        self._eq_chk.setChecked(bool(eq.get("enabled")))
+        self._eq_chk.blockSignals(False)
+        self._eq_curve.set_eq(eq)
+        off = self._master.get("preset") == "off"
+        self._eq_curve.setEnabled(bool(eq.get("enabled")) and not off)
+        self._eq_label.setText("not used with Off" if off else
+                               describe_eq(eq) if eq.get("enabled")
+                               else "off")
+
+    def _eq_edited(self) -> None:
+        self._master["user_preset"] = ""
+        self._select_preset_entry()
+        self._sync_eq_widgets()
+        self._master_edited()
+
+    def _on_eq_toggled(self, on: bool) -> None:
+        self._master.setdefault("eq", default_eq())["enabled"] = bool(on)
+        self._eq_edited()
+
+    def _on_eq_dragged(self, eq: dict) -> None:
+        self._master["eq"] = eq            # saved / played on release
+        self._eq_label.setText(describe_eq(eq))
+
+    def _on_eq_finished(self) -> None:
+        self._master["eq"] = self._eq_curve.eq()
+        self._eq_edited()
+
+    def _on_eq_reset(self) -> None:
+        self._master["eq"] = default_eq()
+        self._eq_edited()
+
     def _load_master_controls(self) -> None:
         m = self._master
         widgets = (self._preset_combo, self._target_spin, self._ceiling_spin,
                    self._balance_chk, self._speech_spin, self._range_slider)
         for w in widgets:
             w.blockSignals(True)
-        self._preset_combo.setCurrentIndex(
-            max(0, self._preset_combo.findData(m["preset"])))
+        self._select_preset_entry()
         self._target_spin.setValue(float(m.get("target") or -18.0))
         self._ceiling_spin.setValue(float(m.get("ceiling_db", -1.0)))
         self._balance_chk.setChecked(bool(m.get("voice_balance")))
@@ -1081,6 +1232,7 @@ class MixMasterWindow(QWidget):
         for w in widgets:
             w.blockSignals(False)
         self._sync_master_widgets()
+        self._sync_eq_widgets()
 
     def _sync_master_widgets(self) -> None:
         m = self._master
@@ -1098,7 +1250,16 @@ class MixMasterWindow(QWidget):
         self._range_label.setText("{0} %".format(self._range_slider.value()))
 
     def _on_preset(self, _index: int) -> None:
-        apply_preset(self._master, self._preset_combo.currentData())
+        data = self._preset_combo.currentData() or ""
+        if data.startswith("user:"):
+            name = data[5:]
+            payload = self._user_presets.get(name)
+            if payload is None:
+                return
+            apply_user_preset(self._master, name, payload)
+        else:
+            apply_preset(self._master, data)
+            self._master["user_preset"] = ""
         self._load_master_controls()
         self._master_edited()
 
@@ -1110,6 +1271,8 @@ class MixMasterWindow(QWidget):
         m["voice_balance"] = self._balance_chk.isChecked()
         m["speech_level_lufs"] = self._speech_spin.value()
         m["dramatic_range"] = self._range_slider.value() / 100.0
+        m["user_preset"] = ""              # edited: no longer the saved one
+        self._select_preset_entry()
         self._sync_master_widgets()
         self._master_edited()
 

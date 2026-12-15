@@ -27,6 +27,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from engine import loudness as L
+from engine.eq import apply_eq, default_eq, describe as describe_eq, \
+    normalise_eq
 
 # ---------------------------------------------------------------------------
 # Presets (§5, user decision 2026-12-13)
@@ -58,7 +60,16 @@ DEFAULT_MASTER = {"preset": DEFAULT_PRESET, "target": -20.0,
                   "ceiling_db": -3.0, "voice_balance": True,
                   "speech_level_lufs": -18.0, "dramatic_range": 0.5,
                   "tag_offsets": dict(DEFAULT_TAG_OFFSETS),
-                  "voice_trims": {}}
+                  "voice_trims": {},
+                  # T5: master EQ (engine/eq.py) and the user preset the
+                  # settings came from ("" = none / edited since).
+                  "eq": default_eq(), "user_preset": ""}
+# What a saved user preset keeps (voice trims belong to a project's
+# voices, so they stay with the project).
+USER_PRESET_KEYS = ("preset", "target", "ceiling_db", "voice_balance",
+                    "speech_level_lufs", "dramatic_range", "tag_offsets",
+                    "eq")
+USER_PRESETS_FILE = "master_presets.json"
 
 VOICE_GAIN_LIMIT = 12.0
 MIN_PART_SPEECH_S = 1.0
@@ -81,6 +92,9 @@ def master_settings(project: Any) -> Dict[str, Any]:
         out["tag_offsets"] = dict(DEFAULT_TAG_OFFSETS)
     if not isinstance(out["voice_trims"], dict):
         out["voice_trims"] = {}
+    out["eq"] = normalise_eq(raw.get("eq", default_eq()))
+    if not isinstance(out["user_preset"], str):
+        out["user_preset"] = ""
     return out
 
 
@@ -328,12 +342,20 @@ def master_finish(y: np.ndarray, sr: int, settings: Dict[str, Any]
     y = np.asarray(y, dtype=np.float32)
     report: Dict[str, Any] = {"preset": settings.get("preset"),
                               "before": L.measure(y, sr)}
+    # T5: the master EQ shapes the mix before gain and limiter (§4 step 3;
+    # "Off" = raw levels, no EQ either).
+    eq = master_eq(settings)
+    if eq is not None:
+        y = apply_eq(y, sr, eq)
+        report["eq"] = describe_eq(eq)
     mode = preset_mode(settings)
     ceiling = float(settings.get("ceiling_db", -1.0))
     gain_db = 0.0
     if mode is not None:
         level = report["before"]["integrated" if mode == MODE_LUFS
                                  else "rms"]
+        if eq is not None:                   # the EQ moved the level
+            level = _level(y, sr, mode)
         target = float(settings.get("target", -18.0))
         if math.isfinite(level):
             gain_db = target - level
@@ -350,6 +372,87 @@ def master_finish(y: np.ndarray, sr: int, settings: Dict[str, Any]
     report["after"] = L.measure(out, sr)
     report["checks"] = checks(report["after"], settings)
     return out, report
+
+
+def master_eq(settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The EQ to apply (None when off: disabled, or the Off preset)."""
+    if settings.get("preset") == "off":
+        return None
+    eq = normalise_eq(settings.get("eq", default_eq()))
+    return eq if eq.get("enabled") else None
+
+
+# ---------------------------------------------------------------------------
+# User presets (T5): the whole chain under a name, app-wide
+# ---------------------------------------------------------------------------
+def user_presets_path(app_root: str) -> str:
+    return os.path.join(app_root, "presets", USER_PRESETS_FILE)
+
+
+def load_user_presets(path: str) -> Dict[str, Dict[str, Any]]:
+    """{name: settings}; a missing or broken file is an empty list."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    items = data.get("presets") if isinstance(data, dict) else None
+    if not isinstance(items, dict):
+        return {}
+    out = {}
+    for name, raw in items.items():
+        if isinstance(name, str) and name.strip() and isinstance(raw, dict):
+            out[name] = preset_payload(raw)
+    return out
+
+
+def preset_payload(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """The part of the settings a user preset keeps (normalised)."""
+    full = copy.deepcopy(DEFAULT_MASTER)
+    full.update({k: copy.deepcopy(settings[k]) for k in USER_PRESET_KEYS
+                 if k in settings})
+    if full["preset"] not in PRESETS:
+        full["preset"] = "custom"
+    full["eq"] = normalise_eq(full.get("eq"))
+    if not isinstance(full["tag_offsets"], dict):
+        full["tag_offsets"] = dict(DEFAULT_TAG_OFFSETS)
+    return {k: full[k] for k in USER_PRESET_KEYS}
+
+
+def _write_user_presets(path: str, presets: Dict[str, Any]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = "{0}.{1}.tmp".format(path, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "presets": presets}, f, ensure_ascii=False,
+                  indent=2)
+    os.replace(tmp, path)
+
+
+def save_user_preset(path: str, name: str, settings: Dict[str, Any]
+                     ) -> Dict[str, Dict[str, Any]]:
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("A preset needs a name.")
+    presets = load_user_presets(path)
+    presets[name] = preset_payload(settings)
+    _write_user_presets(path, presets)
+    return presets
+
+
+def delete_user_preset(path: str, name: str) -> Dict[str, Dict[str, Any]]:
+    presets = load_user_presets(path)
+    if presets.pop(name, None) is not None:
+        _write_user_presets(path, presets)
+    return presets
+
+
+def apply_user_preset(settings: Dict[str, Any], name: str,
+                      payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Load a saved chain into ``settings`` (voice trims are kept)."""
+    for k, v in preset_payload(payload).items():
+        settings[k] = copy.deepcopy(v)
+    settings["user_preset"] = name
+    return settings
 
 
 def checks(m: Dict[str, float], settings: Dict[str, Any]
