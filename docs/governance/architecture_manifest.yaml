@@ -67,7 +67,9 @@ mix renderer, no Qt — added 2026-12-14 with Mix & Master T2),
 `engine.mastering` (pure loudness presets, voice balance and master
 step, no Qt — added 2026-12-14 with Mix & Master T3),
 `engine.audiobook_export` (audiobook export profiles through FFmpeg,
-no Qt — added 2026-12-14 with Mix & Master T4), plus the
+no Qt — added 2026-12-14 with Mix & Master T4),
+`engine.scene_settings_apply` (pure Apply settings to scenes: preview,
+apply, undo — added 2026-12-15), plus the
 facade root import
 `from engine import Engine` (exact name only).
 

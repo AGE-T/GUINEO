@@ -570,6 +570,10 @@ class Scene:
     # Mix & Master T2 (MIX_AND_MASTER_DESIGN.md §13.4): the Scene's music
     # (clips, gain, ducking). Written only when set.
     music_track: Dict[str, Any] = field(default_factory=dict)
+    # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md): when the
+    # Scene's settings were changed in bulk after it already had audio.
+    # Written only when set.
+    settings_changed_at: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -602,6 +606,8 @@ class Scene:
             "modified_at": self.modified_at,
             **({"music_track": dict(self.music_track)}
                if self.music_track else {}),
+            **({"settings_changed_at": self.settings_changed_at}
+               if self.settings_changed_at else {}),
         }
 
     @classmethod
@@ -654,6 +660,10 @@ class Scene:
             music_track=(dict(data["music_track"])
                          if isinstance(data.get("music_track"), dict)
                          else {}),
+            settings_changed_at=(data["settings_changed_at"]
+                                 if isinstance(data.get(
+                                     "settings_changed_at"), str)
+                                 else None),
         )
 
 

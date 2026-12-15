@@ -70,6 +70,8 @@ class RightPanel(QWidget):
     # Block override signal: emitted when user edits a control while a block
     # is selected. Carries (property_name, value).
     block_override_changed = Signal(str, str)
+    # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md).
+    apply_to_scenes_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -140,6 +142,32 @@ class RightPanel(QWidget):
             f"color: {Colors.text_secondary}; background: transparent; padding-right: 8px;"
         )
         tab_layout.addWidget(self._source_label)
+        # Apply settings to scenes: copy these settings to other Scenes.
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QToolButton
+        from ui.icon_registry import IconRegistry
+        self._apply_scenes_btn = QToolButton()
+        self._apply_scenes_btn.setObjectName("ApplyToScenesButton")
+        self._apply_scenes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._apply_scenes_btn.setToolTip(
+            "Apply these settings to other scenes\u2026")
+        self._apply_scenes_btn.setAccessibleName("Apply settings to scenes")
+        icon = IconRegistry.icon("content_copy", size=18,
+                                 color=Colors.text_secondary)
+        if icon and not icon.isNull():
+            self._apply_scenes_btn.setIcon(icon)
+            self._apply_scenes_btn.setIconSize(QSize(18, 18))
+        else:
+            self._apply_scenes_btn.setText("\u21e8")
+        self._apply_scenes_btn.setFixedSize(28, 28)
+        self._apply_scenes_btn.setStyleSheet(
+            "QToolButton#ApplyToScenesButton { background: transparent; "
+            "border: none; border-radius: 6px; }"
+            "QToolButton#ApplyToScenesButton:hover { background: "
+            "rgba(255,255,255,0.08); }")
+        self._apply_scenes_btn.clicked.connect(
+            self.apply_to_scenes_requested.emit)
+        tab_layout.addWidget(self._apply_scenes_btn)
         layout.addWidget(tab_bar)
 
         # --- Stacked content ---

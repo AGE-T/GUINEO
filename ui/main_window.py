@@ -418,6 +418,8 @@ class MainWindow(QMainWindow):
         # P3.22: Assemble Scenes — combined audio assembly
         self._menu_bar.connect("assemble_scenes", self._on_assemble_scenes)
         self._menu_bar.connect("mix_master", self._on_open_mix_master)
+        self._menu_bar.connect("apply_scene_settings",
+                               self._on_apply_scene_settings)
         self._menu_bar.connect("save_scene", self._on_save_scene)
         self._menu_bar.connect("load_scene", self._on_load_scene)
         # Preset import/export are wired to real handlers below.
@@ -506,6 +508,8 @@ class MainWindow(QMainWindow):
         self._control_panel.voice_library_requested.connect(self._on_pick_voice)
         # Phase 1.3 — big purple Generate button at the bottom of the panel.
         self._control_panel.generate_requested.connect(self._on_generate)
+        self._control_panel.apply_to_scenes_requested.connect(
+            self._on_apply_scene_settings)
 
         # Editor text change -> update prompt preview + narration editor
         self._editor.text_changed.connect(self._on_editor_text_changed)
@@ -3620,18 +3624,116 @@ class MainWindow(QMainWindow):
         get_voice = (self._engine.get_voice if self._engine is not None
                      else (lambda _vid: None))
         try:
-            return scene_voice_coverage(scene, self._active_project,
-                                        get_voice, voice_id=voice_id,
-                                        blocks=blocks)
+            state, tip = scene_voice_coverage(scene, self._active_project,
+                                              get_voice, voice_id=voice_id,
+                                              blocks=blocks)
         except Exception as exc:  # pragma: no cover - defensive
             logger.debug("voice coverage failed: %s", exc)
             return "", ""
+        # Apply settings to scenes: the audio was made with older settings.
+        try:
+            from engine.scene_settings_apply import settings_newer_than_audio
+            if state and settings_newer_than_audio(scene):
+                tip = (tip + "\n" if tip else "") + (
+                    "Settings changed after the last generation "
+                    "(Apply settings to scenes) — regenerate to hear "
+                    "them.")
+        except Exception:  # pragma: no cover - defensive
+            pass
+        return state, tip
 
     def _scene_sidebar_entry(self, s) -> dict:
         """One sidebar Scene dict (P3.49: + voice state for the icon)."""
         state, tip = self._scene_voice_info(s)
         return {"id": s.id, "name": s.name, "status": s.status,
                 "voice_state": state, "voice_tip": tip}
+
+    # ------------------------------------------------------------------
+    # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md)
+    # ------------------------------------------------------------------
+    def _apply_settings_locks(self) -> dict:
+        """Scene id → reason for the Scenes that must not change now: the
+        Scene bound to a running batch (the active Scene is the source and
+        is never a target)."""
+        locked = {}
+        busy = False
+        try:
+            busy = bool(getattr(self._engine, "is_generating", False))
+        except Exception:
+            busy = False
+        try:
+            bm = self._batch_manager
+            busy = busy or bool(bm is not None and bm.is_running())
+        except Exception:
+            pass
+        if busy:
+            dlg = getattr(self, "_batch_dialog", None)
+            scene = getattr(dlg, "_scene", None) if dlg is not None else None
+            if scene is not None and getattr(scene, "id", None):
+                locked[scene.id] = "generating in the batch now"
+        return locked
+
+    def _voice_display_name(self, voice_id: str) -> str:
+        try:
+            v = self._engine.get_voice(voice_id) if self._engine else None
+        except Exception:
+            v = None
+        name = getattr(v, "name", None) if v is not None else None
+        return name or (voice_id or "")
+
+    def _on_apply_scene_settings(self) -> None:
+        """Project → Apply Settings to Scenes…: copy the right panel's
+        settings (the active Scene) to other Scenes, with a preview."""
+        if self._active_project is None or self._active_scene is None:
+            QMessageBox.information(
+                self, APP_NAME, "Open a Scene first — its settings "
+                "(the right panel) are what gets applied.")
+            return
+        if self._chain_blocks("apply settings to scenes"):
+            return
+        self._save_current_scene_state()
+        from ui.panels.apply_scene_settings_dialog import (
+            ApplySceneSettingsDialog,
+        )
+        dlg = ApplySceneSettingsDialog(
+            self._active_scene, self._get_sorted_scenes(),
+            locked=self._apply_settings_locks(),
+            voice_name=self._voice_display_name,
+            project_name=self._active_project.name, parent=self)
+        dlg.applied.connect(self._on_scene_settings_applied)
+        dlg.undone.connect(self._on_scene_settings_undone)
+        self._apply_settings_dialog = dlg
+        dlg.open()
+
+    def _save_project_quietly(self, what: str) -> None:
+        if self._project_manager is None or self._active_project is None:
+            return
+        try:
+            self._project_manager.save_project(self._active_project)
+        except Exception as exc:
+            logger.warning("Could not save the project after %s: %s",
+                           what, exc)
+
+    def _on_scene_settings_applied(self, snapshot: dict) -> None:
+        n = len(snapshot.get("changed", []))
+        self._save_project_quietly("Apply settings to scenes")
+        self._refresh_scene_voice_icons()
+        logger.info("Apply settings to scenes: %d scene(s), groups %s",
+                    n, snapshot.get("groups"))
+        try:
+            self._status_bar.showMessage(
+                "Settings applied to {0} scene{1}.".format(
+                    n, "" if n == 1 else "s"), 6000)
+        except Exception:
+            pass
+
+    def _on_scene_settings_undone(self, snapshot: dict) -> None:
+        self._save_project_quietly("undoing Apply settings to scenes")
+        self._refresh_scene_voice_icons()
+        try:
+            self._status_bar.showMessage("Apply settings undone.", 6000)
+        except Exception:
+            pass
 
     def _refresh_scene_voice_icons(self) -> None:
         """Re-render the Scene rows so the voice icon follows a voice

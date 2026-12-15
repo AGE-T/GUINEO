@@ -5832,3 +5832,20 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   rendben, ffprobe: fejezetek, címkék, borító; ACX −20,1 LUFS, −3,2 dBTP,
   zajszint −73 dB.
 - Tesztek: tests/test_audiobook_export.py (19).
+
+2026-12-15 — Beállítások alkalmazása több jelenetre
+- Új: Project → Apply Settings to Scenes…, és egy másolás-ikon a jobb
+  panel tetején. Az aktív jelenet (a jobb panel) beállításait viszi át a
+  projekt többi jelenetére.
+- Csoportonként választható: Voice, Delivery (érzelem, stílus, tempó,
+  hangmagasság, előadásmód), Generation (temperature, top_p, top_k,
+  tokens, szünet), Seed. Alapból: hang + generálás.
+- Jelenetenként pipálható, előnézettel (mi változik), jelvényekkel (van
+  hangja / nincs / blokk-felülírások / nincs változás / zárolt).
+- Nem nyúl a szöveghez, a blokkokhoz és azok saját felülírásaihoz, a kész
+  hanghoz és a zenéhez. A hanggal rendelkező jelenet jelzést kap (a
+  hang-ikon tooltipje), hogy a beállítás a generálás után változott.
+- Generate All Scenes alatt nem indítható; batch alatt a batch jelenete
+  zárolt.
+- Visszavonás (Undo) pontosan visszaállít; mentés mindkét esetben.
+- Tesztek: tests/test_scene_settings_apply.py (14).
