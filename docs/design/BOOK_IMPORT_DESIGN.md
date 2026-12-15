@@ -174,3 +174,37 @@ path (content identity, P3.45.8), so stale audio is never combined.
 
 - B4 `book.yaml` manifest and re-import; B5 `.docx` / `.epub` sources
   and the clean-up options (§4).
+
+## 10. Implementation record (2026-12-15, B4)
+
+- `engine/book_manifest.py` (pure): `make_manifest`, `to_yaml` /
+  `from_yaml` (own reader/writer for this shape — PyYAML is not a
+  runtime dependency; strings are JSON-quoted, valid YAML),
+  `write_manifest` / `read_manifest`, `resplit`, `plan_reimport`,
+  `apply_reimport`, `undo_reimport`.
+- Each chapter row stores `from_heading`, all its `headings` (a merged
+  chapter has several — without them a merged-away heading looked like
+  a new chapter on the real book), `scene_id`, `skip` and `text_sha256`
+  (the scene text at import).
+- `text_sha256` separates a change in the book from an edit made in the
+  app: book unchanged → the scene is left alone even if edited (e.g. a
+  text check fix); book changed, scene not edited → replaced (ticked);
+  both changed → **conflict**, unticked by default; an untaken conflict
+  keeps its old hash so the next re-import still reports it.
+- A saved chapter whose start is gone is reported ("not found") and its
+  scene is kept; nothing is ever deleted. New chapters become scenes
+  right after their predecessor. Changed scenes get freshly detected
+  blocks; their old audio no longer matches the content identity, so it
+  is not combined.
+- Stored in `Project.book` and written as `book.yaml` in the project
+  folder (`ProjectManager.project_dir`). Written on Import Book when the
+  project holds only this book.
+- UI: File → Re-import Book… (`ui/panels/book_reimport_dialog.py`):
+  table with ticks, "Show only what changes", summary; Apply; Undo in
+  the result message. Refused while generating or during Generate All
+  Scenes. A project without a saved split can load a `book.yaml`.
+- Real book (*Atomi szokások*): same source → 22 unchanged, 1 skipped;
+  one edited chapter + one inserted chapter → 1 changed, 1 new; apply
+  then undo restores the project exactly.
+- Screenshot `BOOK_B4_reimport.png`. Tests `tests/test_book_manifest.py`
+  (8).

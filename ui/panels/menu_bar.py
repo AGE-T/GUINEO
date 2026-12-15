@@ -51,6 +51,7 @@ class MenuBar:
         self._add_action(menu, "export_project", "Export Project...", "Ctrl+Shift+E")
         # Book Import: one Scene per chapter (BOOK_IMPORT_DESIGN.md).
         self._add_action(menu, "import_book", "Import Book…")
+        self._add_action(menu, "reimport_book", "Re-import Book…")
         # P3.22: Assemble Scenes — concatenate scene audio into combined output
         self._add_action(menu, "assemble_scenes", "Assemble Scenes...", "Ctrl+Shift+A")
         # Mix & Master timeline (MIX_AND_MASTER_DESIGN.md §13).
@@ -58,6 +59,8 @@ class MenuBar:
                          "Ctrl+Shift+M")
         # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md).
         self._add_action(menu, "setup_wizard", "Setup Wizard\u2026")
+        self._add_action(menu, "pronunciation",
+                         "Pronunciation Dictionary\u2026")
         self._add_action(menu, "apply_scene_settings",
                          "Apply Settings to Scenes\u2026")
         # Mix & Master T5: master an assembled file (§7).

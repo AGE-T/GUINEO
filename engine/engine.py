@@ -103,6 +103,8 @@ class Engine:
         # SettingsManager caches over the same file.
         self._settings = SettingsManager.instance(settings_dir)
         self._history = HistoryManager(history_dir)
+        # Pronunciation dictionary (set by the UI per project).
+        self._pronunciation = None
         self._prompt_builder = PromptBuilder()
         self._voices = VoiceManager(voices_dir)
         self._audio = AudioManager(outputs_dir)
@@ -167,6 +169,29 @@ class Engine:
             return self._execute_generation(request)
 
         return self._worker_pool.submit_generation(_do_generate)
+
+    def set_pronunciation(self, entries) -> int:
+        """Set the merged pronunciation entries for the next generations
+        (project > my dictionary > packs; the UI merges). Returns how
+        many are active. ``None`` / empty switches it off."""
+        from engine.pronunciation import Dictionary
+        d = Dictionary(entries or [])
+        self._pronunciation = d if d.entries else None
+        return len(d.entries)
+
+    def _apply_pronunciation(self, text: str) -> str:
+        d = self._pronunciation
+        if d is None or not text:
+            return text
+        try:
+            out = d.apply(text)
+        except Exception:                       # never block a generation
+            logger.exception("Pronunciation dictionary failed; text kept")
+            return text
+        if out != text:
+            logger.info("PRONUNCIATION: %d replacement(s) applied",
+                        len(d.hits(text)))
+        return out
 
     def cancel_generation(self) -> bool:
         """Attempt to cancel the current generation."""
@@ -259,9 +284,15 @@ class Engine:
             # "<| in text" heuristic was removed because it bypassed the
             # PromptBuilder contract for inputs that merely contained
             # literal angle-bracket characters).
+            # Pronunciation dictionary (PRONUNCIATION_AND_TEXT_CHECK_DESIGN
+            # §1.3): the ONE place every generation path (single, Long,
+            # batch, previews) passes through. Only the spoken text
+            # changes; tokens / markers are left alone and the Scene text
+            # is never touched. An empty dictionary is a no-op.
+            spoken = self._apply_pronunciation(request.text)
             prompt_data = PromptData(
-                final_prompt=request.text,
-                plain_text=request.text,
+                final_prompt=spoken,
+                plain_text=spoken,
                 token_preview=[],
                 warnings=[],
             )
@@ -321,6 +352,11 @@ class Engine:
                                            result))
                 return result
             result = self._generation.generate(request, prompt_data, voice_profile)
+            # P3.45.8 content identity is over the REQUEST text — the
+            # dictionary-applied text is kept beside it, never in place.
+            if spoken != request.text:
+                result.spoken_text = spoken
+                result.prompt = request.text
 
             # P2.6: Pass scene/character context from request to result
             # so HistoryEntry can carry it.

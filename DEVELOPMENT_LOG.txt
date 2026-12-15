@@ -5914,3 +5914,51 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   gomb), és a Book Import után (új opció, alapból be).
 - Generálás közben nem indítható.
 - Tesztek: tests/test_project_setup.py (17).
+
+2026-12-15 — Kiejtési szótár és szövegellenőrzés
+- Kiejtési szótár (Project → Pronunciation Dictionary…): szó → „így
+  olvasd” (pl. ACX → á-cé-iksz). Alapból a szó elejére illeszt, így a
+  toldalék megmarad (ACX-et → á-cé-ikszet). A {…}, […] és <|…|>
+  jelekhez nem nyúl.
+  - Szintek: ez a projekt > saját szótár (minden projekt,
+    presets/pronunciation.json) > beépített csomagok (Rövidítések,
+    Jelek — alapból be; Mértékegységek).
+  - Egyetlen ponton hat, az engine-ben a prompt előtt: egyedi, Long,
+    batch és minta ugyanúgy. A batch sorkezelése nem változott.
+  - A jelenet szövege és a könyvfájl nem változik. A tartalmi
+    azonosító (P3.45.8) továbbra is a kért szövegből készül; a
+    ténylegesen felolvasott szöveg külön mezőben (spoken_text).
+  - Döntés (felhasználó): utólag nem követjük — a kész hang nem lesz
+    elavult és nincs jelölve; a szótár a következő generálástól hat.
+- Szövegellenőrzés a belépésnél:
+  - A jelenetszerkesztőben hullámos aláhúzás a kockázatos helyeken
+    (számok, rövidítések, római számok, jelek, ismeretlen {jel}, túl
+    hosszú mondat; Thorough szinten csupa nagybetű, link, szokatlan
+    karakter is). Pontozott aláhúzás a szótárszavakon („így lesz
+    felolvasva”). Tooltip a magyarázattal, „⚠ N” gomb az eszköztáron
+    (következő találat).
+  - Jobb klikk: „Write …” (javasolt alak, pl. 1984-ben →
+    ezerkilencszáznyolcvannégyben; sima, visszavonható szerkesztés),
+    „Add to pronunciation dictionary…” (▶ Listen mintával), csomag
+    bekapcsolása, „Ignore … in this project”. Magától soha nem ír át
+    semmit.
+  - Book Import után és a Generate All Scenes ablakban egy sor a
+    találatok számával (nem blokkol).
+- Mellékjavítás: a varázsló mintái eddig a nyers szöveget küldték;
+  most a rendes fordítón mennek át (érzelem, tempó, előadásmód
+  tokenekkel).
+- Tesztek: tests/test_pronunciation_text_check.py (40).
+
+2026-12-15 — Book Import B4: book.yaml és újraimportálás
+- Az importálás megjegyzi, hogyan lett a könyv jelenetekre bontva
+  (Project.book + book.yaml a projekt mappájában).
+- File → Re-import Book…: a módosított könyvet ugyanúgy bontja fel, és
+  fejezetenként megmutatja, mi történik (pipálható):
+  - változatlan → a hang megmarad (akkor is, ha a jelenetet az appban
+    szerkesztetted);
+  - csak a könyvben változott → új szöveg, újragenerálandó;
+  - mindkét helyen változott → ütközés, alapból NEM írja felül;
+  - új fejezet → új jelenet az előző után;
+  - eltűnt fejezet → a jelenet marad, csak jelzi. Semmit nem töröl.
+- Apply után Undo. Generálás közben nem indítható.
+- Tesztek: tests/test_book_manifest.py (8).

@@ -396,6 +396,7 @@ class TopNavigation(QWidget):
         file_menu.addAction(mb.get_action("export_project"))
         # Book Import: one Scene per chapter (BOOK_IMPORT_DESIGN.md).
         file_menu.addAction(mb.get_action("import_book"))
+        file_menu.addAction(mb.get_action("reimport_book"))
         file_menu.addSeparator()
         file_menu.addAction(mb.get_action("save_scene"))
         file_menu.addAction(mb.get_action("load_scene"))
@@ -441,6 +442,7 @@ class TopNavigation(QWidget):
         project_menu.addAction(mb.get_action("master_existing"))
         # Setup wizard (SETUP_WIZARD_DESIGN.md) + Apply settings to scenes.
         project_menu.addAction(mb.get_action("setup_wizard"))
+        project_menu.addAction(mb.get_action("pronunciation"))
         project_menu.addAction(mb.get_action("apply_scene_settings"))
         project_menu.addSeparator()
         project_menu.addAction(mb.get_action("batch_generation"))

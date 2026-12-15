@@ -373,6 +373,10 @@ class GenerationResult:
     # Setup wizard sample (GenerationRequest.preview): no History entry,
     # never registered on a Scene.
     preview: bool = False
+    # The text the model actually read after the pronunciation
+    # dictionary (None = same as ``prompt``). ``prompt`` stays the
+    # request text: it is the content identity (P3.45.8).
+    spoken_text: Optional[str] = None
     # P3.30(d): True when the pipeline was stopped by a cooperative
     # cancel at a safe checkpoint (before the model call). A cancelled
     # result never has output audio; the BatchManager renders it as a
@@ -771,6 +775,13 @@ class Project:
     # Setup wizard (SETUP_WIZARD_DESIGN.md §4): the last choices (kind,
     # reading style, narrator, completed_at). Written only when set.
     setup: Dict[str, Any] = field(default_factory=dict)
+    # Pronunciation dictionary + text check settings
+    # (PRONUNCIATION_AND_TEXT_CHECK_DESIGN.md): {entries, packs, ignore,
+    # check_level}. Written only when set.
+    pronunciation: Dict[str, Any] = field(default_factory=dict)
+    # Book Import B4 manifest (engine/book_manifest.py): how the book was
+    # split into scenes. Written only when set.
+    book: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         data = {
@@ -788,6 +799,10 @@ class Project:
             data["mix"] = dict(self.mix)
         if self.setup:
             data["setup"] = dict(self.setup)
+        if self.pronunciation:
+            data["pronunciation"] = dict(self.pronunciation)
+        if self.book:
+            data["book"] = dict(self.book)
         return data
 
     @classmethod
@@ -813,6 +828,11 @@ class Project:
                  else {}),
             setup=(dict(data["setup"]) if isinstance(data.get("setup"),
                                                      dict) else {}),
+            pronunciation=(dict(data["pronunciation"])
+                           if isinstance(data.get("pronunciation"), dict)
+                           else {}),
+            book=(dict(data["book"]) if isinstance(data.get("book"), dict)
+                  else {}),
         )
 
     def add_scene(self, scene: Scene) -> None:

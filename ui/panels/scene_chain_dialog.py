@@ -104,6 +104,13 @@ class SceneChainDialog(QDialog):
         row.addWidget(self.summary_label)
         lay.addLayout(row)
 
+        # Text check (information only; never blocks the run).
+        self.text_check_label = QLabel("")
+        self.text_check_label.setObjectName("Muted")
+        self.text_check_label.setWordWrap(True)
+        self.text_check_label.setVisible(False)
+        lay.addWidget(self.text_check_label)
+
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel)
         self.start_btn = self.buttons.addButton(
@@ -113,6 +120,16 @@ class SceneChainDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         lay.addWidget(self.buttons)
         self._update_summary()
+
+    def set_text_check_line(self, line: str) -> None:
+        """'Text check: 12 findings in 4 scenes.' — shown only when there
+        are findings; the run is never blocked by it."""
+        show = bool(line) and "no findings" not in line
+        self.text_check_label.setVisible(show)
+        if show:
+            self.text_check_label.setText(
+                "\u26a0 " + line + " They are underlined in each scene's "
+                "text \u2014 you can still start.")
 
     # ------------------------------------------------------------------
     def _checked_rows(self):

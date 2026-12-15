@@ -683,6 +683,11 @@ class BlockAwarePlainTextEdit(CodeEditor):
         # construction; the real gutter widget can only be created
         # AFTER the base widget exists, so pre-seed None here.
         self._block_gutter_widget: Optional[_BlockGutterWidget] = None
+        # Text check (PRONUNCIATION_AND_TEXT_CHECK_DESIGN §2.2): findings
+        # (engine.text_check.Finding) and dictionary marks
+        # (start, end, word, say) — drawn as underlines.
+        self._findings: list = []
+        self._dict_marks: list = []
         super().__init__(parent)
         # Create a separate widget for the block gutter (like LineNumberArea).
         # The gutter CANNOT be painted on the viewport because the viewport
@@ -878,9 +883,83 @@ class BlockAwarePlainTextEdit(CodeEditor):
                     sel.format.setBackground(color_a if i % 2 == 0 else color_b)
                 selections.append(sel)
 
+        selections.extend(self._text_check_selections())
         self.setExtraSelections(selections)
         # Bracket matching
         self._match_brackets()
+
+    # ------------------------------------------------------------------
+    # Text check underlines + tooltips
+    # ------------------------------------------------------------------
+    def set_text_findings(self, findings, marks) -> None:
+        self._findings = list(findings or [])
+        self._dict_marks = list(marks or [])
+        self._highlight_current_line()
+
+    def text_findings(self) -> list:
+        return list(self._findings)
+
+    def finding_at(self, offset: int):
+        for f in self._findings:
+            if f.start <= offset < f.end or (offset == f.end and
+                                             f.end > f.start):
+                return f
+        return None
+
+    def mark_at(self, offset: int):
+        for m in self._dict_marks:
+            if m[0] <= offset < m[1]:
+                return m
+        return None
+
+    def _text_check_selections(self) -> list:
+        from PySide6.QtWidgets import QTextEdit
+        from PySide6.QtGui import QTextCharFormat
+        out = []
+        doc_len = self.document().characterCount() - 1
+        warn = QColor(Palette.WARNING)
+        mark = QColor(Palette.ACCENT)
+        for items, color, style in (
+                ([(f.start, f.end) for f in self._findings], warn,
+                 QTextCharFormat.UnderlineStyle.WaveUnderline),
+                ([(m[0], m[1]) for m in self._dict_marks], mark,
+                 QTextCharFormat.UnderlineStyle.DotLine)):
+            for start, end in items:
+                start = max(0, min(start, doc_len))
+                end = max(start, min(end, doc_len))
+                if start >= end:
+                    continue
+                sel = QTextEdit.ExtraSelection()
+                sel.cursor = QTextCursor(self.document())
+                sel.cursor.setPosition(start)
+                sel.cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+                sel.format.setUnderlineStyle(style)
+                sel.format.setUnderlineColor(color)
+                out.append(sel)
+        return out
+
+    def viewportEvent(self, event) -> bool:
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QToolTip
+        if event.type() == QEvent.Type.ToolTip and (self._findings
+                                                    or self._dict_marks):
+            offset = self.cursorForPosition(event.pos()).position()
+            f = self.finding_at(offset)
+            if f is not None:
+                QToolTip.showText(
+                    event.globalPos(),
+                    "⚠ {0}: “{1}”\n{2}\nRight-click for "
+                    "fixes.".format(f.label, f.text, f.message), self)
+                return True
+            m = self.mark_at(offset)
+            if m is not None:
+                QToolTip.showText(
+                    event.globalPos(),
+                    "“{0}” is read as “{1}” "
+                    "(pronunciation dictionary).".format(m[2], m[3]), self)
+                return True
+            QToolTip.hideText()
+        return super().viewportEvent(event)
 
     # ------------------------------------------------------------------
     # Geometry overrides
@@ -993,6 +1072,11 @@ class NarrationEditor(QWidget):
     generate_all_scenes_requested = Signal()
     # New signal: emitted when the mode changes to update Generate button states
     generate_capability_changed = Signal(bool, bool)  # (can_generate, can_generate_long)
+    # Text check fixes (PRONUNCIATION_AND_TEXT_CHECK_DESIGN §2.2):
+    # (word, suggested reading) / pack key / word to ignore.
+    dictionary_add_requested = Signal(str, str)
+    pack_enable_requested = Signal(str)
+    ignore_word_requested = Signal(str)
 
     MODE_PLAIN = 0
     MODE_BLOCKS = 1
@@ -1041,6 +1125,13 @@ class NarrationEditor(QWidget):
         # block properties Character selector. Populated by MainWindow via
         # set_characters() when the active project changes.
         self._characters: list = []
+        # Text check: a callable text -> (findings, dictionary marks),
+        # set by the main window; re-run 400 ms after the last edit.
+        self._text_checker = None
+        self._check_timer = QTimer(self)
+        self._check_timer.setSingleShot(True)
+        self._check_timer.setInterval(400)
+        self._check_timer.timeout.connect(self.refresh_text_check)
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -1169,6 +1260,13 @@ class NarrationEditor(QWidget):
         self._analyze_btn.setVisible(False)
         self._analyze_btn.clicked.connect(self._on_analyze_again)
         mode_bar.addWidget(self._analyze_btn)
+
+        # Text check count: "⚠ 7" — click = next finding.
+        self._check_btn = _sized(QPushButton(""))
+        self._check_btn.setObjectName("ToolButton")
+        self._check_btn.setVisible(False)
+        self._check_btn.clicked.connect(self.go_to_next_finding)
+        mode_bar.addWidget(self._check_btn)
 
         divider = QFrame()
         divider.setObjectName("ToolbarDivider")
@@ -1477,8 +1575,10 @@ class NarrationEditor(QWidget):
             self._properties_panel.setVisible(False)
             self._stats_label.setVisible(False)
             self._analyze_btn.setVisible(False)
-            self._editor.setExtraSelections([])
             self._editor.set_block_data([], None, {})
+            # No block / line visuals; only the text check underlines.
+            self._editor.setExtraSelections(
+                self._editor._text_check_selections())
         elif mode == self.MODE_BLOCKS:
             if not self._block_manager.has_blocks:
                 self._block_manager.auto_detect(self._editor.toPlainText())
@@ -1508,6 +1608,8 @@ class NarrationEditor(QWidget):
         if not self._loading_scene:
             self._block_manager.on_text_changed(text)
         self.text_changed.emit(text)
+        if self._text_checker is not None:
+            self._check_timer.start()
         if self._loading_scene:
             return
         if self._mode == self.MODE_PREVIEW:
@@ -1572,6 +1674,7 @@ class NarrationEditor(QWidget):
         click_offset = click_cursor.position()
 
         menu = QMenu(self._editor)
+        self._add_text_check_actions(menu, click_offset)
         if self._mode == self.MODE_BLOCKS:
             if selected_text and len(selected_text.strip()) > 0:
                 menu.addAction("Create Block from Selection",
@@ -1593,6 +1696,129 @@ class NarrationEditor(QWidget):
                            lambda: self._blocks_btn.setChecked(True))
         if menu.actions():
             menu.exec(click_pos)
+
+    # ------------------------------------------------------------------
+    # Text check (PRONUNCIATION_AND_TEXT_CHECK_DESIGN §2.2)
+    # ------------------------------------------------------------------
+    def set_text_checker(self, checker) -> None:
+        """``checker(text) -> (findings, marks)``; None switches it off."""
+        self._text_checker = checker
+        self.refresh_text_check()
+
+    def refresh_text_check(self) -> None:
+        self._check_timer.stop()
+        findings, marks = [], []
+        if self._text_checker is not None and not self._raw_mode:
+            try:
+                findings, marks = self._text_checker(
+                    self._editor.toPlainText())
+            except Exception:
+                import logging
+                logging.getLogger(__name__).warning(
+                    "Text check failed", exc_info=True)
+        self._editor.set_text_findings(findings, marks)
+        n = len(findings)
+        self._check_btn.setVisible(n > 0)
+        self._check_btn.setText("⚠ {0}".format(n))
+        self._check_btn.setToolTip(
+            "Text check: {0} place{1} the model may misread (underlined)."
+            "\nClick to go to the next one; right-click it in the text for "
+            "fixes.".format(n, "" if n == 1 else "s"))
+
+    def text_finding_count(self) -> int:
+        return len(self._editor.text_findings())
+
+    def go_to_next_finding(self) -> None:
+        findings = self._editor.text_findings()
+        if not findings:
+            return
+        pos = self._editor.textCursor().selectionEnd()
+        f = next((x for x in findings if x.start >= pos), findings[0])
+        cur = self._editor.textCursor()
+        cur.setPosition(f.start)
+        cur.setPosition(f.end, QTextCursor.MoveMode.KeepAnchor)
+        self._editor.setTextCursor(cur)
+        self._editor.ensureCursorVisible()
+        self._editor.setFocus()
+
+    def _replace_text_range(self, start: int, end: int, new: str,
+                            expect: str) -> None:
+        """A normal, undoable edit (like typing) — the block bookkeeping
+        follows it through contentsChange."""
+        text = self._editor.toPlainText()
+        if text[start:end] != expect:
+            self.refresh_text_check()
+            return
+        cur = QTextCursor(self._editor.document())
+        cur.setPosition(start)
+        cur.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        cur.insertText(new)
+        self.refresh_text_check()
+
+    def _add_text_check_actions(self, menu, offset: int) -> None:
+        from engine import text_check as T
+        if self._text_checker is None or self._raw_mode:
+            return
+        if self._check_timer.isActive():
+            self.refresh_text_check()
+        f = self._editor.finding_at(offset)
+        mark = self._editor.mark_at(offset)
+        if f is not None:
+            head = menu.addAction("⚠ {0}: “{1}”".format(
+                f.label, f.text))
+            head.setEnabled(False)
+            for fix in f.fixes:
+                if fix.kind == T.FIX_REPLACE:
+                    menu.addAction(fix.label, lambda fx=fix, ff=f:
+                                   self._replace_text_range(
+                                       ff.start, ff.end, fx.value, ff.text))
+                elif fix.kind == T.FIX_DICTIONARY:
+                    menu.addAction(fix.label, lambda fx=fix, ff=f:
+                                   self.dictionary_add_requested.emit(
+                                       self._dict_word(ff), fx.value))
+                elif fix.kind == T.FIX_PACK:
+                    menu.addAction(fix.label, lambda fx=fix:
+                                   self.pack_enable_requested.emit(fx.value))
+                elif fix.kind == T.FIX_IGNORE:
+                    menu.addAction(fix.label, lambda fx=fix:
+                                   self.ignore_word_requested.emit(fx.value))
+            if not any(x.kind == T.FIX_DICTIONARY for x in f.fixes) and \
+                    f.kind not in (T.K_LONG, T.K_TOKEN, T.K_URL):
+                menu.addAction("Add to pronunciation dictionary…",
+                               lambda ff=f: self.dictionary_add_requested
+                               .emit(self._dict_word(ff), ""))
+            menu.addSeparator()
+            return
+        if mark is not None:
+            head = menu.addAction("“{0}” is read as “{1}”"
+                                  .format(mark[2], mark[3]))
+            head.setEnabled(False)
+            menu.addAction("Change in pronunciation dictionary…",
+                           lambda m=mark: self.dictionary_add_requested
+                           .emit(m[2].rstrip("-"), m[3]))
+            menu.addSeparator()
+            return
+        cur = QTextCursor(self._editor.document())
+        cur.setPosition(offset)
+        cur.select(QTextCursor.SelectionType.WordUnderCursor)
+        word = cur.selectedText().strip()
+        if word and not word.startswith(("<", "{", "[")):
+            menu.addAction("Add “{0}” to pronunciation "
+                           "dictionary…".format(word),
+                           lambda w=word: self.dictionary_add_requested
+                           .emit(w, ""))
+            menu.addSeparator()
+
+    @staticmethod
+    def _dict_word(f) -> str:
+        """The word to put in the dictionary: no trailing hyphen; the
+        dot of an ordinal / year stays only for abbreviations."""
+        from engine import text_check as T
+        w = f.text.rstrip("-")
+        if f.kind in (T.K_NUMBER, T.K_ROMAN):
+            w = w.rstrip(".")
+        return w
+
 
     def _create_block_from_selection(self) -> None:
         cursor = self._editor.textCursor()
@@ -1699,12 +1925,16 @@ class NarrationEditor(QWidget):
             if self._show_blocks:
                 self._editor._highlight_current_line()
             else:
-                self._editor.setExtraSelections([])
+                # Blocks hidden: only the text check underlines.
+                self._editor.setExtraSelections(
+                    self._editor._text_check_selections())
         else:
             # Plain Text / Preview: NO block visuals — clear the editor's
             # block mirror entirely (hides the gutter, resets margins).
             self._editor.set_block_data([], None, {})
-            self._editor.setExtraSelections([])
+            # No block / line visuals; only the text check underlines.
+            self._editor.setExtraSelections(
+                self._editor._text_check_selections())
 
     def refresh_theme(self) -> None:
         """P3.45.4 (D-R6): re-derive every Palette-derived editor visual

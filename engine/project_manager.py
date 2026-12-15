@@ -414,6 +414,10 @@ class ProjectManager:
                             except OSError:
                                 pass
 
+    def project_dir(self, project: Project) -> str:
+        """The folder a saved project lives in (``<projects>/<id>``)."""
+        return os.path.join(self._dir, project.id or "")
+
     def save_project(self, project: Project) -> str:
         """Save a project to disk. Returns the project directory path.
 

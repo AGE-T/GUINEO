@@ -417,6 +417,7 @@ class MainWindow(QMainWindow):
         # P3.7: Export Project — portable directory export
         self._menu_bar.connect("export_project", self._on_export_project)
         self._menu_bar.connect("import_book", self._on_import_book)
+        self._menu_bar.connect("reimport_book", self._on_reimport_book)
         # P3.22: Assemble Scenes — combined audio assembly
         self._menu_bar.connect("assemble_scenes", self._on_assemble_scenes)
         self._menu_bar.connect("mix_master", self._on_open_mix_master)
@@ -424,6 +425,8 @@ class MainWindow(QMainWindow):
                                self._on_apply_scene_settings)
         self._menu_bar.connect("setup_wizard",
                                lambda: self._on_setup_wizard())
+        self._menu_bar.connect("pronunciation",
+                               lambda: self._on_pronunciation_dialog())
         self._menu_bar.connect("master_existing",
                                lambda: self._on_master_existing())
         self._menu_bar.connect("save_scene", self._on_save_scene)
@@ -542,6 +545,11 @@ class MainWindow(QMainWindow):
         self._voice_icon_timer.timeout.connect(self._refresh_scene_voice_icons)
         self._editor.blocks_changed.connect(self._voice_icon_timer.start)
         self._editor.block_selected.connect(self._on_block_selected)
+        # Text check fixes (PRONUNCIATION_AND_TEXT_CHECK_DESIGN §2.2).
+        self._editor.dictionary_add_requested.connect(
+            self._on_dictionary_add)
+        self._editor.pack_enable_requested.connect(self._on_pack_enable)
+        self._editor.ignore_word_requested.connect(self._on_ignore_word)
         self._editor.generate_all_scenes_requested.connect(
             self._on_generate_all_scenes)
         self._editor.generate_long_requested.connect(
@@ -3792,6 +3800,7 @@ class MainWindow(QMainWindow):
             return
         from ui.panels.scene_chain_dialog import SceneChainDialog
         dialog = SceneChainDialog(rows, self)
+        dialog.set_text_check_line(self._text_check_line())
         self._scene_chain_dialog = dialog          # for tests
         from PySide6.QtWidgets import QDialog
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -6863,7 +6872,8 @@ class MainWindow(QMainWindow):
     def _load_scene_state(self, scene: Scene) -> None:
         """Load a Scene's state into the editor and control panel.
 
-        Called after switching to a different scene. Restores: text,
+        Also re-syncs the pronunciation dictionary when the project
+        changed. Called after switching to a different scene. Restores: text,
         emotion/style/speed/pitch/delivery, generation parameters,
         Narration Block state, and P3.13: voice_profile_id.
 
@@ -6879,6 +6889,9 @@ class MainWindow(QMainWindow):
         handler, so one failing setter no longer silently skips the
         remaining restores (partial-restore state leak).
         """
+        if self._active_project is not getattr(self, "_pron_project", None):
+            self._pron_project = self._active_project
+            self._sync_pronunciation()
         # P3.23 (§17): a fresh scene load clears any character-driven
         # Voice display override — the new Scene's own voice is displayed.
         self._voice_display_overridden = False
@@ -7542,9 +7555,151 @@ class MainWindow(QMainWindow):
         scenes = self.import_book_chapters(dlg.chapters,
                                            dlg.new_project_name(),
                                            dlg.pause_after_headings())
+        # B4: remember the split (Project.book + book.yaml) for a later
+        # Re-import — only when the project is this book alone.
+        if scenes and self._active_project is not None and (
+                dlg.new_project_name() or not getattr(
+                    self._active_project, "book", None)) and len(
+                self._active_project.scenes) == len(scenes):
+            self._store_book_manifest(path, text, dlg.chapters, scenes,
+                                      dlg.pause_after_headings())
+        # Text check right after the import (at the entry): the count;
+        # the findings are underlined in each scene's editor.
+        if scenes:
+            line = self._text_check_line()
+            if line:
+                self._status_bar.showMessage(
+                    line + " Underlined in the scene text; right-click "
+                    "for fixes.", 15000)
         # Setup wizard right after the import (option on, default on).
         if scenes and getattr(dlg, "open_setup_wizard", lambda: False)():
             QTimer.singleShot(0, lambda: self._on_setup_wizard())
+
+    def _write_book_yaml(self, project) -> None:
+        from engine.book_manifest import manifest_path, write_manifest
+        if self._project_manager is None or not getattr(project, "book",
+                                                        None):
+            return
+        try:
+            write_manifest(manifest_path(
+                self._project_manager.project_dir(project)), project.book)
+        except OSError as exc:
+            logger.warning("book.yaml not written: %s", exc)
+
+    def _store_book_manifest(self, path, text, chapters, scenes,
+                             pause_after_headings) -> None:
+        from engine.book_manifest import make_manifest
+        project = self._active_project
+        project.book = make_manifest(path, text, chapters,
+                                     [s.id for s in scenes],
+                                     [s.name for s in scenes],
+                                     pause_after_headings)
+        self._save_project_quietly("book manifest")
+        self._write_book_yaml(project)
+
+    def _on_reimport_book(self) -> None:
+        """Project → Re-import Book… (Book Import B4)."""
+        from engine.book_manifest import (
+            apply_reimport, normalise_manifest, plan_reimport, read_manifest,
+            undo_reimport,
+        )
+        from engine.book_import import read_book_file
+        project = self._active_project
+        if project is None:
+            QMessageBox.information(self, APP_NAME,
+                "No active project.\n\nOpen the project of the book first.")
+            return
+        if self._chain_blocks("re-import the book"):
+            return
+        if ((self._batch_manager is not None
+             and self._batch_manager.is_running)
+                or (self._engine is not None
+                    and getattr(self._engine, "is_generating", False))):
+            QMessageBox.warning(self, APP_NAME,
+                "Audio generation is running.\n\nWait for it to finish "
+                "before re-importing — scene texts may change.")
+            return
+        manifest = normalise_manifest(getattr(project, "book", None))
+        if manifest is None:
+            yml, _ = QFileDialog.getOpenFileName(
+                self, "This project has no saved book split \u2014 open a "
+                "book.yaml", "", "Book manifest (book.yaml *.yaml);;All "
+                "Files (*)")
+            if not yml:
+                return
+            try:
+                manifest = read_manifest(yml)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, APP_NAME,
+                    "Could not read the manifest:\n{0}".format(exc))
+                return
+            if manifest is None:
+                QMessageBox.warning(self, APP_NAME,
+                                    "The file is not a book manifest.")
+                return
+        start = manifest.get("source_path") or ""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Re-import Book \u2014 the changed source", start,
+            "Books (*.md *.markdown *.txt);;All Files (*)")
+        if not path:
+            return
+        try:
+            text = read_book_file(path)
+        except OSError as exc:
+            QMessageBox.critical(self, APP_NAME,
+                                 "Could not read the book:\n{0}".format(exc))
+            return
+        self._save_current_scene_state()
+        plan = plan_reimport(project, manifest, text, path)
+        if not plan.has_changes:
+            QMessageBox.information(self, APP_NAME,
+                "Nothing to change: {0}.".format(plan.summary()))
+            return
+        from ui.panels.book_reimport_dialog import BookReimportDialog
+        dlg = BookReimportDialog(plan, self)
+        self._reimport_dialog = dlg                 # for tests
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        snap = apply_reimport(project, plan)
+        self._after_book_change("book re-import")
+        n = len(snap["texts"]) + len(snap["added"])
+        box = QMessageBox(self)
+        box.setWindowTitle(APP_NAME)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText("Book re-imported: {0} scene text{1} replaced, {2} new "
+                    "scene{3}.".format(
+                        len(snap["texts"]),
+                        "" if len(snap["texts"]) == 1 else "s",
+                        len(snap["added"]),
+                        "" if len(snap["added"]) == 1 else "s"))
+        line = self._text_check_line()
+        box.setInformativeText(
+            "The changed scenes need regenerating; their old audio is not "
+            "combined.\n" + (line if n else ""))
+        undo_btn = box.addButton("Undo",
+                                 QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Ok)
+        box.exec()
+        if box.clickedButton() is undo_btn:
+            undo_reimport(project, snap)
+            self._after_book_change("book re-import undo")
+            self._status_bar.showMessage("Re-import undone.", 6000)
+
+    def _after_book_change(self, what: str) -> None:
+        self._save_project_quietly(what)
+        self._write_book_yaml(self._active_project)
+        if hasattr(self, "_sidebar"):
+            self._sidebar.set_scenes([self._scene_sidebar_entry(s)
+                                      for s in self._get_sorted_scenes()])
+        active = self._active_scene
+        if active is not None and active not in self._active_project.scenes:
+            scenes = self._get_sorted_scenes()
+            active = scenes[0] if scenes else None
+            self._active_scene = active
+        if active is not None:
+            self._load_scene_state(active)
+            if hasattr(self, "_sidebar"):
+                self._sidebar.set_active_scene(active.id)
 
     def import_book_chapters(self, chapters, new_project_name,
                              pause_after_headings=True):
@@ -7973,6 +8128,7 @@ class MainWindow(QMainWindow):
         if mix_win is not None and mix_win.isVisible():
             mix_win.set_project(project)
         self._update_setup_summary()
+        self._sync_pronunciation()
 
         # Persist current project selection
         try:
@@ -8312,6 +8468,196 @@ class MainWindow(QMainWindow):
                         "reference_path": ref})
         return out
 
+    # ------------------------------------------------------------------
+    # Pronunciation dictionary (PRONUNCIATION_AND_TEXT_CHECK_DESIGN.md)
+    # ------------------------------------------------------------------
+    def _pronunciation_entries(self) -> list:
+        """Project > my dictionary > packs, merged."""
+        from engine.pronunciation import (
+            load_my_dictionary, merged_entries, my_dictionary_path,
+            project_settings,
+        )
+        if self._active_project is None:
+            return []
+        st = project_settings(self._active_project)
+        mine = load_my_dictionary(my_dictionary_path(APP_ROOT))
+        return merged_entries(st["entries"], mine, st["packs"])
+
+    def _sync_pronunciation(self) -> None:
+        """Send the dictionary to the engine (every generation path uses
+        it) and refresh the editor's highlights."""
+        try:
+            entries = self._pronunciation_entries()
+            if self._engine is not None:
+                self._engine.set_pronunciation(entries)
+        except Exception:
+            logger.warning("Pronunciation dictionary not loaded",
+                           exc_info=True)
+            entries = []
+        self._refresh_text_findings()
+
+    def _text_checker(self):
+        """``text -> (findings, dictionary marks)`` for the editor."""
+        from engine.pronunciation import Dictionary, project_settings
+        from engine import text_check as T
+        if self._active_project is None:
+            return None
+        st = project_settings(self._active_project)
+        d = Dictionary(self._pronunciation_entries())
+        ignore, level, packs = st["ignore"], st["check_level"], st["packs"]
+
+        def check(text):
+            return (T.check_text(text, d, ignore, level, packs),
+                    T.dictionary_marks(text, d))
+        return check
+
+    def _refresh_text_findings(self) -> None:
+        try:
+            checker = self._text_checker()
+        except Exception:
+            logger.warning("Text check not available", exc_info=True)
+            checker = None
+        if hasattr(self, "_editor"):
+            self._editor.set_text_checker(checker)
+
+    def _text_check_line(self) -> str:
+        """'Text check: 12 findings in 4 scenes.' for the project, or ''."""
+        from engine import text_check as T
+        if self._active_project is None:
+            return ""
+        try:
+            checker = self._text_checker()
+            if checker is None:
+                return ""
+            counts = {}
+            for sc in getattr(self._active_project, "scenes", []) or []:
+                n = len(checker(getattr(sc, "text", "") or "")[0])
+                if n:
+                    counts[sc.id] = n
+            return T.summary_line(counts)
+        except Exception:
+            logger.warning("Text check failed", exc_info=True)
+            return ""
+
+    def _store_pronunciation(self, settings: dict, what: str) -> None:
+        from engine.pronunciation import store_project_settings
+        store_project_settings(self._active_project, settings)
+        self._save_project_quietly(what)
+        self._sync_pronunciation()
+
+    def _on_pronunciation_dialog(self) -> None:
+        from engine.pronunciation import (
+            load_my_dictionary, my_dictionary_path, project_settings,
+            save_my_dictionary,
+        )
+        if self._active_project is None:
+            QMessageBox.information(self, APP_NAME,
+                "No active project.\n\nCreate or open a project first.")
+            return
+        from ui.panels.pronunciation_dialog import PronunciationDialog
+        path = my_dictionary_path(APP_ROOT)
+        dlg = PronunciationDialog(project_settings(self._active_project),
+                                  load_my_dictionary(path), self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            save_my_dictionary(path, dlg.my_entries())
+        except OSError as exc:
+            QMessageBox.warning(self, APP_NAME,
+                "Could not save My dictionary:\n{0}".format(exc))
+        self._store_pronunciation(dlg.settings(), "pronunciation dictionary")
+        self._status_bar.showMessage(
+            "Pronunciation dictionary saved. It applies to the next "
+            "generation.", 6000)
+
+    def _on_dictionary_add(self, word: str, say: str) -> None:
+        """Editor right-click → Add to pronunciation dictionary…"""
+        from engine.pronunciation import (
+            MATCH_START, load_my_dictionary, my_dictionary_path,
+            project_settings, save_my_dictionary,
+        )
+        from ui.panels.pronunciation_dialog import (
+            SCOPE_MINE, AddWordDialog,
+        )
+        if self._active_project is None:
+            return
+        st = project_settings(self._active_project)
+        path = my_dictionary_path(APP_ROOT)
+        mine = load_my_dictionary(path)
+        low = word.lower()
+        existing = next((e for e in st["entries"]
+                         if e["word"].lower() == low), None)
+        scope = "project"
+        if existing is None:
+            existing = next((e for e in mine if e["word"].lower() == low),
+                            None)
+            scope = SCOPE_MINE if existing is not None else "project"
+        can_listen = bool(self._engine is not None
+                          and self._engine.is_model_loaded)
+        dlg = AddWordDialog(
+            word=existing["word"] if existing else word,
+            say=existing["say"] if existing else say,
+            match=existing["match"] if existing else MATCH_START,
+            scope=scope, can_listen=can_listen,
+            play=(self._engine.play_audio if self._engine else None),
+            parent=self)
+        dlg.listen_requested.connect(
+            lambda key, text: self._on_wizard_sample(
+                key, text, self._current_voice_id_for_sample(), {}))
+        self._pron_dialog = dlg
+        try:
+            ok = dlg.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._pron_dialog = None
+            self._cleanup_wizard(dlg)
+        entry = dlg.entry() if ok else None
+        if entry is None:
+            return
+        if dlg.scope() == SCOPE_MINE:
+            mine = [e for e in mine if e["word"].lower()
+                    != entry["word"].lower()] + [entry]
+            try:
+                save_my_dictionary(path, mine)
+            except OSError as exc:
+                QMessageBox.warning(self, APP_NAME,
+                    "Could not save My dictionary:\n{0}".format(exc))
+                return
+            self._sync_pronunciation()
+        else:
+            st["entries"] = [e for e in st["entries"] if e["word"].lower()
+                             != entry["word"].lower()] + [entry]
+            self._store_pronunciation(st, "pronunciation dictionary")
+        self._status_bar.showMessage(
+            "\u201c{0}\u201d will be read as \u201c{1}\u201d.".format(
+                entry["word"], entry["say"]), 6000)
+
+    def _current_voice_id_for_sample(self) -> str:
+        try:
+            return self._control_panel.get_selected_voice_id() or ""
+        except Exception:
+            return ""
+
+    def _on_pack_enable(self, key: str) -> None:
+        from engine.pronunciation import PACKS, project_settings
+        if self._active_project is None or key not in PACKS:
+            return
+        st = project_settings(self._active_project)
+        if key not in st["packs"]:
+            st["packs"].append(key)
+            self._store_pronunciation(st, "pronunciation pack")
+            self._status_bar.showMessage(
+                "\u201c{0}\u201d switched on for this project.".format(
+                    PACKS[key]["label"]), 6000)
+
+    def _on_ignore_word(self, word: str) -> None:
+        from engine.pronunciation import project_settings
+        if self._active_project is None or not word:
+            return
+        st = project_settings(self._active_project)
+        if word not in st["ignore"]:
+            st["ignore"].append(word)
+            self._store_pronunciation(st, "text check ignore")
+
     def _update_setup_summary(self) -> None:
         try:
             from engine.project_setup import project_summary
@@ -8398,7 +8744,7 @@ class MainWindow(QMainWindow):
                           values: dict) -> None:
         """A Listen sample: a *preview* generation (no History entry,
         never registered on a Scene, never the batch)."""
-        wiz = getattr(self, "_setup_wizard", None)
+        wiz = self._sample_target(key)
         if self._engine is None or not self._engine.is_model_loaded:
             if wiz is not None:
                 wiz.sample_failed(key, "the model is not loaded.")
@@ -8421,8 +8767,25 @@ class MainWindow(QMainWindow):
         params.auto_play = False
         params.seed = None
         self._wizard_sample_n = getattr(self, "_wizard_sample_n", 0) + 1
+        # The engine takes the final, tokenised prompt (request.text):
+        # compile it like a Plain Text Generate, with the style's values
+        # as the defaults.
+        from engine.prompt_state import CanonicalPromptCompiler
+        try:
+            prompt = CanonicalPromptCompiler.compile_for_generate(
+                text=text, global_emotion=values.get("emotion"),
+                global_style=values.get("style"),
+                global_speed=values.get("speed"),
+                global_pitch=values.get("pitch"),
+                global_delivery=values.get("delivery"),
+                token_state=None, allow_sfx=params.allow_sfx,
+            ).final_prompt
+        except Exception as exc:
+            if wiz is not None:
+                wiz.sample_failed(key, "prompt: {0}".format(exc))
+            return
         request = GenerationRequest(
-            text=text, emotion=values.get("emotion"),
+            text=prompt, emotion=values.get("emotion"),
             style=values.get("style"), speed=values.get("speed"),
             pitch=values.get("pitch"), delivery=values.get("delivery"),
             voice_id=voice_id or None, parameters=params,
@@ -8440,8 +8803,15 @@ class MainWindow(QMainWindow):
             lambda f, k=key: self._wizard_sample_signal.emit(
                 k, f.result() if not f.exception() else None))
 
+    def _sample_target(self, key: str):
+        """Who asked for a Listen sample: the pronunciation dialog
+        (keys "dict…") or the setup wizard."""
+        if key.startswith("dict"):
+            return getattr(self, "_pron_dialog", None)
+        return getattr(self, "_setup_wizard", None)
+
     def _on_wizard_sample_done(self, key: str, result) -> None:
-        wiz = getattr(self, "_setup_wizard", None)
+        wiz = self._sample_target(key)
         path = getattr(result, "output_path", "") if result else ""
         if path and not os.path.isabs(path):
             path = os.path.join(self._engine_app_root(), path)
