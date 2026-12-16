@@ -6040,3 +6040,24 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   Az új sorok az első kirajzolás előtt elrendeződnek.
 - A Characters lista hangprofil-frissítéskor továbbra is újraépül.
 - Tesztek: tests/test_panel_resize_list_jitter.py (+3, összesen 13).
+
+2026-12-16 — Projektváltás gyorsítása (jelenetállapot-számítás)
+- Kérdés: sok elemnél hibás lesz-e a panel, kell-e betöltésjelző?
+  Mérés: a bal panel 1000 jelenetig helyesen jelenik meg (görgetés,
+  aktív sor), jelenetenként kb. 2 ms. A projektváltás viszont 300
+  jelenetnél 56 s volt — több mint 90%-a a jelenetállapot („kész /
+  részben kész”) számítása.
+- Ok (engine/audio_provenance.py): a slot–hangfájl párosítás minden
+  hangfájlnál és minden slotnál újraépítette a teljes slot-indexet
+  (O(slotok² × hangfájlok)). Egy legenerált fejezet 0,1–0,26 s volt.
+- Javítás: a slot-index számításonként egyszer épül fel, a hangfájlok
+  egy végigolvasással kerülnek a slotjaikhoz. Nincs tárolt
+  gyorsítótár: minden számítás a jelenet aktuális adataiból indul, így
+  a módosítások mindig látszanak.
+- Ellenőrzés: a régi és az új számítás 145 esetben (minden valódi
+  jelenet × 5 változat: eredeti, régi típusú hangfájlok, összekevert/
+  szűkített szerkezet, duplikált sorszámok, slot nélküli jelenet)
+  hajszálpontosan egyezik. Batch és provenance tesztek: 1289 zöld.
+- Eredmény: fejezetenként 0,1–0,2 ms; projektváltás 100 jelenet
+  4,7 → 0,8 s, 150 jelenet 30,7 → 1,2 s, 300 jelenet 56 → 3,2 s.
+- Tesztek: tests/test_provenance_speed.py (4).

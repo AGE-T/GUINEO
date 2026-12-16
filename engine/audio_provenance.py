@@ -246,8 +246,25 @@ def _slot_by_part_index(scene: Any) -> Dict[int, Dict[str, Any]]:
     return out
 
 
+def _slot_lookup(scene: Any):
+    """(slots by part_index, the slot_ids among those slots) — built once
+    and shared by every asset of a pass (2026-12-16: rebuilding it per
+    asset per slot made the status of a generated chapter cost
+    O(slots² × assets) — ~0.1–0.3 s each, a minute for a long book)."""
+    by_index = _slot_by_part_index(scene)
+    ids = set()
+    for slot in by_index.values():
+        try:
+            ids.add(slot.get("slot_id"))
+        except TypeError:               # unhashable (corrupt) id: skip —
+            continue                    # it can never equal a str id
+    return by_index, ids
+
+
 def slot_of_asset(asset: Dict[str, Any],
-                  scene: Optional[Any] = None) -> Optional[str]:
+                  scene: Optional[Any] = None,
+                  _lookup: Optional[Tuple[Dict[int, Dict[str, Any]], set]]
+                  = None) -> Optional[str]:
     """The slot_id an AudioAsset belongs to, or None (legacy scope).
 
     Join rule (P3.44.6 — identity-first):
@@ -299,7 +316,8 @@ def slot_of_asset(asset: Dict[str, Any],
     block_id = asset.get("block_id")
     asset_slot_id = asset.get("slot_id")
     if scene is not None:
-        slots_by_index = _slot_by_part_index(scene)
+        slots_by_index, slot_ids = (_lookup if _lookup is not None
+                                    else _slot_lookup(scene))
         if slots_by_index:
             if asset_slot_id:
                 # MODERN (P3.44.6) identity-first join: the recorded
@@ -309,10 +327,12 @@ def slot_of_asset(asset: Dict[str, Any],
                 # part no longer exists in the current structure. NEVER
                 # downgrade a modern identity mismatch to positional
                 # matching.
-                for slot in slots_by_index.values():
-                    if slot.get("slot_id") == asset_slot_id:
-                        return slot.get("slot_id")
-                return None
+                try:
+                    hit = asset_slot_id in slot_ids
+                except TypeError:       # unhashable recorded id
+                    hit = any(slot.get("slot_id") == asset_slot_id
+                              for slot in slots_by_index.values())
+                return asset_slot_id if hit else None
             if part_index is None and not block_id:
                 return None  # full-scene asset (single Generate) — not a slot
             # LEGACY positional + block-aware join (P3.44.5 §8) — verbatim.
@@ -360,19 +380,53 @@ def _valid_assets(scene: Any) -> List[Dict[str, Any]]:
     return [a for a in assets if isinstance(a, dict)]
 
 
+def _version_key(asset: Dict[str, Any]) -> int:
+    version = asset.get("part_version")
+    try:
+        return int(version) if version is not None else 0
+    except (TypeError, ValueError):
+        return 0
+
+
 def assets_for_slot(scene: Any, slot_id: str) -> List[Dict[str, Any]]:
     """All successful assets of a slot, ordered by (part_version, list pos)."""
+    lookup = _slot_lookup(scene) if scene is not None else None
     matched = []
     for pos, asset in enumerate(_valid_assets(scene)):
-        if slot_of_asset(asset, scene) == slot_id:
-            version = asset.get("part_version")
-            try:
-                version = int(version) if version is not None else 0
-            except (TypeError, ValueError):
-                version = 0
-            matched.append((version, pos, asset))
+        if slot_of_asset(asset, scene, lookup) == slot_id:
+            matched.append((_version_key(asset), pos, asset))
     matched.sort(key=lambda t: (t[0], t[1]))
     return [a for _v, _p, a in matched]
+
+
+class _SlotAssets:
+    """Every asset of a Scene grouped by its slot in ONE pass — the same
+    answers as ``assets_for_slot`` / ``is_slot_covered`` for each slot,
+    for the functions that ask about every slot of a Scene."""
+
+    def __init__(self, scene: Any):
+        self._scene = scene
+        lookup = _slot_lookup(scene) if scene is not None else None
+        groups: Dict[Any, list] = {}
+        for pos, asset in enumerate(_valid_assets(scene)):
+            sid = slot_of_asset(asset, scene, lookup)
+            try:
+                groups.setdefault(sid, []).append(
+                    (_version_key(asset), pos, asset))
+            except TypeError:           # unhashable id: never a str slot
+                continue
+        self._groups = {k: [a for _v, _p, a in
+                            sorted(v, key=lambda t: (t[0], t[1]))]
+                        for k, v in groups.items()}
+
+    def assets(self, slot_id: Any) -> List[Dict[str, Any]]:
+        try:
+            return list(self._groups.get(slot_id, ()))
+        except TypeError:               # unhashable slot id: exact path
+            return assets_for_slot(self._scene, slot_id)
+
+    def covered(self, slot_id: Any) -> bool:
+        return bool(self.assets(slot_id))
 
 
 def is_slot_covered(scene: Any, slot_id: str) -> bool:
@@ -433,6 +487,7 @@ def block_slot_states(scene: Any) -> List[Dict[str, Any]]:
     """
     blocks: "Dict[Any, Dict[str, Any]]" = {}
     order: List[Any] = []
+    grouped = _SlotAssets(scene)
     for slot in (getattr(scene, "expected_audio_slots", None) or []):
         if not isinstance(slot, dict):
             continue
@@ -452,9 +507,10 @@ def block_slot_states(scene: Any) -> List[Dict[str, Any]]:
         slot_id = slot.get("slot_id", "")
         entry["slots"].append(slot_id)
         entry["total"] += 1
-        if is_slot_covered(scene, slot_id):
+        versions = grouped.assets(slot_id)
+        if versions:
             entry["covered"] += 1
-        entry["version_count"] += len(assets_for_slot(scene, slot_id))
+        entry["version_count"] += len(versions)
     out = []
     for key in order:
         entry = blocks[key]
@@ -559,7 +615,8 @@ def coverage_counts(scene: Any) -> Tuple[int, int]:
              if isinstance(s, dict)]
     if not slots:
         return (1 if _valid_assets(scene) else 0), 1
-    covered = sum(1 for s in slots if is_slot_covered(scene, s["slot_id"]))
+    grouped = _SlotAssets(scene)
+    covered = sum(1 for s in slots if grouped.covered(s["slot_id"]))
     return covered, len(slots)
 
 
@@ -612,11 +669,12 @@ def missing_expected_parts(scene: Any,
     have_rows = {sid for sid in job_slot_ids
                  if isinstance(sid, str) and sid}
     missing: List[Dict[str, Any]] = []
+    grouped = _SlotAssets(scene)
     for slot in slots:
         slot_id = slot.get("slot_id", "")
         if not slot_id or slot_id in have_rows:
             continue
-        if is_slot_covered(scene, slot_id):
+        if grouped.covered(slot_id):
             continue
         missing.append(slot)
     return missing
