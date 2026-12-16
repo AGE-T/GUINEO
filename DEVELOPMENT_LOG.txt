@@ -6026,3 +6026,17 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   Magasabb sorok, tömör cellaszerkesztők, a Match oszlop a leghosszabb
   felirathoz méretezve.
 - Tesztek: tests/test_panel_resize_list_jitter.py (10).
+
+2026-12-16 — Jelenetlista: nincs újratöltés kattintásra
+- Az előző javítás után is mocorgott a lista kattintgatáskor. A valódi
+  ok: minden jelenetváltás a teljes listát és a „Recents” listát is
+  törölte és nulláról újraépítette (6 váltás = 45 új sor), pedig csak
+  a kiemelés változott. Az újonnan beszúrt sor valódi képernyőn egy
+  pillanatra alapméretben jelenhet meg, mielőtt a helyére kerül.
+- Most: a teljes lista azonos tartalomnál nem épül újra, csak a
+  kiemelés vált. A „Recents” a meglévő sorokat megtartja és átrendezi
+  (a kattintott jelenet kerül felülre); új sor csak új jelenetnek jön
+  létre (6 váltás = 5 új sor, csak az újonnan bekerülő jelenetek).
+  Az új sorok az első kirajzolás előtt elrendeződnek.
+- A Characters lista hangprofil-frissítéskor továbbra is újraépül.
+- Tesztek: tests/test_panel_resize_list_jitter.py (+3, összesen 13).

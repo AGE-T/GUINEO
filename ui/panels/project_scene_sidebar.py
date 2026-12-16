@@ -1576,6 +1576,21 @@ class Sidebar(QWidget):
         self._context_active_id = active_id
         self._context_empty_message = empty_message or ""
 
+        # 2026-12-16: every Scene switch called this with the SAME
+        # entries (only the active row differs). Rebuilding all rows each
+        # time made the list visibly reload and shift on every click —
+        # same content now only moves the highlight.
+        sig = (self._current_recents_context, repr(self._context_entries),
+               self._context_empty_message,
+               repr(self._voices) if self._current_recents_context
+               == "Characters" else None)
+        if sig == getattr(self, "_context_sig", None) \
+                and self._context_list_layout.count() > 1:
+            self.set_active_context_item(active_id)
+            self._schedule_reveal_active()
+            return
+        self._context_sig = sig
+
         # Clear existing context list rows
         while self._context_list_layout.count() > 1:  # keep the stretch
             item = self._context_list_layout.takeAt(0)
@@ -1715,6 +1730,9 @@ class Sidebar(QWidget):
             if row._rename_btn is not None:
                 row.rename_requested.connect(self.scene_rename_requested.emit)
             self._context_list_layout.insertWidget(self._context_list_layout.count() - 1, row)
+        # Lay the new rows out before they are first painted (a row shown
+        # at its default size and moved a frame later is visible motion).
+        self._context_list_layout.activate()
 
         # P3.34 FIX (pre-existing): re-apply the content size so the
         # scrollbar range reflects the newly added rows (see the empty-
@@ -1737,6 +1755,7 @@ class Sidebar(QWidget):
         in sync with the authoritative engine voice list."""
         if (self._current_recents_context == "Characters"
                 and getattr(self, "_context_entries", None) is not None):
+            self._context_sig = None        # always rebuild here
             self.set_context_list(self._context_entries,
                                   self._context_active_id,
                                   self._context_empty_message)
@@ -1777,13 +1796,37 @@ class Sidebar(QWidget):
             self._update_recents_heading(context)
             self._current_recents_context = context
 
-        # Clear existing recents rows
+        # 2026-12-16: same entries → nothing to do; otherwise the rows of
+        # unchanged entries are reused and only moved (the clicked Scene
+        # goes to the top) — no full rebuild / reload flash on a click.
+        entries = list(entries) if entries else []
+        sig = (self._current_recents_context, repr(entries))
+        if sig == getattr(self, "_recents_sig", None) \
+                and self._scene_list_layout.count() > 1:
+            return
+        self._recents_sig = sig
+        context_now = self._current_recents_context
+
+        # Take every row out; rows whose entry is unchanged are reused
+        # (only new entries get a new row, the rest are deleted).
+        reuse = {}
         while self._scene_list_layout.count() > 1:  # keep the stretch
             item = self._scene_list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w is None:
+                continue
+            key = getattr(w, "_recent_key", None)
+            if isinstance(w, _SceneRow) and key is not None \
+                    and key not in reuse:
+                reuse[key] = w
+            else:
+                w.hide()
+                w.deleteLater()
 
         if not entries:
+            for w in reuse.values():
+                w.hide()
+                w.deleteLater()
             empty = QLabel("No recent items")
             empty.setFont(Typography.metadata_sm())
             empty.setStyleSheet("color: #555555; padding: 8px 16px;")
@@ -1792,20 +1835,31 @@ class Sidebar(QWidget):
             return
 
         for entry in entries:
-            entity_id = entry.get("id", "")
-            display_name = entry.get("name", "Unknown")
-            subtitle = entry.get("subtitle", "")  # P3.6: now passed to _SceneRow
-            # P3.22: Character color dot for character recents
-            character_id = entry.get("character_id", "")
-            # P3.6: Use the new _SceneRow with subtitle support.
-            row = _SceneRow(entity_id, display_name, self, subtitle=subtitle,
-                            character_id=character_id)
-            # P3.4: Connect to context-aware recent_item_clicked signal
-            # instead of the legacy scene_selected signal.
-            current_context = self._current_recents_context
-            row.clicked_signal.connect(
-                lambda eid, ctx=current_context: self.recent_item_clicked.emit(ctx, eid))
-            self._scene_list_layout.insertWidget(self._scene_list_layout.count() - 1, row)
+            key = repr((context_now, entry))
+            row = reuse.pop(key, None)
+            if row is None:
+                entity_id = entry.get("id", "")
+                display_name = entry.get("name", "Unknown")
+                subtitle = entry.get("subtitle", "")  # P3.6: passed to _SceneRow
+                # P3.22: Character color dot for character recents
+                character_id = entry.get("character_id", "")
+                # P3.6: Use the new _SceneRow with subtitle support.
+                row = _SceneRow(entity_id, display_name, self,
+                                subtitle=subtitle, character_id=character_id)
+                row._recent_key = key
+                # P3.4: Connect to context-aware recent_item_clicked signal
+                # instead of the legacy scene_selected signal.
+                row.clicked_signal.connect(
+                    lambda eid, ctx=context_now:
+                    self.recent_item_clicked.emit(ctx, eid))
+            self._scene_list_layout.insertWidget(
+                self._scene_list_layout.count() - 1, row)
+        for w in reuse.values():                # entries that left
+            w.hide()
+            w.deleteLater()
+        self._scene_list_layout.activate()
+        if getattr(self, "_active_scene_id", None):
+            self.set_active_scene(self._active_scene_id)
 
         # P3.34: re-apply the content size (scrollbar range + the live
         # sizeHint of _RecentsScrollArea follow the new row count).
@@ -1981,6 +2035,7 @@ class Sidebar(QWidget):
             scenes: List of dicts with keys: id, name.
         """
         self._scenes = list(scenes) if scenes else []
+        self._recents_sig = None        # this list shares the Recents rows
 
         # Clear existing scene rows (but keep the stretch at the end)
         while self._scene_list_layout.count() > 1:

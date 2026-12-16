@@ -181,6 +181,82 @@ class TestSceneListNoJitter(unittest.TestCase):
                              sb._scene_scroll.viewport().height() + 1)
 
 
+class TestSceneListNotRebuilt(unittest.TestCase):
+    """2026-12-16: a Scene switch refreshed both lists with the same
+    entries — every row was deleted and built again on each click."""
+
+    def setUp(self):
+        from ui.panels.project_scene_sidebar import Sidebar, _SceneRow
+        self.Row = _SceneRow
+        self.sb = Sidebar()
+        self.sb.resize(440, 900)
+        self.sb.show()
+        self.addCleanup(self.sb.close)
+        self.sb._current_recents_context = "Scenes"
+        _process()
+
+    def rows(self, layout):
+        out = []
+        for i in range(layout.count()):
+            w = layout.itemAt(i).widget()
+            if isinstance(w, self.Row):
+                out.append(w)
+        return out
+
+    def test_context_list_same_entries_keeps_rows(self):
+        entries = [{"id": "s%d" % i, "name": "Fejezet %d" % i,
+                    "status": "complete"} for i in range(8)]
+        self.sb.set_context_list(entries, active_id="s0")
+        before = self.rows(self.sb._context_list_layout)
+        self.sb.set_context_list(list(entries), active_id="s5")
+        _process()
+        after = self.rows(self.sb._context_list_layout)
+        self.assertEqual([id(r) for r in before], [id(r) for r in after])
+        self.assertEqual([r._is_active for r in after],
+                         [i == 5 for i in range(8)])
+        # A real change (renamed scene) still rebuilds.
+        entries[2] = dict(entries[2], name="Új név")
+        self.sb.set_context_list(entries, active_id="s5")
+        names = [r._scene_name for r in
+                 self.rows(self.sb._context_list_layout)]
+        self.assertIn("Új név", names)
+
+    def test_recents_reuse_rows_and_only_add_new(self):
+        e = lambda i: {"id": "s%d" % i, "name": "Fejezet %d" % i,  # noqa
+                       "subtitle": "Könyv"}
+        self.sb.set_recents([e(1), e(2), e(3)], "Scenes")
+        r1 = {r._scene_id: r for r in self.rows(self.sb._scene_list_layout)}
+        # Click on s3: it moves to the top, the rows stay the same.
+        self.sb.set_recents([e(3), e(1), e(2)], "Scenes")
+        now = self.rows(self.sb._scene_list_layout)
+        self.assertEqual([r._scene_id for r in now], ["s3", "s1", "s2"])
+        self.assertTrue(all(r is r1[r._scene_id] for r in now))
+        # A new scene: one new row, the others reused.
+        self.sb.set_recents([e(4), e(3), e(1), e(2)], "Scenes")
+        now = self.rows(self.sb._scene_list_layout)
+        self.assertEqual([r._scene_id for r in now], ["s4", "s3", "s1", "s2"])
+        self.assertTrue(all(r is r1[r._scene_id] for r in now[1:]))
+        # Same list again: untouched.
+        before = [id(r) for r in now]
+        self.sb.set_recents([e(4), e(3), e(1), e(2)], "Scenes")
+        self.assertEqual(before, [id(r) for r in
+                                  self.rows(self.sb._scene_list_layout)])
+        # Clicking a reused row still reports the right scene.
+        got = []
+        self.sb.recent_item_clicked.connect(lambda c, i: got.append((c, i)))
+        now[2].clicked_signal.emit("s1")
+        self.assertEqual(got, [("Scenes", "s1")])
+
+    def test_character_voices_refresh_still_rebuilds(self):
+        self.sb._current_recents_context = "Characters"
+        entries = [{"id": "c1", "name": "Anna", "voice_profile_id": ""}]
+        self.sb.set_context_list(entries, active_id=None)
+        self.sb._context_sig = ("unchanged",)
+        sig_before = self.sb._context_sig
+        self.sb.update_voices([{"id": "v1", "name": "Ferenc"}])
+        self.assertNotEqual(self.sb._context_sig, sig_before)
+
+
 class TestSqueezedGutterRow(unittest.TestCase):
     def test_squeezed_label_stays_in_its_band(self):
         from engine.narration_blocks import PromptBlock
