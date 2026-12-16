@@ -377,3 +377,31 @@ Outlined set as the existing ones. Attribute names and behaviour are
 unchanged. Screenshot: `P3_49_editor_toolbar.png`. Checked with the 10
 toolbar-related test files (383 passed); the full suite was not rerun
 for this style-only change (user's instruction).
+
+## Addendum 2026-12-16 — Continue where it stopped
+
+Bug: after Stop, a restart of Generate All Scenes generated every part of
+every checked Scene again (only unchecking finished Scenes helped).
+
+- Pre-flight checkbox **"Continue where it stopped — skip parts that
+  already have audio"**, on by default. Off = the original behaviour
+  (every part again, as new versions).
+- Per Scene (`MainWindow._chain_resume_plan`): the parts are split with
+  the same code as before; if `materialize_expected_slots(parts)` is
+  EXACTLY the recorded `expected_audio_slots` (slot ids, positions,
+  speakers, characters, content fingerprints), the parts whose slot is
+  covered are skipped. All covered → the Scene is reported "complete
+  (already complete — skipped)" and no batch starts
+  (`chain_start_scene` returns `ok=None`, controller result
+  `already_done`). Any difference (text edited, blocks re-detected,
+  legacy Scene without fingerprints, never generated) → the whole Scene
+  is generated, as before, with the note "text changed since the last
+  run — generated in full". Fail-closed: an old take is never reused
+  for different text.
+- `_start_long_narration(..., skip_part_indexes=None)`: skipped parts
+  get no job; the structure event, run id and versioning are unchanged.
+  Only the chain passes it; Generate Long, Re-run and Re-add Missing are
+  untouched.
+- Real data: chapters 01–05 of the book are skipped as complete; the
+  stopped chapter 06 continues with its 44 missing parts of 98.
+- Tests: `tests/test_scene_chain_resume.py`.

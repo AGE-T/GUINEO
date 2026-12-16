@@ -7,6 +7,11 @@ run (empty text, invalid Block ranges) are unchecked and disabled.
 Warnings (no / deleted default voice, deleted Character voice) are shown
 and confirmed once on Start; they never block. COMPLETE Scenes are
 checked by default (user decision: they get new versions).
+
+2026-12-16: "Continue where it stopped" (on by default) — a Scene whose
+text is unchanged since its last run only generates the parts without
+audio; a complete Scene is skipped. Off = every part again, as new
+versions (the original behaviour).
 """
 
 from __future__ import annotations
@@ -16,7 +21,7 @@ from typing import List
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
     QLabel, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
     QVBoxLayout,
 )
@@ -49,11 +54,21 @@ class SceneChainDialog(QDialog):
 
         lay = QVBoxLayout(self)
         intro = QLabel(
-            "Every checked Scene is generated with ALL its blocks, one "
-            "after another, each with its own saved settings. Earlier "
-            "audio is never overwritten — a re-run creates new versions.")
+            "The checked Scenes are generated one after another, each "
+            "with its own saved settings. Earlier audio is never "
+            "overwritten.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
+        self.resume_check = QCheckBox(
+            "Continue where it stopped — skip parts that already have audio")
+        self.resume_check.setChecked(True)
+        self.resume_check.setToolTip(
+            "On: a complete Scene is skipped and a stopped Scene only "
+            "generates its missing parts. A Scene whose text changed "
+            "since its last run is generated in full.\n"
+            "Off: every part of every checked Scene is generated again "
+            "(new versions).")
+        lay.addWidget(self.resume_check)
 
         self.table = QTableWidget(len(self._rows), 4, self)
         self.table.setHorizontalHeaderLabels(["", "Scene", "Status",
@@ -156,6 +171,9 @@ class SceneChainDialog(QDialog):
             text += " — {0} with warnings".format(warn)
         self.summary_label.setText(text)
         self.start_btn.setEnabled(bool(rows))
+
+    def resume_enabled(self) -> bool:
+        return self.resume_check.isChecked()
 
     def selected_scene_ids(self) -> List[str]:
         return [self._rows[i][0].id for i in self._checked_rows()]

@@ -226,6 +226,9 @@ RESULT_PARTIAL = "partial"        # finished with failed parts
 RESULT_STOPPED = "stopped"
 RESULT_NOT_STARTED = "not_started"
 RESULT_START_FAILED = "start_failed"
+# 2026-12-16: "Continue where it stopped" found nothing to generate
+# (every expected part of the Scene already has audio).
+RESULT_ALREADY_DONE = "already_done"
 
 
 @dataclass
@@ -244,6 +247,8 @@ class SceneChainController(QObject):
 
     Host contract (duck-typed, so tests can use a fake):
       ``chain_start_scene(scene_id) -> (ok: bool, run_id: str, note: str)``
+        (``ok is None``: nothing to generate — the Scene is already
+        complete; the chain moves on without a run)
       ``chain_save_project()``
       ``chain_ask_continue(item) -> bool``   (after a Scene with failures)
       ``chain_finished(items, stopped)``      (summary + unlock)
@@ -347,7 +352,12 @@ class SceneChainController(QObject):
             ok, run_id, note = self._host.chain_start_scene(item.scene_id)
             if ok:
                 self._run_id = run_id or ""
+                item.note = note or ""
                 return
+            if ok is None:
+                item.result = RESULT_ALREADY_DONE
+                item.note = note or ""
+                continue
             item.result = RESULT_START_FAILED
             item.note = note or "Could not start"
             # A Scene that cannot start is reported, the chain goes on

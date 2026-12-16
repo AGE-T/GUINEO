@@ -3812,10 +3812,14 @@ class MainWindow(QMainWindow):
         ids = dialog.selected_scene_ids()
         if not ids:
             return
-        self._start_scene_chain(ids)
+        self._start_scene_chain(ids, resume=dialog.resume_enabled())
 
-    def _start_scene_chain(self, scene_ids) -> None:
+    def _start_scene_chain(self, scene_ids, resume: bool = False) -> None:
+        """``resume`` (2026-12-16, "Continue where it stopped"): a Scene
+        whose recorded structure still matches its text only generates
+        the parts that have no audio yet; a complete Scene is skipped."""
         from ui.scene_chain import ChainItem, SceneChainController
+        self._chain_resume = bool(resume)
         names = {s.id: s.name for s in self._get_sorted_scenes()}
         items = [ChainItem(scene_id=sid, name=names.get(sid, sid))
                  for sid in scene_ids if sid in names]
@@ -3866,17 +3870,66 @@ class MainWindow(QMainWindow):
         voice_id = scene.voice_profile_id
         if voice_id and not self._engine.get_voice(voice_id):
             voice_id = None
+        skip, note = set(), ""
+        if getattr(self, "_chain_resume", False):
+            skip, note = self._chain_resume_plan(scene, parts)
+            if len(skip) == len(parts):
+                logger.info("Scene chain resume: '%s' already complete "
+                            "(%d parts) — skipped", scene.name, len(parts))
+                return None, "", "already complete — skipped"
         speaker_map = {}
         try:
             speaker_map = self._settings_manager.get(
                 "application", "speaker_voice_map", {}) or {}
         except Exception:
             speaker_map = {}
+        extra = {"skip_part_indexes": skip} if skip else {}
         started = self._start_long_narration(parts, voice_id, params,
-                                             speaker_map, review_mode=False)
+                                             speaker_map, review_mode=False,
+                                             **extra)
         if not started:
             return False, "", "Batch did not start"
-        return True, getattr(self, "_last_long_run_id", ""), ""
+        return True, getattr(self, "_last_long_run_id", ""), note
+
+    def _chain_resume_plan(self, scene, parts):
+        """Which parts of ``scene`` already have audio and may be skipped.
+
+        Fail-closed: parts are skipped ONLY when the structure this run
+        would record (``materialize_expected_slots(parts)``: slot ids,
+        positions, speakers, characters and the content fingerprint of
+        every part) is EXACTLY the Scene's recorded structure. Then the
+        Generate Long structure event is a no-op and an existing asset
+        provably belongs to the same text. Anything else (text edited,
+        blocks re-detected, a legacy Scene without fingerprints, no
+        earlier run) generates the whole Scene, as before.
+
+        Returns ``(set of 1-based part indexes to skip, note)``.
+        """
+        from engine.audio_provenance import (
+            materialize_expected_slots, _SlotAssets)
+        recorded = list(getattr(scene, "expected_audio_slots", None) or [])
+        if not recorded:
+            return set(), ""
+        try:
+            fresh = materialize_expected_slots(parts)
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning("Scene chain resume: structure check failed "
+                           "for '%s': %s", scene.name, exc)
+            return set(), "generated in full (structure check failed)"
+        if fresh != recorded:
+            logger.info("Scene chain resume: '%s' changed since the last "
+                        "run — generating every part", scene.name)
+            return set(), "text changed since the last run — generated in full"
+        have = _SlotAssets(scene)
+        skip = {slot["part_index"] for slot in fresh
+                if have.covered(slot["slot_id"])}
+        if skip and len(skip) < len(parts):
+            logger.info("Scene chain resume: '%s' — %d of %d parts already "
+                        "have audio, generating the other %d", scene.name,
+                        len(skip), len(parts), len(parts) - len(skip))
+            return skip, "continued — {0} of {1} parts were already done".format(
+                len(skip), len(parts))
+        return skip, ""
 
     def chain_save_project(self) -> None:
         """Quiet save between Scenes (no dialog)."""
@@ -3906,8 +3959,9 @@ class MainWindow(QMainWindow):
         self._set_chain_lock(False)
         from ui.scene_chain import (
             RESULT_COMPLETE, RESULT_PARTIAL, RESULT_STOPPED,
-            RESULT_NOT_STARTED, RESULT_START_FAILED)
+            RESULT_NOT_STARTED, RESULT_START_FAILED, RESULT_ALREADY_DONE)
         labels = {
+            RESULT_ALREADY_DONE: "complete",
             RESULT_COMPLETE: "complete",
             RESULT_PARTIAL: "partial",
             RESULT_STOPPED: "stopped",
@@ -3925,7 +3979,8 @@ class MainWindow(QMainWindow):
             if it.note:
                 text += " — {0}".format(it.note)
             lines.append("  \u2022 " + text)
-        done = sum(1 for it in items if it.result == RESULT_COMPLETE)
+        done = sum(1 for it in items
+                   if it.result in (RESULT_COMPLETE, RESULT_ALREADY_DONE))
         title = ("Generate All Scenes stopped" if stopped
                  else "Generate All Scenes finished")
         logger.info("P3.49: %s — %d/%d complete", title, done, len(items))
@@ -4171,7 +4226,8 @@ class MainWindow(QMainWindow):
 
     def _start_long_narration(self, parts, default_voice_id, base_params,
                               speaker_voice_map=None,
-                              review_mode: bool = False) -> bool:
+                              review_mode: bool = False,
+                              skip_part_indexes=None) -> bool:
         """Start batch generation for long narration parts.
 
         If a part has a ``speaker`` and the speaker_voice_map contains a
@@ -4246,8 +4302,15 @@ class MainWindow(QMainWindow):
             # _build_long_part_job — the ONE shared builder for Generate
             # Long and Re-add Missing (identical voice precedence,
             # versioning, naming and provenance; extracted verbatim).
+            # 2026-12-16 Scene chain resume: parts whose slot already has
+            # audio get no job (the structure above is unchanged — the
+            # chain only passes skips when it is identical). None/empty =
+            # every part, as always (Generate Long, Re-run, tests).
+            skip_parts = set(skip_part_indexes or ())
             for i, part in enumerate(parts):
                 part_index = i + 1
+                if part_index in skip_parts:
+                    continue
                 job = self._build_long_part_job(
                     part, part_index, slot_by_index.get(part_index),
                     scene, scene_id_full, generation_run, base_params,

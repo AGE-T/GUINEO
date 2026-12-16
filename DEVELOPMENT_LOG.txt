@@ -6061,3 +6061,24 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Eredmény: fejezetenként 0,1–0,2 ms; projektváltás 100 jelenet
   4,7 → 0,8 s, 150 jelenet 30,7 → 1,2 s, 300 jelenet 56 → 3,2 s.
 - Tesztek: tests/test_provenance_speed.py (4).
+
+2026-12-16 — Generate All Scenes: folytatás leállítás után
+- Hiba (felhasználói jelzés): ha az All Scenes generálást leállítod,
+  újraindításkor minden jelenetet elölről generál; legfeljebb a kész
+  jeleneteket lehetett kivenni a listából.
+- Javítás: az indító ablakban új, alapból bekapcsolt opció: „Continue
+  where it stopped — skip parts that already have audio”.
+  - Kész jelenet: kimarad (összesítőben: „complete — already complete,
+    skipped”), batch nem indul.
+  - Félbehagyott jelenet: csak a hangfájl nélküli részek kerülnek a
+    sorba.
+  - Ha a jelenet szövege/blokkjai megváltoztak a legutóbbi futás óta
+    (a rögzített szerkezet és ujjlenyomatok nem egyeznek hajszálpontosan):
+    teljes generálás, mint eddig — régi hang sosem kerül új szöveghez.
+  - Kikapcsolva: a régi viselkedés (minden rész újra, új verzióként).
+- Az egyjelenetes Generate Long, Re-run és Re-add Missing változatlan
+  (a kihagyás csak a lánc paramétere, alapértéke üres).
+- Valódi adaton (ideiglenes másolat): az 01–05. fejezet késznek
+  ismerve kimarad; a leállított 06. fejezet 98 részéből a hiányzó 44-et
+  generálná.
+- Tesztek: tests/test_scene_chain_resume.py (6).
