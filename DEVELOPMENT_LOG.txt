@@ -6082,3 +6082,13 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   ismerve kimarad; a leállított 06. fejezet 98 részéből a hiányzó 44-et
   generálná.
 - Tesztek: tests/test_scene_chain_resume.py (6).
+
+2026-12-18 — Mix & Master: bejelentett hibák (rögzítve, még nincs javítva)
+- Add music csak az első fejezethez tesz zenét (a többi fejezet üres
+  marad).
+- Előnézet renderelése közben memóriahiba: „Unable to allocate 528. MiB
+  for an array with shape (69165056,) and data type float64”
+  (kb. 24 perc 48 kHz-en, float64-ben egyben).
+- Lejátszás közben időnként darabos, robotos hang.
+- Részletek és képernyőképek: docs/design/MIX_AND_MASTER_DESIGN.md
+  §13.17, MIX_BUG_*.png.

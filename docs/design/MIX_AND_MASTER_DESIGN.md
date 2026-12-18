@@ -714,3 +714,23 @@ timeline; after T2 it has music; after T4 it is a deliverable audiobook.
   (music under the voice), not a stereo effect.
 - Screenshot: `MIX_STEREO_export.png`. Tests: `tests/test_stereo_mix.py`
   (19).
+
+### 13.17 Open bugs (reported by the user 2026-12-18, not fixed yet)
+
+Recorded only; to be investigated and fixed later. Project: "Atomi
+szokások_a_konyv" (8:12:18 total).
+
+1. **Add music only places clips in the first chapter.** After
+   Add music… the Music lane has clips only under "01 – Bevezetés"; the
+   later chapters get nothing.
+   Screenshot: `MIX_BUG_music_first_chapter.png`.
+2. **Preview render fails with an out-of-memory error.** While the
+   preview was rendering (around 0:05:21), the error box said:
+   "Could not render the preview: Unable to allocate 528. MiB for an
+   array with shape (69165056,) and data type float64".
+   69,165,056 samples is about 24 minutes at 48 kHz mono, held as
+   float64, so the preview seems to build a long span in memory at once.
+   Screenshot: `MIX_BUG_preview_memory.png`.
+3. **Choppy, robotic sound during playback, now and then.** Not yet
+   reproduced; the cause is not known. It may be linked to #2 (memory
+   pressure or render work blocking the audio feed).
