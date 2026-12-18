@@ -724,6 +724,11 @@ szokások_a_konyv" (8:12:18 total).
    Add music… the Music lane has clips only under "01 – Bevezetés"; the
    later chapters get nothing.
    Screenshot: `MIX_BUG_music_first_chapter.png`.
+   Finding: `add_music_files` adds the files to the SELECTED chapter only
+   (by design since T2), and the first chapter is selected when the
+   window opens. Nothing in the UI says so, and there is no way to give
+   music to the whole book in one step. To decide: a scope choice
+   (this chapter / every chapter) or a clear label.
 2. **Preview render fails with an out-of-memory error.** While the
    preview was rendering (around 0:05:21), the error box said:
    "Could not render the preview: Unable to allocate 528. MiB for an
@@ -734,3 +739,8 @@ szokások_a_konyv" (8:12:18 total).
 3. **Choppy, robotic sound during playback, now and then.** Not yet
    reproduced; the cause is not known. It may be linked to #2 (memory
    pressure or render work blocking the audio feed).
+4. **No way to start the music over.** The placed music is saved with
+   the project (`Scene.music_track`), so reopening the window shows the
+   same clips. The only removal is Remove clip, one clip at a time in the
+   clip panel. Missing: "Clear music" for the chapter and for the whole
+   book (with Undo or a confirm).

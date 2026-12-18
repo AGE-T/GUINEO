@@ -6090,5 +6090,11 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   for an array with shape (69165056,) and data type float64”
   (kb. 24 perc 48 kHz-en, float64-ben egyben).
 - Lejátszás közben időnként darabos, robotos hang.
+- A zenét nem lehet elölről kezdeni: az elhelyezett zene a projekttel
+  mentődik, újranyitáskor ugyanaz látszik; csak klipenként törölhető
+  (Remove clip). Hiányzik a „Clear music” (fejezet / egész könyv).
+- Megjegyzés az 1. ponthoz: az Add music szándékosan a KIJELÖLT
+  fejezetbe tesz (megnyitáskor az első van kijelölve), de ezt semmi nem
+  jelzi, és egész könyvre nincs egylépéses mód.
 - Részletek és képernyőképek: docs/design/MIX_AND_MASTER_DESIGN.md
   §13.17, MIX_BUG_*.png.
