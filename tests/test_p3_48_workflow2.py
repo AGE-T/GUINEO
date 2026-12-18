@@ -60,7 +60,8 @@ class _FakeStream:
     opened = []
     fail_on = set()
 
-    def __init__(self, samplerate, channels, dtype, callback, device=None):
+    def __init__(self, samplerate, channels, dtype, callback, device=None,
+                 latency=None):
         if device in _FakeStream.fail_on:
             raise RuntimeError("device busy")
         _FakeStream.opened.append(device)

@@ -921,6 +921,10 @@ class _PlaybackHandle:
             dtype='float32',
             callback=self._audio_callback,
             device=device,
+            # 2026-12-18: a larger device buffer, so a busy moment in the
+            # app (a render or analysis thread) cannot starve the callback
+            # — that was heard as choppy, "robotic" playback.
+            latency='high',
         )
         self._stream.start()
 
@@ -963,6 +967,7 @@ class _PlaybackHandle:
                     dtype='float32',
                     callback=self._audio_callback,
                     device=self._device,
+                    latency='high',
                 )
                 self._stream.start()
         except Exception as exc:

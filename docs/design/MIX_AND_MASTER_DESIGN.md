@@ -744,3 +744,32 @@ szokások_a_konyv" (8:12:18 total).
    same clips. The only removal is Remove clip, one clip at a time in the
    clip panel. Missing: "Clear music" for the chapter and for the whole
    book (with Undo or a confirm).
+
+### 13.18 Fixes for 13.17 (2026-12-18)
+
+1. **Add music scope.** Add music is a menu: "To “<selected chapter>”…"
+   or "To every chapter…". Every chapter: the files are imported once,
+   then added to every chapter with audio and auto-placed per chapter;
+   chapters without room keep what they had and are listed.
+2. **Out of memory.** Measured on the real book: the whole-chapter path
+   peaked at 9–16 GB (24–35 min chapters, mono/stereo). New
+   `engine/chapter_stream.py`: chapters longer than 10 min are rendered
+   in 30 s windows (each rendered 50 ms past its end and trimmed, so the
+   resampler sees across the seam) into a float temp file, metered with
+   `StreamMeter`, then EQ + gain + true-peak limiter chunk by chunk
+   (`master_file._write_whole`, the "Master…" chain) with the same
+   "limiter moved the level > 0.5 → once more" rule. Peak 0.3–0.5 GB.
+   Same integrated loudness, LRA, gain and limiter values; true peak
+   within 0.02 dB; sample difference −75 dB (synthetic signals:
+   identical). Used by the preview and by the export (`render_final`);
+   chapters up to 10 min keep the whole-array path unchanged.
+3. **Choppy playback.** The limiters' per-block release loop (Python,
+   ~0.6 s per pass on 24 min, several passes) held the interpreter and
+   starved the playback callback while a render or measurement ran.
+   `loudness.release_ramp` does it vectorised (same values within
+   2e-6). The output stream opens with `latency='high'`.
+4. **Clear music.** "Clear music" menu: from the selected chapter / from
+   the whole book (asks first), "Undo clear" restores the clips. The
+   music files stay in the project folder.
+
+Screenshot: `MIX_FIX_music_menus.png`. Tests: `tests/test_mix_fixes_1218.py`.

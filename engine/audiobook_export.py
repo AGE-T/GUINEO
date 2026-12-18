@@ -361,15 +361,25 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
     if sources is not None:
         speech = sources.speech(speech)
         track = sources.track(track, app_root)
+    from engine.chapter_stream import is_long
+    long_chapter = is_long(ch.duration_s)
     try:
-        y, _ = render_chapter(speech, ch.duration_s, track, app_root, 0.0,
-                              ch.duration_s, out_sr=sr,
-                              speech_segments=segments, limit=False,
-                              channels=channels)
+        if long_chapter:
+            # 2026-12-18: long chapters rendered and mastered in chunks;
+            # only the finished chapter is held (one float32 copy).
+            y, report = _render_final_chunked(speech, ch.duration_s, track,
+                                              app_root, sr, master, segments,
+                                              channels)
+        else:
+            y, _ = render_chapter(speech, ch.duration_s, track, app_root,
+                                  0.0, ch.duration_s, out_sr=sr,
+                                  speech_segments=segments, limit=False,
+                                  channels=channels)
     finally:
         if sources is not None:
             sources.release_speech()
-    y, report = master_finish(y, sr, master)
+    if not long_chapter:
+        y, report = master_finish(y, sr, master)
     if acx:
         head = int(round(ACX_HEAD_S * sr))
         tail = int(round(ACX_TAIL_S * sr))
@@ -379,10 +389,30 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
         tone = room_tone(len(body), seed=index)
         body = body + (tone[:, None] if np.ndim(y) == 2 else tone)
         y = body.astype(np.float32)
-        report["after"] = L.measure(y, sr)
+        if long_chapter:
+            from engine.chapter_stream import measure_lean
+            report["after"] = measure_lean(y, sr)
+        else:
+            report["after"] = L.measure(y, sr)
         from engine.mastering import checks
         report["checks"] = checks(report["after"], master)
     return y, report
+
+
+def _render_final_chunked(speech, duration_s, track, app_root, sr, master,
+                          segments, channels):
+    import shutil
+    import tempfile
+    from engine.chapter_stream import read_float, render_master_to_file
+    work = tempfile.mkdtemp(prefix="ss_final_")
+    try:
+        out = os.path.join(work, "chapter.wav")
+        _mix, report = render_master_to_file(
+            speech, duration_s, track, app_root, out, sr, master,
+            speech_segments=segments, channels=channels, subtype="FLOAT")
+        return read_float(out), report
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def to_pcm16(y: np.ndarray) -> bytes:

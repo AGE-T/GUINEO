@@ -332,9 +332,7 @@ def _limit_pass(x: np.ndarray, sr: int, ceiling_db: float,
         g[:-k] = np.minimum(g[:-k], need[k:])
     g[1:] = np.minimum(g[1:], need[:-1])
     rel = 1.0 / max(1.0, release_s * 1000.0)
-    for i in range(1, nb):
-        if g[i] > g[i - 1] + rel:
-            g[i] = g[i - 1] + rel
+    g = release_ramp(g, rel)
     centers = (np.arange(nb) + 0.5) * blk
     gs = np.interp(np.arange(len(x)), centers, g).astype(np.float32)
     if x.ndim == 2:
@@ -343,6 +341,19 @@ def _limit_pass(x: np.ndarray, sr: int, ceiling_db: float,
     # the sample level (true peak stays within a few hundredths of a dB).
     y = np.clip(x * gs, -ceiling, ceiling).astype(np.float32)
     return y, float(-to_db(float(g.min())))
+
+
+def release_ramp(g: np.ndarray, rel: float) -> np.ndarray:
+    """Linear gain recovery: each block may rise at most ``rel`` above the
+    previous one (``g[i] = min(g[i], g[i-1] + rel)``). Vectorised
+    (2026-12-18): the per-block Python loop held the interpreter for
+    seconds on a long chapter and starved the playback callback (choppy
+    sound). Same values: min over j <= i of g[j] + rel * (i - j)."""
+    if len(g) < 2:
+        return g
+    ramp = rel * np.arange(len(g), dtype=np.float64)
+    out = np.minimum.accumulate(np.asarray(g, dtype=np.float64) - ramp) + ramp
+    return out.astype(g.dtype)
 
 
 def _block_true_peaks(x: np.ndarray, nb: int, blk: int, ceiling: float):

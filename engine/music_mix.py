@@ -456,10 +456,8 @@ def safety_limit(x, sr: int, ceiling: float = LIMIT_CEILING,
     need = np.minimum(need, np.concatenate([need[1:], [1.0]]))  # look-ahead
     need = np.minimum(need, np.concatenate([[1.0], need[:-1]]))
     rel = 1.0 / max(1.0, release_s * 1000.0)
-    g = need.copy()
-    for i in range(1, nb):                 # release ramp (per block)
-        if g[i] > g[i - 1] + rel:
-            g[i] = g[i - 1] + rel
+    from engine.loudness import release_ramp
+    g = release_ramp(need.copy(), rel)     # release ramp (per block)
     centers = (np.arange(nb) + 0.5) * blk
     gs = np.interp(np.arange(len(x)), centers, g).astype(np.float32)
     if np.ndim(x) == 2:
@@ -618,17 +616,29 @@ def render_preview_file(speech_path: Optional[str], speech_s: float,
             pass
         report["cached"] = True
         return dest, report
-    y, report = render_chapter(speech_path, speech_s, track, app_root,
-                               0.0, speech_s,
-                               speech_segments=speech_segments,
-                               limit=master is None, channels=channels)
-    if master is not None:
-        from engine.mastering import master_finish
-        y, mreport = master_finish(y, PREVIEW_SR, master)
-        report["master"] = mreport
     import threading
     tmp = "{0}.{1}.{2}.part".format(dest, os.getpid(), threading.get_ident())
-    sf.write(tmp, y, PREVIEW_SR, subtype="PCM_16", format="WAV")
+    from engine.chapter_stream import is_long, render_master_to_file
+    if is_long(speech_s):
+        # 2026-12-18: long chapters in chunks (a whole one in memory ran
+        # out of memory on a real book).
+        report, mreport = render_master_to_file(
+            speech_path, speech_s, track, app_root, tmp, PREVIEW_SR, master,
+            speech_segments=speech_segments, channels=channels,
+            subtype="PCM_16")
+        if mreport is not None:
+            report["master"] = mreport
+    else:
+        y, report = render_chapter(speech_path, speech_s, track, app_root,
+                                   0.0, speech_s,
+                                   speech_segments=speech_segments,
+                                   limit=master is None, channels=channels)
+        if master is not None:
+            from engine.mastering import master_finish
+            y, mreport = master_finish(y, PREVIEW_SR, master)
+            report["master"] = mreport
+        sf.write(tmp, y, PREVIEW_SR, subtype="PCM_16", format="WAV")
+        del y
     try:
         from engine.mastering import _to_json
         with open(tmp + ".json", "w", encoding="utf-8") as f:

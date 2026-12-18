@@ -6098,3 +6098,24 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   jelzi, és egész könyvre nincs egylépéses mód.
 - Részletek és képernyőképek: docs/design/MIX_AND_MASTER_DESIGN.md
   §13.17, MIX_BUG_*.png.
+
+2026-12-18 — Mix & Master hibák javítása (a 2026-12-18-i bejelentés 4 pontja)
+- Add music: menü lett — „To “<kijelölt fejezet>”…” / „To every
+  chapter…”. Minden fejezetbe: egyszer másolja be a fájlokat, fejezetenként
+  elhelyezi; ahol nincs hely, az kimarad és listázza.
+- Memóriahiba: valódi könyvön mérve a régi út 24–35 perces fejezeten
+  9–16 GB-ot használt csúcson. Új engine/chapter_stream.py: 10 percnél
+  hosszabb fejezet 30 s-os darabokban renderelődik és masterelődik
+  (a „Master…” darabolós láncával) → 0,3–0,5 GB. Hangosság, LRA, erősítés,
+  limiter azonos; true peak 0,02 dB-en belül; mintaeltérés −75 dB
+  (szintetikus jelen bitre azonos). Az előnézet és az export is ezt
+  használja; 10 perc alatti fejezet változatlan úton megy.
+- Robotos lejátszás: a limiter blokkonkénti Python-ciklusa
+  másodpercekre lefogta a programot render/mérés közben, a lejátszó nem
+  kapott időben adatot. Vektoros lett (30× gyorsabb, eltérés ≤ 2e-6), és
+  a hangkimenet nagyobb puffert kér (latency='high').
+- Clear music menü: kijelölt fejezetből / az egész könyvből
+  (megerősítéssel), „Undo clear” visszaadja. A zenefájlok maradnak.
+- Tesztek: tests/test_mix_fixes_1218.py (10); kapcsolódó 281 zöld;
+  a test_p3_48 hamis hangeszköze elfogadja a latency paramétert.
+- Élő appban (generálás, lejátszás) nem próbáltam — a felhasználó nézi meg.

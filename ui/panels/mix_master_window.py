@@ -185,12 +185,42 @@ class MixMasterWindow(QWidget):
         bar.addWidget(self._pos_label)
         bar.addWidget(self._with_music)
         bar.addSpacing(12)
-        self._add_music_btn = QPushButton("Add music\u2026")
+        # 2026-12-18: Add music had no scope (it silently used the selected
+        # chapter); now a menu says where the music goes.
+        self._add_music_btn = QToolButton()
         self._add_music_btn.setObjectName("ToolButton")
+        self._add_music_btn.setText("Add music")
         self._add_music_btn.setToolTip(
-            "Add music files to the selected chapter (copied into the "
-            "project).")
-        self._add_music_btn.clicked.connect(self._on_add_music)
+            "Add music files (copied into the project) to the selected "
+            "chapter or to every chapter.")
+        self._add_music_btn.setPopupMode(
+            QToolButton.ToolButtonPopupMode.InstantPopup)
+        add_menu = QMenu(self._add_music_btn)
+        self._add_here_action = add_menu.addAction(
+            "To the selected chapter\u2026", self._on_add_music)
+        add_menu.addAction("To every chapter\u2026",
+                           self._on_add_music_all)
+        add_menu.aboutToShow.connect(self._update_music_menus)
+        self._add_music_btn.setMenu(add_menu)
+        self._clear_music_btn = QToolButton()
+        self._clear_music_btn.setObjectName("ToolButton")
+        self._clear_music_btn.setText("Clear music")
+        self._clear_music_btn.setToolTip(
+            "Remove the music clips (the files stay in the project folder).")
+        self._clear_music_btn.setPopupMode(
+            QToolButton.ToolButtonPopupMode.InstantPopup)
+        clear_menu = QMenu(self._clear_music_btn)
+        self._clear_here_action = clear_menu.addAction(
+            "From the selected chapter\u2026",
+            lambda: self.clear_music("chapter"))
+        self._clear_all_action = clear_menu.addAction(
+            "From the whole book\u2026", lambda: self.clear_music("book"))
+        clear_menu.addSeparator()
+        self._undo_clear_action = clear_menu.addAction(
+            "Undo clear", self.undo_clear_music)
+        clear_menu.aboutToShow.connect(self._update_music_menus)
+        self._clear_music_btn.setMenu(clear_menu)
+        self._cleared_tracks: dict = {}
         self._place_btn = QToolButton()
         self._place_btn.setObjectName("ToolButton")
         self._place_btn.setText("Auto-place")
@@ -206,6 +236,7 @@ class MixMasterWindow(QWidget):
         self._place_btn.setMenu(menu)
         bar.addWidget(self._add_music_btn)
         bar.addWidget(self._place_btn)
+        bar.addWidget(self._clear_music_btn)
         bar.addSpacing(12)
         self._export_btn = QPushButton("Export\u2026")
         self._export_btn.setObjectName("ToolButton")
@@ -765,6 +796,21 @@ class MixMasterWindow(QWidget):
         if paths:
             self.add_music_files(paths)
 
+    def _import_music(self, paths: Sequence[str]):
+        """Copy the files into the project: [(rel path, name, seconds)];
+        None (after a warning) when one cannot be read."""
+        out = []
+        try:
+            for src in paths:
+                rel, dur = import_music(src, self._app_root, self._project)
+                out.append((rel, os.path.splitext(os.path.basename(src))[0],
+                            dur))
+        except Exception as exc:          # noqa: BLE001
+            QMessageBox.warning(self, "Add music",
+                                "Could not add the music:\n{0}".format(exc))
+            return None
+        return out
+
     def add_music_files(self, paths: Sequence[str]) -> bool:
         """Import the files and add them as clips to the selected chapter,
         then auto-place all its clips (current mode). Nothing changes when
@@ -772,19 +818,76 @@ class MixMasterWindow(QWidget):
         ch, scene = self._selected_chapter()
         if scene is None:
             return False
-        added = []
-        try:
-            for src in paths:
-                rel, dur = import_music(src, self._app_root, self._project)
-                clip = new_clip(rel, os.path.splitext(
-                    os.path.basename(src))[0], dur)
-                clip["length_s"] = min(dur, ch.duration_s)
-                clamp_clip(clip, ch.duration_s)
-                added.append(clip)
-        except Exception as exc:          # noqa: BLE001
-            QMessageBox.warning(self, "Add music",
-                                "Could not add the music:\n{0}".format(exc))
+        imported = self._import_music(paths)
+        if imported is None:
             return False
+        ok, msg, note = self._place_new_music(ch, scene, imported)
+        if not ok:
+            QMessageBox.information(self, "Add music", msg)
+            return False
+        self._music_edited(scene.id)
+        self._tl.select_clip(scene.id, ok)
+        if note:
+            self._summary.setText(note)
+        return True
+
+    def _on_add_music_all(self) -> None:
+        exts = " ".join("*" + e for e in MUSIC_EXTS)
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Add music to every chapter", "",
+            "Audio ({0})".format(exts))
+        if paths:
+            self.add_music_to_all(paths)
+
+    def add_music_to_all(self, paths: Sequence[str]) -> int:
+        """The same music in every chapter that has audio (each one
+        auto-placed on its own). Chapters without room keep what they had
+        and are listed. Returns the number of chapters that got music."""
+        chs = [c for c in self._tl.timeline.chapters if c.has_audio]
+        if not chs:
+            QMessageBox.information(self, "Add music",
+                                    "No chapter has audio yet.")
+            return 0
+        imported = self._import_music(paths)
+        if imported is None:
+            return 0
+        done, skipped = [], []
+        for ch in chs:
+            scene = self._scene_by_id(ch.scene_id)
+            if scene is None:
+                continue
+            ok, msg, _note = self._place_new_music(ch, scene, imported)
+            if ok:
+                done.append(scene.id)
+            else:
+                skipped.append(ch.name)
+        for sid in done:
+            self._dirty_scenes.add(sid)
+        if done:
+            self._music_edited(done[0])
+        text = "Music added to {0} of {1} chapters.".format(len(done),
+                                                            len(chs))
+        if skipped:
+            names = "\n".join("  \u2022 " + n for n in skipped[:12])
+            if len(skipped) > 12:
+                names += "\n  \u2022 \u2026 and {0} more".format(
+                    len(skipped) - 12)
+            QMessageBox.information(
+                self, "Add music", text + "\n\nNo room in:\n" + names)
+        else:
+            self._summary.setText(text)
+        return len(done)
+
+    def _place_new_music(self, ch, scene, imported):
+        """Add ``imported`` as new clips of one chapter and auto-place
+        them. Returns (id of the last new clip, or "" when nothing changed;
+        reason; note)."""
+        added = []
+        for rel, name, dur in imported:
+            clip = new_clip(rel, name, dur)
+            clip["length_s"] = min(dur, ch.duration_s)
+            clamp_clip(clip, ch.duration_s)
+            added.append(clip)
         track = ensure_track(scene)
         clips = sorted(track["clips"], key=lambda c: c.get("start_s", 0.0))
         trial = copy.deepcopy(clips) + added
@@ -798,14 +901,11 @@ class MixMasterWindow(QWidget):
         if old_total + new_total > ch.duration_s:
             factor = room / new_total if new_total else 0.0
             if factor <= 0 or min(c["length_s"] for c in added) * factor < 5:
-                QMessageBox.information(
-                    self, "Add music",
-                    "There is no room for this music in “{0}” "
-                    "({1} long).".format(ch.name,
-                                         format_time(ch.duration_s)))
                 if not track["clips"]:
                     scene.music_track = {}
-                return False
+                return "", ("There is no room for this music in “{0}” "
+                            "({1} long).".format(
+                                ch.name, format_time(ch.duration_s))), ""
             for c in added:
                 c["length_s"] = c["length_s"] * factor
                 clamp_clip(c, ch.duration_s)
@@ -815,16 +915,79 @@ class MixMasterWindow(QWidget):
             auto_place(trial, ch.duration_s, self._place_mode,
                        [b.time_s for b in ch.blocks])
         except PlacementError as exc:
-            QMessageBox.information(self, "Add music", str(exc))
             if not track["clips"]:
                 scene.music_track = {}
-            return False
+            return "", str(exc), ""
         track["clips"] = trial
-        self._music_edited(scene.id)
-        self._tl.select_clip(scene.id, added[-1]["id"])
-        if note:
-            self._summary.setText(note)
-        return True
+        return added[-1]["id"], "", note
+
+    # ---- Clear music (2026-12-18) -------------------------------------
+    def _update_music_menus(self) -> None:
+        ch, scene = self._selected_chapter()
+        name = ch.name if ch is not None else ""
+        here = bool(scene is not None and clips_of(scene))
+        self._add_here_action.setEnabled(scene is not None)
+        self._add_here_action.setText(
+            "To “{0}”\u2026".format(name) if name
+            else "To the selected chapter\u2026")
+        self._clear_here_action.setEnabled(here)
+        self._clear_here_action.setText(
+            "From “{0}”\u2026".format(name) if name
+            else "From the selected chapter\u2026")
+        self._clear_all_action.setEnabled(
+            any(clips_of(s) for s in self._scenes()))
+        self._undo_clear_action.setEnabled(bool(self._cleared_tracks))
+
+    def clear_music(self, scope: str, confirm: bool = True) -> int:
+        """Remove every music clip of the selected chapter (``chapter``)
+        or of the whole book (``book``). Asks first; Undo clear brings
+        them back. Returns the number of clips removed."""
+        if scope == "chapter":
+            ch, scene = self._selected_chapter()
+            scenes = [scene] if scene is not None else []
+            where = "“{0}”".format(ch.name) if ch is not None else ""
+        else:
+            scenes = list(self._scenes())
+            where = "the whole book"
+        scenes = [s for s in scenes if clips_of(s)]
+        n = sum(len(clips_of(s)) for s in scenes)
+        if not n:
+            return 0
+        if confirm:
+            answer = QMessageBox.question(
+                self, "Clear music",
+                "Remove all {0} music clip{1} from {2}?\n\nThe music "
+                "files stay in the project; Clear music \u2192 Undo clear "
+                "brings the clips back.".format(
+                    n, "" if n == 1 else "s", where),
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return 0
+        self._cleared_tracks = {s.id: copy.deepcopy(s.music_track)
+                                for s in scenes}
+        for s in scenes:
+            s.music_track = {}
+            self._dirty_scenes.add(s.id)
+        self._tl.select_clip("", "")
+        self._music_edited(scenes[0].id)
+        self._summary.setText("{0} music clip{1} removed.".format(
+            n, "" if n == 1 else "s"))
+        return n
+
+    def undo_clear_music(self) -> bool:
+        saved, self._cleared_tracks = self._cleared_tracks, {}
+        restored = []
+        for sid, track in saved.items():
+            scene = self._scene_by_id(sid)
+            if scene is not None:
+                scene.music_track = track
+                self._dirty_scenes.add(sid)
+                restored.append(sid)
+        if restored:
+            self._music_edited(restored[0])
+        return bool(restored)
 
     def auto_place_selected(self, mode: str) -> bool:
         self._place_mode = mode
