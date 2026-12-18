@@ -247,7 +247,8 @@ class MixMasterWindow(QWidget):
         self._export_btn.setToolTip(
             "Export the audiobook (M4B, ACX, MP3 per chapter, single "
             "file) through the same chain as the Mixed preview.")
-        self._export_btn.clicked.connect(self.open_export_dialog)
+        # clicked(bool) would land in show=False: the dialog never appeared.
+        self._export_btn.clicked.connect(lambda: self.open_export_dialog())
         bar.addWidget(self._export_btn)
         bar.addStretch(1)
         for text, tip, slot in (
@@ -1244,11 +1245,11 @@ class MixMasterWindow(QWidget):
         self._save_preset_btn.setToolTip(
             "Save the whole chain (preset, levels, voice balance, EQ) under "
             "a name — available in every project.")
-        self._save_preset_btn.clicked.connect(self.save_user_preset)
+        self._save_preset_btn.clicked.connect(lambda: self.save_user_preset())
         self._delete_preset_btn = QPushButton("Delete")
         self._delete_preset_btn.setObjectName("ToolButton")
         self._delete_preset_btn.setToolTip("Delete the selected saved preset.")
-        self._delete_preset_btn.clicked.connect(self.delete_user_preset)
+        self._delete_preset_btn.clicked.connect(lambda: self.delete_user_preset())
         self._preset_note = QLabel()
         self._preset_note.setObjectName("Muted")
         self._preset_note.setWordWrap(True)

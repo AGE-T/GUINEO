@@ -6143,3 +6143,10 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Módosításkor az aktuális pozíciótól indul újra, nincs teljes render.
 - Tesztek nem futottak (felhasználó kérésére); a renderelést és a
   hangminőséget a felhasználó ellenőrzi.
+
+2026-12-18 — Mix & Master: Export gomb nem nyílt meg
+- Ok: a gomb clicked(bool) jele a checked=False értéket az
+  open_export_dialog(show=...) paraméterébe tette → az ablak elkészült,
+  de nem jelent meg. Ugyanez a hiba: preset „Save…” (név = False) és
+  „Delete” (confirm = False → megerősítés nélkül törölt).
+- Javítás: lambda-val hívva, paraméter nélkül.
