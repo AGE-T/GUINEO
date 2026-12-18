@@ -6119,3 +6119,10 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Tesztek: tests/test_mix_fixes_1218.py (10); kapcsolódó 281 zöld;
   a test_p3_48 hamis hangeszköze elfogadja a latency paramétert.
 - Élő appban (generálás, lejátszás) nem próbáltam — a felhasználó nézi meg.
+
+2026-12-18 — Kérés rögzítve (nincs elkezdve): Mix & Master lejátszás render nélkül
+- Módosítás után ne kelljen hosszan renderelni a meghallgatáshoz: csak
+  egy kis rész (a lejátszófej körül) renderelődjön, a lejátszás azt
+  használja; módosításkor ne induljon el minden.
+- Kérdés: GPU-gyorsítás a hosszú renderhez? Kért: RENDER ALL gomb.
+- Tervezési jegyzetek: docs/design/MIX_AND_MASTER_DESIGN.md §13.19.

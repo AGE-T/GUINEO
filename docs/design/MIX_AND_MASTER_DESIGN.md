@@ -773,3 +773,34 @@ szokások_a_konyv" (8:12:18 total).
    music files stay in the project folder.
 
 Screenshot: `MIX_FIX_music_menus.png`. Tests: `tests/test_mix_fixes_1218.py`.
+
+### 13.19 Request (user, 2026-12-18): listen without full renders — recorded, not started
+
+User's words (summary): in Mix & Master the user wants to listen to the
+material after any change WITHOUT waiting for a long render. Could a
+render cover only a small part (around the playhead) and playback use
+that, so a change does not start rendering everything? Could GPU
+acceleration speed up long renders? A **RENDER ALL** button is wanted.
+
+Notes for the design (not decided):
+- Today the mixed preview renders the WHOLE current chapter (24–35 min
+  on the book: about 1 min since the chunked path, §13.18) and restarts
+  after any music or master change.
+- Window preview: `chapter_stream` already renders any 30 s window. The
+  preview could render the window at the playhead (+ the next ones ahead
+  while playing) and cache windows by a key of (speech, track, voice
+  balance, master). Catch: the master gain to the target needs the whole
+  chapter's loudness. It can come from one cached measurement pass (or
+  the existing loudness cache) so windows start in about a second; the
+  true-peak limiter is local and works per window with context.
+- Changes then only invalidate the windows they touch (a music clip
+  edit → the windows under that clip; a master change → every window,
+  but lazily, only when played).
+- RENDER ALL: render every chapter's preview in the background, with
+  progress and cancel, so later playback is instant everywhere.
+- GPU: torch/CUDA is available (the TTS model uses it), and the FFT
+  convolutions (K-weighting, EQ), oversampling and resampling would run
+  much faster there. But the GPU is busy while generating, and part of
+  the time is file reading and Python glue. Window rendering + caching
+  + several CPU chunks in parallel may give most of the gain first; GPU
+  as an option to measure after that.
