@@ -372,7 +372,8 @@ def _run_whole(path, settings, tmp, say, stop):
     say("Measuring…", 0.02)
     nch = _file_channels(path)
     before_m = L.StreamMeter(sr)
-    eq_m = L.StreamMeter(sr) if eq is not None else before_m
+    eq_m = (L.StreamMeter(sr, true_peak=False) if eq is not None
+                else before_m)
     ctx = None
     done = 0.0
     for x in it:

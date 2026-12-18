@@ -109,7 +109,8 @@ def render_master_to_file(speech_path: Optional[str], speech_s: float,
     try:
         raw = os.path.join(work, "mix.wav")
         before_m = L.StreamMeter(sr)
-        eq_m = L.StreamMeter(sr) if eq is not None else before_m
+        eq_m = (L.StreamMeter(sr, true_peak=False) if eq is not None
+                else before_m)
         ctx = None
         with sf.SoundFile(raw, "w", samplerate=sr, channels=nch,
                           subtype="FLOAT", format="WAV") as f:

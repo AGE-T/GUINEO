@@ -18,6 +18,11 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+try:  # 2026-12-18: recursive filters when scipy is there (much faster)
+    from scipy import signal as _sps
+except Exception:  # pragma: no cover - numpy-only fallback
+    _sps = None
+
 ABS_GATE = -70.0
 REL_GATE = -10.0
 LRA_REL_GATE = -20.0
@@ -95,8 +100,24 @@ def fft_convolve(x: np.ndarray, h: np.ndarray) -> np.ndarray:
     return out[:n]
 
 
+_SOS_CACHE: Dict[int, np.ndarray] = {}
+
+
+def k_sos(sr: int) -> np.ndarray:
+    """The two K-weighting biquads as second-order sections."""
+    sos = _SOS_CACHE.get(sr)
+    if sos is None:
+        (b1, a1), (b2, a2) = _k_biquads(sr)
+        sos = np.array([list(b1) + list(a1), list(b2) + list(a2)])
+        _SOS_CACHE[sr] = sos
+    return sos
+
+
 def k_weight(x: np.ndarray, sr: int) -> np.ndarray:
     """K-weighted signal; a (n, channels) input is filtered per channel."""
+    if _sps is not None:
+        return _sps.sosfilt(k_sos(sr), np.asarray(x, dtype=np.float64),
+                            axis=0)
     if np.ndim(x) == 2:
         ir = k_weighting_ir(sr)
         return np.stack([fft_convolve(x[:, c], ir)
@@ -193,6 +214,19 @@ def oversample(x: np.ndarray, factor: int = 4) -> np.ndarray:
     aligned like ``np.convolve(..., mode="same")``; FFT convolution for
     long runs."""
     h = _tp_filter(factor)
+    if _sps is not None and len(x) >= 2048:
+        # Polyphase, float32 FFT per phase (2× the old speed; a peak meter
+        # needs far less than float32's precision).
+        off = (len(h) - 1) // 2
+        xp = np.concatenate([np.asarray(x, dtype=np.float32),
+                             np.zeros(len(h), np.float32)])
+        full = np.zeros(len(xp) * factor, np.float32)
+        for p in range(factor):
+            full[p::factor] = _sps.oaconvolve(
+                xp, h[p::factor].astype(np.float32), mode="full"
+            )[:len(xp)]
+        out = full[off:off + len(x) * factor]
+        return out.astype(np.float64)
     up = np.zeros(len(x) * factor)
     up[::factor] = x
     if len(up) < 8192:
@@ -387,8 +421,9 @@ class StreamMeter:
     the peaks. Equal to ``measure`` on the joined signal (the K filter
     runs with the previous samples as context)."""
 
-    def __init__(self, sr: int):
+    def __init__(self, sr: int, true_peak: bool = True):
         self.sr = sr
+        self._want_tp = true_peak          # False: level only (faster)
         self.step = int(round(0.1 * sr))
         self._ir = k_weighting_ir(sr)
         # Internally (samples, channels); mono is one channel.
@@ -415,19 +450,27 @@ class StreamMeter:
             self._tp_tail = np.zeros((0, ch))
             self._kw_rest = np.zeros(0)
             self._x_rest = np.zeros(0)
-        m = len(self._ir) - 1
-        pre = self._ctx[-m:] if m > 0 else np.zeros((0, ch))
-        joined = np.concatenate([pre, x])
-        kw = np.stack([fft_convolve(joined[:, c], self._ir)[len(pre):]
-                       for c in range(ch)], axis=1)
-        self._ctx = joined[-max(m, 1):]
+        if _sps is not None:
+            # Recursive K filter with its state carried across chunks.
+            if getattr(self, "_zi", None) is None:
+                self._zi = np.zeros((2, 2, ch))
+            kw, self._zi = _sps.sosfilt(k_sos(self.sr), x, axis=0,
+                                        zi=self._zi)
+        else:
+            m = len(self._ir) - 1
+            pre = self._ctx[-m:] if m > 0 else np.zeros((0, ch))
+            joined = np.concatenate([pre, x])
+            kw = np.stack([fft_convolve(joined[:, c], self._ir)[len(pre):]
+                           for c in range(ch)], axis=1)
+            self._ctx = joined[-max(m, 1):]
         self.n += len(x)
         pw = np.mean(x * x, axis=1)            # = x² for mono
         self._sq += float(np.sum(pw))
         self._peak = max(self._peak, float(np.max(np.abs(x))))
         seg = np.concatenate([self._tp_tail, x])
-        self._tp = max(self._tp, true_peak_db(seg if ch > 1
-                                              else seg[:, 0]))
+        if self._want_tp:
+            self._tp = max(self._tp, true_peak_db(seg if ch > 1
+                                                  else seg[:, 0]))
         self._tp_tail = x[-64:]
         ke = np.concatenate([self._kw_rest, np.sum(kw * kw, axis=1)])
         xs = np.concatenate([self._x_rest, pw])

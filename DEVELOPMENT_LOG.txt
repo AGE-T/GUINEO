@@ -6150,3 +6150,20 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   de nem jelent meg. Ugyanez a hiba: preset „Save…” (név = False) és
   „Delete” (confirm = False → megerősítés nélkül törölt).
 - Javítás: lambda-val hívva, paraméter nélkül.
+
+2026-12-18 — Export gyorsítása
+- Mérés (3 perces szelet): az idő fele a hangerőmérő K-szűrő FFT-
+  konvolúciója, fele a csúcsszintmérés 4× felbontása; egy magon fut.
+- Változások:
+  - K-szűrő és master EQ rekurzív biquad szűrőként (scipy.signal.sosfilt,
+    állapot átvive a darabok között); scipy nélkül a régi numpy út.
+    Eltérés: mérőértékek azonosak, minta −105 dB.
+  - Csúcsszint-felbontás fázisonkénti float32 FFT-vel (2× gyorsabb,
+    csúcsérték azonos).
+  - Az EQ utáni szintmérő nem mér csúcsot (csak a szint kell).
+  - Export: egyszerre 4 fejezet renderelődik (és MP3-nál kódolódik)
+    szálakon, sorrendben gyűjtve; a kódolt fájlok csúcs-ellenőrzése is
+    párhuzamos. A beszédfájl átalakítása fejezetenként külön néven.
+- Eredmény: 24 perces fejezet egy szálon 41 → 30 s; 4 szálon (mérve:
+  6 szál 4×) a könyv kb. 3–4 perc renderelés.
+- Ellenőrzés: export + Mix fix tesztek (29) zöldek numpy és scipy úton.

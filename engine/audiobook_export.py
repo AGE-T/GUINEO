@@ -305,6 +305,8 @@ class SourceCache:
         # stereo for a stereo export.
         self.music_channels = music_channels
         self._music: Dict[str, str] = {}
+        import threading
+        self._lock = threading.Lock()      # chapters render in parallel
         os.makedirs(work_dir, exist_ok=True)
 
     def _convert(self, src: str, name: str, channels: int = 1) -> str:
@@ -323,14 +325,14 @@ class SourceCache:
                 r.stderr.decode("utf-8", "replace")[-400:]))
         return dst
 
-    def speech(self, path: str) -> str:
+    def speech(self, path: str, tag: str = "") -> str:
         if not self.use:
             return path
-        return self._convert(path, "speech.wav")
+        return self._convert(path, "speech{0}.wav".format(tag))
 
-    def release_speech(self) -> None:
+    def release_speech(self, tag: str = "") -> None:
         try:
-            os.remove(os.path.join(self.dir, "speech.wav"))
+            os.remove(os.path.join(self.dir, "speech{0}.wav".format(tag)))
         except OSError:
             pass
 
@@ -340,11 +342,12 @@ class SourceCache:
         from engine.music_mix import abs_path
         for c in track.get("clips") or []:
             src = abs_path(app_root, c.get("path", ""))
-            if src not in self._music:
-                self._music[src] = self._convert(
-                    src, "music_{0}.wav".format(len(self._music) + 1),
-                    self.music_channels)
-            c["path"] = self._music[src]
+            with self._lock:
+                if src not in self._music:
+                    self._music[src] = self._convert(
+                        src, "music_{0}.wav".format(len(self._music) + 1),
+                        self.music_channels)
+                c["path"] = self._music[src]
         return track
 
     def close(self) -> None:
@@ -359,7 +362,7 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
     master report."""
     speech, track = ch.speech_path, _track_for(ch)
     if sources is not None:
-        speech = sources.speech(speech)
+        speech = sources.speech(speech, tag=str(index))
         track = sources.track(track, app_root)
     from engine.chapter_stream import is_long
     long_chapter = is_long(ch.duration_s)
@@ -377,7 +380,7 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
                                   channels=channels)
     finally:
         if sources is not None:
-            sources.release_speech()
+            sources.release_speech(tag=str(index))
     if not long_chapter:
         y, report = master_finish(y, sr, master)
     if acx:
@@ -568,12 +571,15 @@ def export_audiobook(chapters: Sequence[ExportChapter], opts: ExportOptions,
             sources.close()
         encoded = []
         if margin:
-            for k, f in enumerate(files):
-                if stop():
-                    raise ExportCancelled()
-                say("Checking {0}\u2026".format(os.path.basename(f)),
-                    0.99)
-                tp = decoded_peak(f, channels=opts.n_channels)
+            from concurrent.futures import ThreadPoolExecutor
+            say("Checking the encoded files\u2026", 0.99)
+            if stop():
+                raise ExportCancelled()
+            with ThreadPoolExecutor(EXPORT_WORKERS) as ex:
+                peaks = list(ex.map(
+                    lambda f: decoded_peak(f, channels=opts.n_channels),
+                    files))
+            for f, tp in zip(files, peaks):
                 encoded.append({
                     "file": os.path.basename(f), "true_peak_db": tp,
                     "ok": tp is None or tp <= user_ceiling + 0.05})
@@ -652,11 +658,11 @@ def _export_per_chapter(chapters, opts, app_root, segs, folder, say, stop,
     kbps = ACX_BITRATE if acx else int(opts.bitrate_kbps)
     files, reports = [], []
     n = len(chapters)
-    for i, ch in enumerate(chapters, 1):
+
+    def one(i, ch):
         if stop():
             raise ExportCancelled()
         title = chapter_file_title(i, ch.title)
-        say("Chapter {0} / {1}: {2}".format(i, n, title), (i - 1) / n)
         y, rep = render_final(ch, app_root, sr, opts.master,
                               segs.get(ch.scene.id), acx=acx, index=i,
                               sources=sources,
@@ -683,9 +689,43 @@ def _export_per_chapter(chapters, opts, app_root, segs, folder, say, stop,
         except Exception:
             enc.kill()
             raise
+        return path, _chapter_report(i, ch, title, rep, path, len(y) / sr)
+
+    # 2026-12-18: several chapters render and encode at once (in order).
+    for i, (path, rep) in _in_order(chapters, one, stop, say, n):
         files.append(path)
-        reports.append(_chapter_report(i, ch, title, rep, path, len(y) / sr))
+        reports.append(rep)
     return files, reports
+
+
+EXPORT_WORKERS = max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
+def _in_order(chapters, fn, stop, say, n):
+    """``fn(i, ch)`` for every chapter on :data:`EXPORT_WORKERS` threads
+    (numpy / scipy / FFmpeg release the interpreter), yielded in chapter
+    order with at most that many results waiting — memory stays bounded."""
+    from concurrent.futures import ThreadPoolExecutor
+    items = list(enumerate(chapters, 1))
+    workers = min(EXPORT_WORKERS, max(1, len(items)))
+    with ThreadPoolExecutor(workers, thread_name_prefix="export") as ex:
+        pending = {}
+        nxt = 0
+        try:
+            for i, ch in items:
+                while len(pending) < workers and nxt < len(items):
+                    k, c = items[nxt]
+                    pending[k] = ex.submit(fn, k, c)
+                    nxt += 1
+                if stop():
+                    raise ExportCancelled()
+                say("Chapter {0} / {1}: {2}".format(
+                    i, n, chapter_file_title(i, ch.title)), (i - 1) / n)
+                yield i, pending.pop(i).result()
+        except BaseException:
+            for f in pending.values():
+                f.cancel()
+            raise
 
 
 def _chapter_marks(chapters, sr, pause_s):
@@ -711,14 +751,16 @@ def _stream_book(chapters, opts, app_root, segs, write, say, stop, sr,
     nch = opts.n_channels or 1
     k = int(round(opts.chapter_pause_s * sr))
     pause = np.zeros((k, 2) if nch == 2 else k, np.float32)
-    for i, ch in enumerate(chapters, 1):
+    def one(i, ch):
         if stop():
             raise ExportCancelled()
+        return render_final(ch, app_root, sr, opts.master,
+                            segs.get(ch.scene.id), index=i,
+                            sources=sources, channels=nch)
+
+    for i, (y, rep) in _in_order(chapters, one, stop, say, n):
+        ch = chapters[i - 1]
         title = chapter_file_title(i, ch.title)
-        say("Chapter {0} / {1}: {2}".format(i, n, title), (i - 1) / n)
-        y, rep = render_final(ch, app_root, sr, opts.master,
-                              segs.get(ch.scene.id), index=i,
-                              sources=sources, channels=nch)
         want = int(round(ch.duration_s * sr))
         if len(y) != want:                       # keep the marks exact
             pad = ((0, max(0, want - len(y))),) + (((0, 0),)
