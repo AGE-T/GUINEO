@@ -6126,3 +6126,20 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   használja; módosításkor ne induljon el minden.
 - Kérdés: GPU-gyorsítás a hosszú renderhez? Kért: RENDER ALL gomb.
 - Tervezési jegyzetek: docs/design/MIX_AND_MASTER_DESIGN.md §13.19.
+
+2026-12-18 — Mix & Master: „Mixed” lejátszás rövid darabokban (kritikus)
+- Probléma: módosítás után a meghallgatáshoz a teljes fejezetet
+  renderelte (24–35 perc, kb. 1 perc várakozás), minden változtatás után
+  újra.
+- Új engine/mix_window_preview.py: a lejátszás csak a lejátszófej körüli
+  darabot rendereli (első 6 s, utána 20 s-os darabok, 45 s-ot előre),
+  saját hangkimeneten (ugyanaz az eszköz és hangerő, mint az alsó
+  lejátszóé). Valódi könyvön egy darab 0,1–0,3 s; a darabok határa
+  hajszálpontosan egyezik a teljes rendereléssel.
+- Master-erősítés: a hang (hangegyensúly + EQ) szintjéből; első
+  alkalommal 12×10 s mintából gyors becslés (azonnal szól), a pontos
+  mérés a háttérben fut és tárolódik a következő lejátszáshoz. A zene a
+  szintmérésből kimarad (≈0,1 dB eltérés az exporthoz képest).
+- Módosításkor az aktuális pozíciótól indul újra, nincs teljes render.
+- Tesztek nem futottak (felhasználó kérésére); a renderelést és a
+  hangminőséget a felhasználó ellenőrzi.

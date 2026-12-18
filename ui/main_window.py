@@ -8452,7 +8452,8 @@ class MainWindow(QMainWindow):
             win = MixMasterWindow(
                 self._active_project, self._engine_app_root(),
                 scenes_provider=self._get_sorted_scenes,
-                position_provider=self._mix_position, parent=self)
+                position_provider=self._mix_position, parent=self,
+                output_provider=self._mix_output)
             win.play_requested.connect(self._on_mix_play)
             win.stop_requested.connect(self._on_batch_stop_playback)
             win.chapter_pause_changed.connect(self._on_mix_chapter_pause)
@@ -8467,6 +8468,18 @@ class MainWindow(QMainWindow):
         win.show()
         win.raise_()
         win.activateWindow()
+
+    def _mix_output(self):
+        """(output device index or None, volume) for the Mix & Master
+        window's own windowed playback — the same as the bottom player."""
+        audio = getattr(self._engine, "_audio", None)
+        if audio is None:
+            return None, 1.0
+        try:
+            self._engine._apply_output_device_setting()
+            return audio.resolve_output_device(), audio.get_volume()
+        except Exception:                    # noqa: BLE001
+            return None, 1.0
 
     def _mix_position(self):
         """(current player path, position s, playback state)."""

@@ -122,8 +122,12 @@ class MixMasterWindow(QWidget):
     def __init__(self, project, app_root: str,
                  scenes_provider: ScenesProvider,
                  position_provider: Optional[PositionProvider] = None,
-                 parent=None):
+                 parent=None, output_provider=None):
         super().__init__(parent)
+        # 2026-12-18: Mixed playback streams short windows itself;
+        # output_provider() -> (device index or None, volume 0..1).
+        self._output_provider = output_provider
+        self._wplayer = None
         self.setWindowFlag(Qt.WindowType.Window, True)
         self.setObjectName("MixMasterWindow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -631,14 +635,70 @@ class MixMasterWindow(QWidget):
         self._update_inspector(idx)
         self._render_token += 1
         self._playing_path = ""
+        self._stop_window_player()
         if self._with_music.isChecked():
-            # Mixed preview (voice balance + music + master): rendered once
-            # (cached), then played from the same point.
-            self._play_btn.setText("Rendering\u2026")
-            self._render_chapter(ch, float(local))
+            # Mixed preview (voice balance + music + master), 2026-12-18:
+            # short windows rendered just ahead of the playhead — sound in
+            # about a second, no whole-chapter render.
+            self._play_btn.setText("Loading\u2026")
+            self._start_window_player(ch, float(local))
             return True
         self._start_path(ch.audio_path, float(local))
         return True
+
+    def _window_source(self, ch):
+        from engine.mix_window_preview import WindowSource
+        scene = self._scene_by_id(ch.scene_id)
+        track = getattr(scene, "music_track", None) or {}
+        track = _clamped_track(track, ch.duration_s) if track.get(
+            "clips") else None
+        settings = self.master_settings()
+        loud_cache = project_loudness_dir(self._app_root, self._project)
+        analysis = dict(self._analysis)
+        root, sig = self._app_root, self._sig
+        from engine.audiobook_export import export_settings
+        mode = export_settings(self._project).get("channels", "auto")
+
+        def segs_fn():
+            if not settings.get("voice_balance"):
+                return None
+            parts = chapter_parts(scene, ch.entry, ch.duration_s,
+                                  tuple(settings["tag_offsets"]))
+            values = analysis.get(ch.scene_id, (None, None))[1]
+            if values is None:
+                res = analyse_chapter(ch.audio_path, parts, loud_cache)
+                values = res["parts"]
+                sig.analysed.emit(ch.scene_id, parts, values,
+                                  res["chapter"])
+            analysis[ch.scene_id] = (parts, values)
+            table = voice_table(list(analysis.values()), settings)
+            return gain_segments(parts, part_gains(
+                parts, values, table, settings), ch.duration_s)
+
+        return WindowSource(ch.audio_path, ch.duration_s, track, root,
+                            settings, channels=resolve_channels(
+                                mode, [track], root),
+                            cache_dir=loud_cache, segs_fn=segs_fn)
+
+    def _start_window_player(self, ch, offset: float) -> None:
+        from engine.mix_window_preview import WindowPlayer
+        device, volume = None, 1.0
+        if self._output_provider is not None:
+            try:
+                device, volume = self._output_provider()
+            except Exception:                # noqa: BLE001
+                device, volume = None, 1.0
+        self.stop_requested.emit()           # the bottom player stops
+        player = WindowPlayer(self._window_source(ch), offset,
+                              device=device, volume=volume)
+        self._wplayer = player
+        self._playing_path = ""
+        player.start()
+
+    def _stop_window_player(self) -> None:
+        p, self._wplayer = self._wplayer, None
+        if p is not None:
+            p.stop()
 
     def _render_chapter(self, ch, offset: float) -> None:
         """Render ``ch`` through the whole chain in a background thread;
@@ -723,6 +783,7 @@ class MixMasterWindow(QWidget):
 
     def stop(self) -> None:
         self._render_token += 1
+        self._stop_window_player()
         self._playing_index = None
         self._set_play_button(False)
         self.stop_requested.emit()
@@ -732,6 +793,9 @@ class MixMasterWindow(QWidget):
                                else "▶  Play")
 
     def _poll_position(self) -> None:
+        if self._wplayer is not None and self._playing_index is not None:
+            self._poll_window_player()
+            return
         if self._playing_index is None or self._position_provider is None:
             return
         try:
@@ -765,6 +829,34 @@ class MixMasterWindow(QWidget):
             else:
                 self._playing_index = None
                 self._set_play_button(False)
+
+    def _poll_window_player(self) -> None:
+        p = self._wplayer
+        tl = self._tl.timeline
+        if not (0 <= self._playing_index < len(tl.chapters)):
+            self.stop()
+            return
+        ch = tl.chapters[self._playing_index]
+        if p.state == "error":
+            msg = p.error
+            self.stop()
+            QMessageBox.warning(self, "Mix & Master", msg)
+            return
+        if p.state == "buffering":
+            self._play_btn.setText("Loading\u2026")
+            return
+        if p.state == "playing":
+            self._set_play_button(True)
+            self._last_pos = p.position_s
+            self._tl.set_playhead(ch.start_s + self._last_pos, emit=False,
+                                  follow=True)
+            self._update_position_label()
+        elif p.state == "ended":
+            self._stop_window_player()
+            nxt = ch.end_s + tl.chapter_pause_s
+            self._tl.set_playhead(nxt, emit=False, follow=True)
+            if not self.play_from(nxt):
+                self._update_position_label()
 
     # ------------------------------------------------------------------
     # Music (T2)
@@ -1730,6 +1822,7 @@ class MixMasterWindow(QWidget):
         super().changeEvent(event)
 
     def closeEvent(self, event):
+        self._stop_window_player()
         self._generation += 1          # cancel peak loading
         self._flush_music_changes()
         if self._playing_index is not None:
