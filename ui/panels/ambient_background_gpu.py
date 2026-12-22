@@ -77,6 +77,11 @@ def create_ambient_background(parent=None) -> QWidget:
     except Exception as exc:
         _log.warning("GPU V5 renderer failed to create: %s", exc, exc_info=True)
 
+    return create_cpu_background(parent)
+
+
+def create_cpu_background(parent=None) -> QWidget:
+    """The background without OpenGL: CPU Static, then Plain."""
     # 2. CPU Static fallback.
     try:
         from ui.panels.ambient_cpu_static import AmbientBackgroundCPUStatic

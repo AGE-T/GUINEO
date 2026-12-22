@@ -6198,3 +6198,27 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   leállítás 2,7 s; a teljes könyv tára kb. 3 GB.
 - Tesztek: tests/test_render_all.py (14); 7 kapcsolódó fájl és az 5
   verify eszköz zöld. Az egész könyvön végig nem futott.
+
+2026-12-22 — Jelenethibák, egyesített ablakok, Voice Profiles
+- H7: a Batch ablak műveletei a saját jelenetén dolgoznak, nem az éppen
+  megnyitotton. H8: törölt jelenet hangja nem kerül másik jelenetre;
+  generálás közben a jelenet/projekt nem törölhető. H9: projektváltás
+  után az újragenerálás nem írja felül a régi fájlt.
+- H13: az app nem az indító konzoljához kötve fut (kimenete:
+  logs/startup.log). H10: ha az OpenGL induláskor elhasal, CPU-s háttér
+  jön. H5: CUDA 12.1–12.5 driver a cu118 csomagot kapja (a cu121/cu124
+  indexeken nincs torch 2.7).
+- Project setup: a varázsló és az Apply Settings egy ablak. Már beállított
+  jelenetnél a jelenlegi értékekből indul, és csak azt írja át, amit a
+  felhasználó kiválaszt; a végén tételes lista. (Eddig a hanggal rendelkező
+  jeleneteket szó nélkül kihagyta, a mastert viszont felülírta.)
+- Mix & Master: a Master Existing Audio a „Finished audio” lap; gomb a bal
+  panelen az Assemble fölött; a jobb panel már nem lóg ki.
+- Voice Profiles: új elrendezés, kereső, ikon a felső sávban; a Stop gomb
+  visszaáll, ha a minta véget ért.
+- tests/conftest.py: minden tesztfutás törölte a valódi logs mappát;
+  javítva (csak a saját maga által létrehozottat törli).
+- Voice tone mérve valódi felvételen: a presetek 1–3 dB-es sávonkénti
+  eltérést adnak (szándékosan finom).
+- Tesztek: tests/test_fixes_1222.py (16) és a kapcsolódó fájlok, 5 verify
+  eszköz. Valódi generálással és indítóval nem próbálva.

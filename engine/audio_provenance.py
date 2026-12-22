@@ -1407,7 +1407,10 @@ def register_generation_result(project: Any, result: Any,
     scene_id = getattr(result, "scene_id", None)
     if scene_id and project is not None:
         scene = project.get_scene(scene_id)
-    if scene is None and scene_fallback is not None:
+    if (scene is None and scene_fallback is not None
+            and (not scene_id
+                 or getattr(scene_fallback, "id", None) == scene_id)):
+        # Audit H8: never another Scene when the result names one.
         scene = scene_fallback
     if scene is None:
         return None

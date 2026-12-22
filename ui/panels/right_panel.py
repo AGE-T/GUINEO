@@ -813,7 +813,7 @@ class FriendlyView(QWidget):
                                   "steps.")
         self._setup_text.setWordWrap(True)
         self._setup_text.setStyleSheet("color: #D8D8E8;")
-        self._setup_btn = QPushButton("Setup wizard\u2026")
+        self._setup_btn = QPushButton("Project setup\u2026")
         self._setup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._setup_btn.setToolTip(
             "Project setup: voices, reading style, scenes and sound.")

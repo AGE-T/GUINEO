@@ -22,9 +22,9 @@ named cards with one sentence each; exact values live only in a folded
 | Where | When |
 |---|---|
 | Book Import, last page | "Set up voices and style" button after the scenes are created (default on) |
-| Project menu | *Setup Wizard…* — any time; opens prefilled from the project |
+| Project menu | *Project Setup…* — any time; opens prefilled from the project |
 | Empty project | Card in the centre: "Set up this project" |
-| FRIENDLY tab | Becomes a read-only summary of the project setup + *Setup Wizard…* button. Removed in a later release once the wizard has covered it |
+| FRIENDLY tab | Becomes a read-only summary of the project setup + *Project setup…* button. Removed in a later release once the wizard has covered it |
 
 Refused (message, no dialog) while *Generate All Scenes* or a single
 generation runs — same lock as Apply Settings (`_chain_blocks`).
@@ -196,3 +196,19 @@ The *Apply Settings to Scenes* table, embedded and preset-first:
   the editor's character list and the banner.
 - Screenshots: `WIZARD_1_kind.png` … `WIZARD_6_done.png` (FUZES).
 - Tests: `tests/test_project_setup.py` (17).
+
+## One window, and projects that are already set up (2026-12-22)
+
+* *Project setup* has two pages: **Guided setup** (these steps) and
+  **Copy from a scene** (SCENE_SETTINGS_APPLY_DESIGN.md). While one has a
+  change that can still be undone, the other is off. While audio is
+  generated only the copy page works.
+* Start values are what the target Scenes and Mix & Master use now. Target
+  = Scenes without audio, or all when every Scene has audio. Where they
+  differ or are fine-tuned the choice is **Keep as it is** (`KEEP`), which
+  writes nothing. Walking through without picking anything changes nothing
+  and the last button says *Close*.
+* The last page lists what Apply will change. Mix & Master values are
+  written one by one, only the ones that differ.
+* Before: Scenes with audio were skipped without a word, while the Mix &
+  Master settings were overwritten.

@@ -1,11 +1,12 @@
-"""Apply settings to scenes dialog (SCENE_SETTINGS_APPLY_DESIGN.md).
+"""Copy settings from a scene (SCENE_SETTINGS_APPLY_DESIGN.md): the second
+page of the Project setup window (it was a dialog of its own).
 
-Left: the setting groups of the source (the active Scene = what the
-right panel shows), each with a checkbox and its value. Right: the other
+Left: the source Scene (the active one = what the right panel shows, or
+another one from the list) and its setting groups, each with a checkbox and its value. Right: the other
 Scenes with what would change, a badge (has audio / no audio / block
 overrides / no change / locked) and a checkbox. Apply copies only the
 ticked groups to the ticked Scenes; Undo restores them exactly. The
-dialog changes the Scene objects through ``engine.scene_settings_apply``
+panel changes the Scene objects through ``engine.scene_settings_apply``
 and tells the caller through ``applied`` / ``undone`` so it can save.
 """
 from __future__ import annotations
@@ -15,8 +16,8 @@ from typing import Callable, Dict, List, Optional, Sequence
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView,
-    QLabel, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QAbstractItemView, QCheckBox, QComboBox, QFrame, QHBoxLayout,
+    QHeaderView, QLabel, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget,
 )
 
@@ -26,11 +27,10 @@ from engine.scene_settings_apply import (
     describe_change, plan_apply, read_value, undo_apply,
 )
 
-DIALOG_QSS = """
-QDialog#ApplySceneSettingsDialog { background: #141414; }
+PANEL_QSS = """
 QLabel { color: #E8E8E8; }
 QLabel#Muted { color: #8C8C8C; }
-QLabel#Title { color: #FFFFFF; font-size: 14px; font-weight: 600; }
+QLabel#Title { color: #FFFFFF; font-size: 16px; font-weight: 600; }
 QLabel#GroupValue { color: #A0A0A0; }
 QLabel#Done { color: #7CC48A; }
 QFrame#Group { background: #1C1C1C; border: 1px solid #333333;
@@ -50,21 +50,20 @@ BADGE_COLORS = {"audio": "#E0A040", "none": "#8C8C8C", "override": "#8C8C8C",
 COL_CHECK, COL_SCENE, COL_BADGE = 0, 1, 2
 
 
-class ApplySceneSettingsDialog(QDialog):
-    """Copy the active Scene's settings to other Scenes."""
+class ApplySceneSettingsPanel(QWidget):
+    """Copy one Scene's settings to other Scenes."""
 
     applied = Signal(dict)      # the undo snapshot
     undone = Signal(dict)       # the snapshot that was restored
+    close_requested = Signal()
 
     def __init__(self, source_scene, scenes: Sequence[object],
                  locked: Optional[Dict[str, str]] = None,
                  voice_name: Optional[Callable[[str], str]] = None,
-                 project_name: str = "", parent=None):
+                 parent=None):
         super().__init__(parent)
-        self.setObjectName("ApplySceneSettingsDialog")
-        self.setWindowTitle("Apply settings to scenes")
-        self.setStyleSheet(DIALOG_QSS)
-        self.resize(900, 560)
+        self.setObjectName("ApplySceneSettingsPanel")
+        self.setStyleSheet(PANEL_QSS)
         self._source = source_scene
         self._scenes = list(scenes)
         self._locked = dict(locked or {})
@@ -74,29 +73,34 @@ class ApplySceneSettingsDialog(QDialog):
         self._checked: Dict[str, bool] = {}
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
+        root.setContentsMargins(20, 16, 20, 14)
         root.setSpacing(10)
-        head = QHBoxLayout()
-        title = QLabel("Apply settings to scenes")
+        title = QLabel("Copy settings from a scene")
         title.setObjectName("Title")
-        head.addWidget(title)
-        head.addStretch(1)
-        proj = QLabel("Project: {0}".format(project_name) if project_name
-                      else "")
-        proj.setObjectName("Muted")
-        head.addWidget(proj)
-        root.addLayout(head)
+        root.addWidget(title)
 
         body = QHBoxLayout()
         body.setSpacing(12)
         # Left: groups
         left = QVBoxLayout()
         left.setSpacing(8)
-        src = QLabel("From: {0} (the right panel)".format(
-            getattr(source_scene, "name", "") or "active scene"))
+        src = QLabel("Copy from")
         src.setObjectName("Muted")
-        src.setWordWrap(True)
         left.addWidget(src)
+        self._source_combo = QComboBox()
+        self._source_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._source_combo.setMinimumContentsLength(12)
+        if source_scene not in self._scenes:
+            self._scenes.insert(0, source_scene)
+        for i, s in enumerate(self._scenes):
+            name = getattr(s, "name", "") or "Scene {0}".format(i + 1)
+            self._source_combo.addItem(
+                name + (" (open now)" if s is source_scene else ""))
+        self._source_combo.setCurrentIndex(self._scenes.index(source_scene))
+        self._source_combo.currentIndexChanged.connect(self._on_source)
+        left.addWidget(self._source_combo)
+        self._group_values: Dict[str, QLabel] = {}
         self._group_boxes: Dict[str, QCheckBox] = {}
         for g in GROUP_ORDER:
             frame = QFrame()
@@ -114,6 +118,7 @@ class ApplySceneSettingsDialog(QDialog):
             fl.addWidget(val)
             left.addWidget(frame)
             self._group_boxes[g] = cb
+            self._group_values[g] = val
         keep = QLabel("Block overrides (a block's Character voice, its own "
                       "emotion or style) and generated audio stay as they "
                       "are.")
@@ -174,10 +179,9 @@ class ApplySceneSettingsDialog(QDialog):
         self._undo_btn.setVisible(False)
         self._undo_btn.clicked.connect(self.undo)
         self._close_btn = QPushButton("Cancel")
-        self._close_btn.clicked.connect(self.reject)
+        self._close_btn.clicked.connect(self.close_requested.emit)
         self._apply_btn = QPushButton("Apply")
         self._apply_btn.setObjectName("PrimaryAction")
-        self._apply_btn.setDefault(True)
         self._apply_btn.clicked.connect(self.apply)
         foot.addWidget(self._undo_btn)
         foot.addWidget(self._close_btn)
@@ -209,6 +213,15 @@ class ApplySceneSettingsDialog(QDialog):
             seed = read_value(s, "seed")
             return "Random" if seed is None else "{0} (fixed)".format(seed)
         return ""
+
+    def _on_source(self, index: int) -> None:
+        if self._snapshot is not None or not (
+                0 <= index < len(self._scenes)):
+            return
+        self._source = self._scenes[index]
+        for g, lab in self._group_values.items():
+            lab.setText(self._group_value(g))
+        self.refresh()
 
     def groups(self) -> List[str]:
         return [g for g in GROUP_ORDER if self._group_boxes[g].isChecked()]
@@ -330,6 +343,7 @@ class ApplySceneSettingsDialog(QDialog):
         n = len(snap["changed"])
         for cb in self._group_boxes.values():
             cb.setEnabled(False)
+        self._source_combo.setEnabled(False)
         self._apply_btn.setVisible(False)
         self._undo_btn.setVisible(True)
         self._close_btn.setText("Close")
@@ -349,6 +363,7 @@ class ApplySceneSettingsDialog(QDialog):
         n = undo_apply(self._scenes, snap)
         for cb in self._group_boxes.values():
             cb.setEnabled(True)
+        self._source_combo.setEnabled(True)
         self._undo_btn.setVisible(False)
         self._apply_btn.setVisible(True)
         self._close_btn.setText("Cancel")

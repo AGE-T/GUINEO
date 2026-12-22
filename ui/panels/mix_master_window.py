@@ -25,8 +25,9 @@ from typing import Callable, List, Optional, Sequence, Tuple
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QFormLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
-    QMenu,
+    QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+    QInputDialog, QLabel,
+    QMenu, QSizePolicy,
     QMessageBox, QPushButton, QScrollArea, QScrollBar, QSlider,
     QStackedWidget,
     QTabBar, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
@@ -56,6 +57,7 @@ from engine.music_mix import (
     project_loudness_dir, project_preview_dir, render_preview_file,
     resolve_channels,
 )
+from ui.panels.master_file_dialog import MasterFilePanel
 from ui.panels.mix_timeline_widget import (
     MixTimelineWidget, OverviewStrip, format_time,
 )
@@ -122,6 +124,7 @@ class MixMasterWindow(QWidget):
     music_changed = Signal(str)              # scene id (save the project)
     master_changed = Signal(dict)            # Project.mix["master"] (save)
     export_settings_changed = Signal(dict)   # Project.mix["export"] (save)
+    file_mastered = Signal(object, dict)     # project, Previous Assemblies entry
 
     def __init__(self, project, app_root: str,
                  scenes_provider: ScenesProvider,
@@ -181,8 +184,25 @@ class MixMasterWindow(QWidget):
         self._reports: dict = {}       # scene_id -> master report
         self._analysis_gen = 0
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(12, 10, 12, 10)
+        # Two pages (13.21): the book on the timeline, and mastering of
+        # audio that is already finished (was a window of its own).
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(12, 8, 12, 10)
+        outer.setSpacing(6)
+        self._views = QTabBar()
+        self._views.setDrawBase(False)
+        self._views.setExpanding(False)
+        self._views.addTab("Book timeline")
+        self._views.addTab("Finished audio")
+        self._views.setTabToolTip(
+            1, "Master an assembled book or any audio file.")
+        outer.addWidget(self._views)
+        self._view_stack = QStackedWidget()
+        outer.addWidget(self._view_stack, 1)
+        book_page = QWidget()
+        self._view_stack.addWidget(book_page)
+        root = QVBoxLayout(book_page)
+        root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(8)
 
         # Toolbar
@@ -335,7 +355,7 @@ class MixMasterWindow(QWidget):
 
         self._inspector = QFrame()
         self._inspector.setObjectName("Inspector")
-        self._inspector.setFixedWidth(300)
+        self._inspector.setFixedWidth(330)
         ins = QVBoxLayout(self._inspector)
         ins.setContentsMargins(12, 10, 12, 10)
         ins.setSpacing(4)
@@ -444,6 +464,24 @@ class MixMasterWindow(QWidget):
         foot.addWidget(self._render_label)
         root.addLayout(foot)
 
+        self._mastering_blocked = lambda: ""
+        self._file_panel = MasterFilePanel(
+            project, app_root, lambda: self._master,
+            loudness_cache=lambda: project_loudness_dir(
+                self._app_root, self._project),
+            blocked=lambda: self._mastering_blocked())
+        self._file_panel.mastered.connect(self.file_mastered)
+        self._file_panel.setMaximumWidth(760)
+        file_page = QWidget()
+        fl = QHBoxLayout(file_page)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.addWidget(self._file_panel, 1)
+        fl.addStretch(0)
+        self._view_stack.addWidget(file_page)
+        self._views.currentChanged.connect(self._on_view_changed)
+        if app is not None:
+            app.aboutToQuit.connect(self._file_panel.cancel)
+
         self._poll = QTimer(self)
         self._poll.setInterval(100)
         self._poll.timeout.connect(self._poll_position)
@@ -457,6 +495,19 @@ class MixMasterWindow(QWidget):
     @property
     def timeline(self) -> MixTimelineWidget:
         return self._tl
+
+    def _on_view_changed(self, index: int) -> None:
+        self._view_stack.setCurrentIndex(index)
+        if index == 1:
+            self._file_panel.refresh(self._project)
+
+    def show_finished_audio(self, entry_id: Optional[str] = None) -> None:
+        """The "Finished audio" page, on one Previous Assemblies entry."""
+        self._views.setCurrentIndex(1)
+        self._file_panel.refresh(self._project, entry_id)
+
+    def set_mastering_check(self, blocked: Callable[[], str]) -> None:
+        self._mastering_blocked = blocked
 
     def set_project(self, project) -> None:
         if getattr(project, "id", "") != getattr(self._project, "id", ""):
@@ -479,6 +530,7 @@ class MixMasterWindow(QWidget):
             self._load_master_controls()
         self._tl.select(None, emit=False)
         self.refresh(force=True)
+        self._file_panel.refresh(project)
 
     def _scenes(self) -> List[object]:
         try:
@@ -1447,8 +1499,10 @@ class MixMasterWindow(QWidget):
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 6, 0, 0)
         v.setSpacing(4)
-        form = QFormLayout()
-        form.setSpacing(4)
+        # One grid for every row, so the labels and the fields line up. No
+        # field may ask for more than the panel has (the page would grow
+        # wider than the panel and be cut off on the right).
+        grid = self._field_grid()
         self._preset_combo = QComboBox()
         self._user_presets: dict = {}
         self._fill_preset_combo()
@@ -1493,15 +1547,17 @@ class MixMasterWindow(QWidget):
         rng.addWidget(self._range_label)
         # Preset-first (user, 2026-12-15): named choices are the main
         # UI; the raw values live folded under "Fine-tune".
-        form.addRow(self._muted("Loudness"), self._preset_combo)
+        self._add_field(grid, "Loudness", self._preset_combo)
         prow = QHBoxLayout()
         prow.setSpacing(4)
+        for b in (self._save_preset_btn, self._delete_preset_btn):
+            b.setMinimumWidth(56)
         prow.addWidget(self._save_preset_btn)
         prow.addWidget(self._delete_preset_btn)
         prow.addStretch(1)
-        form.addRow(QLabel(""), prow)
-        v.addLayout(form)
-        v.addWidget(self._preset_note)
+        self._add_field(grid, "", self._preset_note)
+        self._add_field(grid, "", prow)
+        v.addLayout(grid)
         # Voice tone (EQ presets)
         self._tone_combo = QComboBox()
         for key in TONE_ORDER:
@@ -1515,13 +1571,10 @@ class MixMasterWindow(QWidget):
         self._tone_note.setObjectName("Muted")
         self._tone_note.setWordWrap(True)
         self._tone_note.setMinimumWidth(10)
-        tform = QFormLayout()
-        tform.setSpacing(4)
-        tform.addRow(self._muted("Voice tone"), self._tone_combo)
-        v.addLayout(tform)
-        v.addWidget(self._tone_note)
+        self._add_field(grid, "Voice tone", self._tone_combo)
+        self._add_field(grid, "", self._tone_note)
         # Voice balance + dynamics
-        v.addWidget(self._balance_chk)
+        self._add_field(grid, "Voices", self._balance_chk)
         self._dyn_combo = QComboBox()
         for key, label, _val, _note in DYNAMICS_PRESETS:
             self._dyn_combo.addItem(label, key)
@@ -1534,11 +1587,9 @@ class MixMasterWindow(QWidget):
         self._dyn_note.setObjectName("Muted")
         self._dyn_note.setWordWrap(True)
         self._dyn_note.setMinimumWidth(10)
-        dform = QFormLayout()
-        dform.setSpacing(4)
-        dform.addRow(self._muted("Dynamics"), self._dyn_combo)
-        v.addLayout(dform)
-        v.addWidget(self._dyn_note)
+        self._add_field(grid, "Dynamics", self._dyn_combo)
+        self._add_field(grid, "", self._dyn_note)
+        v.addSpacing(4)
         # Fine-tune (folded): the raw values
         self._fine_btn = QToolButton()
         self._fine_btn.setObjectName("ToolButton")
@@ -1555,18 +1606,16 @@ class MixMasterWindow(QWidget):
         v.addWidget(self._fine_btn)
         self._fine_box = QWidget()
         fv = QVBoxLayout(self._fine_box)
-        fv.setContentsMargins(8, 0, 0, 0)
+        fv.setContentsMargins(0, 4, 0, 0)
         fv.setSpacing(4)
-        form2 = QFormLayout()
-        form2.setSpacing(4)
-        form2.addRow(self._muted("Target"), self._target_spin)
-        form2.addRow(self._muted("Ceiling"), self._ceiling_spin)
-        form2.addRow(self._muted("Speech level"), self._speech_spin)
-        form2.addRow(self._muted("Dramatic range"), rng)
-        fv.addLayout(form2)
+        grid2 = self._field_grid()
+        self._add_field(grid2, "Target", self._target_spin)
+        self._add_field(grid2, "Ceiling", self._ceiling_spin)
+        self._add_field(grid2, "Speech level", self._speech_spin)
+        self._add_field(grid2, "Range", rng)
+        fv.addLayout(grid2)
         eq_row = QHBoxLayout()
         eq_row.setSpacing(6)
-        eq_title = self._muted("EQ")
         self._eq_label = QLabel()
         self._eq_label.setObjectName("Muted")
         self._eq_label.setWordWrap(True)          # never widens the panel
@@ -1575,10 +1624,9 @@ class MixMasterWindow(QWidget):
         self._eq_reset.setObjectName("ToolButton")
         self._eq_reset.setToolTip("Back to the Natural tone.")
         self._eq_reset.clicked.connect(self._on_eq_reset)
-        eq_row.addWidget(eq_title)
         eq_row.addWidget(self._eq_label, 1)
-        eq_row.addWidget(self._eq_reset)
-        fv.addLayout(eq_row)
+        eq_row.addWidget(self._eq_reset, 0, Qt.AlignmentFlag.AlignTop)
+        self._add_field(grid2, "EQ", eq_row)
         self._eq_curve = EqCurveWidget()
         self._eq_curve.changed.connect(self._on_eq_dragged)
         self._eq_curve.edit_finished.connect(self._on_eq_finished)
@@ -1590,7 +1638,11 @@ class MixMasterWindow(QWidget):
         self._meters = QLabel()
         self._meters.setObjectName("Muted")
         self._meters.setTextFormat(Qt.TextFormat.RichText)
-        self._meters.setWordWrap(False)
+        self._meters.setWordWrap(True)
+        self._meters.setMinimumWidth(10)
+        self._meters_title.setWordWrap(True)
+        self._meters_title.setMinimumWidth(10)
+        v.addSpacing(8)
         v.addWidget(self._meters_title)
         v.addWidget(self._meters)
         v.addStretch(1)
@@ -2008,6 +2060,38 @@ class MixMasterWindow(QWidget):
         self._meters.setText("".join(html))
 
     # Small widget helpers ---------------------------------------------
+    @staticmethod
+    def _field_grid() -> QGridLayout:
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(6)
+        grid.setColumnMinimumWidth(0, 78)
+        grid.setColumnStretch(1, 1)
+        return grid
+
+    def _add_field(self, grid: QGridLayout, label: str, field) -> None:
+        row = grid.rowCount()
+        if label:
+            grid.addWidget(self._muted(label), row, 0,
+                           Qt.AlignmentFlag.AlignVCenter)
+        if isinstance(field, QWidget):
+            if isinstance(field, QComboBox):
+                field.setSizeAdjustPolicy(
+                    QComboBox.SizeAdjustPolicy
+                    .AdjustToMinimumContentsLengthWithIcon)
+                field.setMinimumContentsLength(8)
+                field.setMinimumWidth(80)
+                field.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                    QSizePolicy.Policy.Fixed)
+            elif isinstance(field, QLabel):
+                field.setMinimumWidth(10)
+            elif isinstance(field, (QDoubleSpinBox, QCheckBox)):
+                field.setMinimumWidth(80)
+            grid.addWidget(field, row, 1)
+        else:
+            grid.addLayout(field, row, 1)
+
     def _spin(self, lo, hi, step, suffix, slot, decimals=1):
         sp = QDoubleSpinBox()
         sp.setRange(lo, hi)

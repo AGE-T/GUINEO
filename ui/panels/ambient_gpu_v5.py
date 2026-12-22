@@ -39,7 +39,7 @@ import ctypes
 import time
 from typing import Optional
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QWidget
 
 try:
@@ -143,6 +143,9 @@ class AmbientBackgroundGPUV5(QOpenGLWidget if _OPENGL_AVAILABLE else QWidget):
 
     TIMER_INTERVAL_MS: int = 16  # ~60 FPS
 
+    #: OpenGL could not start (audit H10): the owner shows the CPU version.
+    init_failed = Signal()
+
     def __init__(self, parent=None):
         if not _OPENGL_AVAILABLE:
             raise RuntimeError(
@@ -235,6 +238,9 @@ class AmbientBackgroundGPUV5(QOpenGLWidget if _OPENGL_AVAILABLE else QWidget):
             _log.error("GPU V5 initializeGL FAILED: %s", exc, exc_info=True)
             self._gl_initialized = False
             self._init_failed = True
+            self._timer.stop()
+            # Not from inside Qt's GL call.
+            QTimer.singleShot(0, self.init_failed.emit)
 
     def resizeGL(self, width: int, height: int) -> None:
         """Called by Qt when the widget is resized."""

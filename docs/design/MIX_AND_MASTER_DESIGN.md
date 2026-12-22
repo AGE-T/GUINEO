@@ -835,3 +835,16 @@ playback (`engine/mix_window_preview.py`, 2026-12-18). This is the second.
   (`chapter_stream.open_scratch`): on the user's disk the sync took about
   half of the render time, in exports too.
 - GPU: not used. Not measured.
+
+### 13.21 One window with Master Existing Audio (2026-12-22)
+
+- Two pages: **Book timeline** and **Finished audio** (§7, a dialog of its
+  own before; `MasterFilePanel`). "Master…" in the Assemble window closes
+  it and opens the second page on that entry. The Project menu entry
+  *Master Existing Audio…* is gone.
+- Opened from the **Mix & Master** button above *Assemble Audio* in the
+  left panel, the Project menu or Ctrl+Shift+M.
+- A mastered file goes to the project it was started for, also when
+  another project was opened meanwhile.
+- Right panel: one grid of labels and fields; no field may ask for more
+  width than the panel has (the page used to be cut off on the right).

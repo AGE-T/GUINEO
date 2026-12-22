@@ -57,15 +57,10 @@ class MenuBar:
         # Mix & Master timeline (MIX_AND_MASTER_DESIGN.md §13).
         self._add_action(menu, "mix_master", "Mix && Master\u2026",
                          "Ctrl+Shift+M")
-        # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md).
-        self._add_action(menu, "setup_wizard", "Setup Wizard\u2026")
+        # Guided setup + copy settings from a scene (one window).
+        self._add_action(menu, "setup_wizard", "Project Setup\u2026")
         self._add_action(menu, "pronunciation",
                          "Pronunciation Dictionary\u2026")
-        self._add_action(menu, "apply_scene_settings",
-                         "Apply Settings to Scenes\u2026")
-        # Mix & Master T5: master an assembled file (§7).
-        self._add_action(menu, "master_existing",
-                         "Master Existing Audio\u2026")
         menu.addSeparator()
         self._add_action(menu, "save_scene", "Save Dialogue Scene...")
         self._add_action(menu, "load_scene", "Load Dialogue Scene...")

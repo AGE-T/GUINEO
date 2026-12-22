@@ -142,6 +142,8 @@ def pytest_configure(config):
             sys.path.insert(0, repo_root)
 
         _SESSION_ROOT = tempfile.mkdtemp(prefix="ss_test_approot_")
+        # Before the first engine import: were there real app logs?
+        _had_logs = os.path.isdir(os.path.join(repo_root, "logs"))
 
         # Read-only app assets (brand logo etc.) must stay resolvable from
         # the redirected APP_ROOT — symlink the real assets directory.
@@ -179,7 +181,9 @@ def pytest_configure(config):
             _elog.Logger.get()  # rebuild the singleton against session tmp
         except Exception:
             pass
-        if os.path.isdir(_repo_logs):
+        # Only the directory the import made: an existing one holds the
+        # user's own logs (every test run used to delete them, 2026-12-22).
+        if not _had_logs and os.path.isdir(_repo_logs):
             shutil.rmtree(_repo_logs, ignore_errors=True)
 
         # 1) MainWindow APP_ROOT redirect.

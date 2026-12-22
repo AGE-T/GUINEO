@@ -1032,6 +1032,7 @@ class Sidebar(QWidget):
     # Scene dropdown). It opens the EXISTING assembly workflow — this is
     # NOT a second assembly implementation.
     assemble_audio_requested = Signal()
+    mix_master_requested = Signal()
     # P3.34 UX Correction: dedicated signals for the two new context
     # actions. Both reuse EXISTING authoritative workflows in
     # MainWindow — no second rename system, no second History window.
@@ -1101,8 +1102,8 @@ class Sidebar(QWidget):
         # crushing the Recents panel below its minimum height (the
         # user-reported "unnecessarily short" panel). Tighter rhythm
         # frees the budget the panel needs; still comfortable spacing.
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(6)      # room for the Mix & Master button
 
         # ---- New Project button (orange gradient CTA) ----
         self._new_project_btn = QPushButton()
@@ -1378,6 +1379,24 @@ class Sidebar(QWidget):
         # sidebar — reachable regardless of which primary context is
         # selected. It invokes the EXISTING AssembleScenesDialog workflow
         # via MainWindow._on_assemble_scenes (no second implementation).
+        # Mix & Master, same style, right above it (user, 2026-12-22).
+        self._mix_btn = QPushButton()
+        mix_icon = IconRegistry.icon("tune", size=IconSize.SM,
+                                     color=IconColor.WHITE)
+        if mix_icon and not mix_icon.isNull():
+            self._mix_btn.setIcon(mix_icon)
+            self._mix_btn.setIconSize(QSize(IconSize.SM, IconSize.SM))
+        self._mix_btn.setText("  Mix && Master")
+        self._mix_btn.setAccessibleName("Mix & Master")
+        self._mix_btn.setFont(Typography.cta_main())
+        self._mix_btn.setFixedHeight(40)
+        self._mix_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mix_btn.setToolTip(
+            "Music, voice balance, loudness and audiobook export; also "
+            "masters finished audio files (Ctrl+Shift+M)")
+        self._mix_btn.setStyleSheet(ASSEMBLE_BUTTON_QSS)
+        self._mix_btn.clicked.connect(self.mix_master_requested.emit)
+        layout.addWidget(self._mix_btn, 0)
         self._assemble_btn = QPushButton()
         asm_icon = IconRegistry.icon("graphic_eq", size=IconSize.SM,
                                      color=IconColor.WHITE)

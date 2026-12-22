@@ -873,7 +873,10 @@ class TestBootstrapGpuDetection(unittest.TestCase):
     def test_cuda_12_drivers_unchanged(self):
         sel = self.b._select_pytorch_cuda_index
         self.assertEqual(sel((12, 8), self.log), "cu128")
-        self.assertEqual(sel((12, 3), self.log), "cu121")
+        self.assertEqual(sel((12, 6), self.log), "cu126")
+        # Audit H5: cu121 / cu124 have no torch >= 2.7 wheels.
+        self.assertEqual(sel((12, 5), self.log), "cu118")
+        self.assertEqual(sel((12, 3), self.log), "cu118")
         self.assertIsNone(sel(None, self.log))
 
     def test_header_without_cuda_uses_query_and_driver_map(self):

@@ -43,7 +43,9 @@ A one-shot, previewed, undoable copy — not a silent overwrite and not
 
 ## Entry points
 
-* Project menu → **Apply Settings to Scenes…**
+* Project menu → **Project Setup…** → *Copy from a scene* (since
+  2026-12-22; no window of its own any more, and any Scene can be the
+  source)
 * The copy icon at the top of the right panel (next to the
   FRIENDLY / ADVANCED tabs).
 

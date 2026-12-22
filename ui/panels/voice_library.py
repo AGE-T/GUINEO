@@ -34,22 +34,43 @@ concept is "Voice Profiles".
 from __future__ import annotations
 from typing import Callable, List, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QListWidget,
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QPushButton, QFileDialog, QMessageBox,
-    QFrame, QSizePolicy, QPlainTextEdit, QWidget,
+    QFrame, QPlainTextEdit, QWidget,
 )
 
 from ui.theme import Palette
 from ui.feedback import FeedbackDialog
+from ui.icon_registry import IconRegistry
+from ui.typography import IconColor, IconSize
 from ui.widgets.avatar import AvatarLabel
 from engine.models import VoiceProfile
 from engine.events import EventType
 
-# Status dot colors — reference-audio availability badge.
-_DOT_HAS_REF = "#22C55E"    # green: ready for cloning
-_DOT_NO_REF = "#F59E0B"     # amber: missing reference audio
+_SEARCH_ROLE = Qt.ItemDataRole.UserRole + 1
+
+DIALOG_QSS = """
+QDialog#VoiceProfiles { background: #141414; }
+QWidget#Side { background: #181818; }
+QLabel { color: #E8E8E8; }
+QLabel#Title { color: #FFFFFF; font-size: 16px; font-weight: 600; }
+QLabel#Name { color: #FFFFFF; font-size: 20px; font-weight: 600; }
+QLabel#Body { color: #C8C8C8; }
+QLabel#Muted { color: #8C8C8C; }
+QLabel#Warn { color: #E0A040; }
+QFrame#Card { background: #1C1C1C; border: 1px solid #333333;
+              border-radius: 8px; }
+QListWidget#Voices { background: transparent; border: none; outline: none; }
+QListWidget#Voices::item { border-radius: 6px; border: none; }
+QListWidget#Voices::item:hover { background: #202020; }
+QListWidget#Voices::item:selected { background: #2A2835; }
+QPlainTextEdit { background: #161616; border: 1px solid #2A2A2A;
+                 border-radius: 6px; color: #D0D0D0; }
+QPushButton#Danger { color: #E06060; }
+QPushButton#Danger:disabled { color: #6A4A4A; }
+"""
 
 
 class VoiceLibraryDialog(QDialog):
@@ -79,8 +100,8 @@ class VoiceLibraryDialog(QDialog):
         self._playing_id: Optional[str] = None
 
         self.setWindowTitle("Voice Profiles")
-        self.resize(900, 580)
-        self.setMinimumSize(740, 480)
+        self.resize(940, 600)
+        self.setMinimumSize(780, 480)
         self._build_ui()
         self._refresh()
 
@@ -95,22 +116,38 @@ class VoiceLibraryDialog(QDialog):
     # UI construction
     # ------------------------------------------------------------------
     def _build_ui(self) -> None:
+        self.setObjectName("VoiceProfiles")
+        self.setStyleSheet(DIALOG_QSS)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        # --- Left: the Voice Profile list ---
-        left = QVBoxLayout()
-        left.setSpacing(6)
-
+        # --- Left: search, the Voice Profile list, new / import ---
+        side = QWidget()
+        side.setObjectName("Side")
+        side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        side.setFixedWidth(290)
+        left = QVBoxLayout(side)
+        left.setContentsMargins(12, 16, 12, 14)
+        left.setSpacing(10)
+        head = QHBoxLayout()
         header = QLabel("Voice Profiles")
-        header.setStyleSheet(
-            "color: {0}; font-size: 14px; font-weight: bold;".format(
-                Palette.TEXT_PRIMARY))
-        left.addWidget(header)
+        header.setObjectName("Title")
+        self._count_label = self._muted("")
+        head.addWidget(header, 1)
+        head.addWidget(self._count_label)
+        left.addLayout(head)
+        self._search = QLineEdit()
+        self._search.setPlaceholderText("Search by name, mood or tag")
+        self._search.setClearButtonEnabled(True)
+        self._search.textChanged.connect(self._apply_filter)
+        left.addWidget(self._search)
 
         self._list = QListWidget()
+        self._list.setObjectName("Voices")
         self._list.setAlternatingRowColors(False)
+        self._list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         # currentItemChanged covers BOTH mouse and keyboard selection —
         # the detail pane can never go stale after keyboard navigation
         # (P3.43 §20).
@@ -119,222 +156,197 @@ class VoiceLibraryDialog(QDialog):
         left.addWidget(self._list, 1)
 
         # Empty state (shown when there are no profiles at all).
-        self._empty_label = QLabel(
+        self._empty_label = self._muted(
             "No voice profiles yet.\n"
             "Create or import your first voice profile below.")
-        self._empty_label.setWordWrap(True)
         self._empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty_label.setStyleSheet(
-            "color: {0}; font-size: 12px; padding: 24px;".format(
-                Palette.TEXT_SECONDARY))
         left.addWidget(self._empty_label)
 
-        # Footer actions: Create / Import (the single shared editor).
+        # Create / Import (the single shared editor).
         footer = QHBoxLayout()
-        footer.setSpacing(6)
-        create_btn = QPushButton("+ Create Voice Profile")
-        create_btn.setProperty("accent", "true")
-        create_btn.setToolTip("Create a new, empty voice profile")
-        create_btn.clicked.connect(self._on_create)
-        footer.addWidget(create_btn, 1)
-
-        import_btn = QPushButton("Import Voice Profile")
-        import_btn.setToolTip("Import a voice profile from a reference WAV")
-        import_btn.clicked.connect(self._on_import)
-        footer.addWidget(import_btn, 1)
+        footer.setSpacing(8)
+        footer.addWidget(self._button(
+            "New voice…", "Create a new, empty voice profile",
+            self._on_create), 1)
+        footer.addWidget(self._button(
+            "Import…", "Import a voice profile from a reference WAV",
+            self._on_import), 1)
         left.addLayout(footer)
+        layout.addWidget(side)
 
-        left_widget = QWidget()
-        left_widget.setLayout(left)
-        left_widget.setMinimumWidth(280)
-        left_widget.setMaximumWidth(420)
-        layout.addWidget(left_widget, 2)
-
-        # --- Right: detail area ---
+        # --- Right: the selected profile ---
         right = QVBoxLayout()
-        right.setSpacing(8)
+        right.setContentsMargins(20, 16, 20, 14)
+        right.setSpacing(12)
 
-        # Header card: avatar + name + summary
-        header_frame = QFrame()
-        header_frame.setObjectName("VoiceDetailHeader")
-        header_frame.setStyleSheet(
-            "QFrame#VoiceDetailHeader {{ background-color: {0}; "
-            "border: 1px solid {1}; border-radius: 8px; }}".format(
-                Palette.BG_SURFACE, Palette.BORDER))
-        header_layout = QHBoxLayout(header_frame)
-        header_layout.setContentsMargins(12, 12, 12, 12)
-        header_layout.setSpacing(12)
-
-        self._detail_avatar = AvatarLabel(size=56)
+        # Who it is
+        top = QHBoxLayout()
+        top.setSpacing(14)
+        self._detail_avatar = AvatarLabel(size=64)
         if self._engine is not None:
             self._detail_avatar.set_app_root(self._engine.app_root)
-        header_layout.addWidget(self._detail_avatar)
-
-        title_col = QVBoxLayout()
-        title_col.setSpacing(2)
+        top.addWidget(self._detail_avatar, 0, Qt.AlignmentFlag.AlignTop)
+        who = QVBoxLayout()
+        who.setSpacing(3)
         self._name_label = QLabel("(no profile selected)")
-        self._name_label.setStyleSheet(
-            "color: {0}; font-size: 16px; font-weight: bold;".format(
-                Palette.TEXT_PRIMARY))
+        self._name_label.setObjectName("Name")
         self._name_label.setWordWrap(True)
-        self._summary_label = QLabel("")
-        self._summary_label.setStyleSheet(
-            "color: {0}; font-size: 12px;".format(Palette.TEXT_SECONDARY))
-        self._summary_label.setWordWrap(True)
-        title_col.addWidget(self._name_label)
-        title_col.addWidget(self._summary_label)
-        title_col.addStretch()
-        header_layout.addLayout(title_col, 1)
-        right.addWidget(header_frame)
-
-        # Info grid
-        info_frame = QFrame()
-        info_frame.setObjectName("VoiceDetailInfo")
-        info_frame.setStyleSheet(
-            "QFrame#VoiceDetailInfo {{ background-color: {0}; "
-            "border: 1px solid {1}; border-radius: 8px; }}".format(
-                Palette.BG_SURFACE, Palette.BORDER))
-        info_layout = QGridLayout(info_frame)
-        info_layout.setContentsMargins(12, 10, 12, 10)
-        info_layout.setHorizontalSpacing(12)
-        info_layout.setVerticalSpacing(6)
-        info_layout.setColumnStretch(1, 1)
-        info_layout.setColumnStretch(3, 1)
-
-        self._gender_label = QLabel("--")
-        self._age_label = QLabel("--")
-        self._mood_label = QLabel("--")
-        self._duration_label = QLabel("--")
-        self._sr_label = QLabel("--")
-        self._channels_label = QLabel("--")
-        self._description_label = QLabel("--")
+        self._description_label = QLabel()
+        self._description_label.setObjectName("Body")
         self._description_label.setWordWrap(True)
-        self._tags_label = QLabel("--")
-        self._tags_label.setWordWrap(True)
+        self._tags_label = self._muted("")
+        who.addWidget(self._name_label)
+        who.addWidget(self._description_label)
+        who.addWidget(self._tags_label)
+        who.addStretch(1)
+        top.addLayout(who, 1)
+        self._edit_btn = self._button(
+            "Edit…", "Name, details, transcript, avatar and reference "
+            "audio", self._on_edit)
+        top.addWidget(self._edit_btn, 0, Qt.AlignmentFlag.AlignTop)
+        right.addLayout(top)
 
-        rows = [
-            ("Gender:", self._gender_label, "Age:", self._age_label),
-            ("Mood:", self._mood_label, "Duration:", self._duration_label),
-            ("Sample Rate:", self._sr_label, "Channels:", self._channels_label),
-            ("Description:", self._description_label, "Tags:", self._tags_label),
-        ]
-        for row, (c1, w1, c2, w2) in enumerate(rows):
-            info_layout.addWidget(self._make_caption(c1), row, 0)
-            info_layout.addWidget(w1, row, 1)
-            info_layout.addWidget(self._make_caption(c2), row, 2)
-            info_layout.addWidget(w2, row, 3)
-        right.addWidget(info_frame)
-
-        # Reference audio card
-        ref_frame = QFrame()
-        ref_frame.setObjectName("VoiceDetailRef")
-        ref_frame.setStyleSheet(
-            "QFrame#VoiceDetailRef {{ background-color: {0}; "
-            "border: 1px solid {1}; border-radius: 8px; }}".format(
-                Palette.BG_SURFACE, Palette.BORDER))
-        ref_layout = QVBoxLayout(ref_frame)
-        ref_layout.setContentsMargins(12, 10, 12, 10)
-        ref_layout.setSpacing(6)
-
-        ref_title = QLabel("Reference Audio")
-        ref_title.setStyleSheet(
-            "color: {0}; font-size: 12px; font-weight: bold;".format(
-                Palette.TEXT_PRIMARY))
-        ref_layout.addWidget(ref_title)
-
-        ref_grid = QGridLayout()
-        ref_grid.setHorizontalSpacing(12)
-        ref_grid.setVerticalSpacing(4)
-        ref_grid.setColumnStretch(1, 1)
-        self._file_label = QLabel("--")
-        self._ref_status_label = QLabel("--")
-        self._ref_status_label.setWordWrap(True)
-        ref_grid.addWidget(self._make_caption("File:"), 0, 0)
-        ref_grid.addWidget(self._file_label, 0, 1)
-        ref_grid.addWidget(self._make_caption("Status:"), 1, 0)
-        ref_grid.addWidget(self._ref_status_label, 1, 1)
-        ref_layout.addLayout(ref_grid)
-
-        self._warnings_label = QLabel("")
-        self._warnings_label.setWordWrap(True)
-        self._warnings_label.setStyleSheet(
-            "color: {0}; font-size: 12px;".format(Palette.WARNING))
-        ref_layout.addWidget(self._warnings_label)
-
-        # Action row: Play / Replace Reference / Edit
-        action_row = QHBoxLayout()
-        action_row.setSpacing(6)
-        self._play_btn = QPushButton("Play")
-        self._play_btn.setToolTip("Play the reference audio of this profile")
+        # Its sample: play, facts (only the known ones), transcript
+        card = QFrame()
+        card.setObjectName("Card")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(14, 12, 14, 14)
+        cl.setSpacing(10)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self._play_btn = self._button(
+            "Play sample", "Play the reference audio of this profile",
+            self._on_play)
         self._play_btn.setEnabled(False)
-        self._play_btn.clicked.connect(self._on_play)
-        action_row.addWidget(self._play_btn)
-
-        replace_btn = QPushButton("Replace Reference...")
-        replace_btn.setToolTip("Replace the reference WAV of this profile "
-                               "(validated before the old one is touched)")
-        replace_btn.clicked.connect(self._on_replace_reference)
-        action_row.addWidget(replace_btn)
-
-        edit_btn = QPushButton("Edit...")
-        edit_btn.setToolTip("Edit this voice profile (name, metadata, "
-                            "transcript, avatar, reference audio)")
-        edit_btn.clicked.connect(self._on_edit)
-        action_row.addWidget(edit_btn)
-        action_row.addStretch()
-        ref_layout.addLayout(action_row)
-        right.addWidget(ref_frame)
-
-        # Transcript (read-only view — editing belongs to the single editor)
-        transcript_title = QLabel("Reference Transcript")
-        transcript_title.setStyleSheet(
-            "color: {0}; font-size: 12px; font-weight: bold;".format(
-                Palette.TEXT_PRIMARY))
-        right.addWidget(transcript_title)
+        self._play_btn.setMinimumWidth(124)
+        self._set_play_button(False)
+        row.addWidget(self._play_btn)
+        self._ref_status_label = self._muted("")
+        row.addWidget(self._ref_status_label, 1)
+        self._replace_btn = self._button(
+            "Replace…", "Replace the reference WAV of this profile "
+            "(validated before the old one is touched)",
+            self._on_replace_reference)
+        row.addWidget(self._replace_btn)
+        cl.addLayout(row)
+        facts = QHBoxLayout()
+        facts.setSpacing(26)
+        self._facts = {}
+        for attr, caption in (("_gender_label", "Gender"),
+                              ("_age_label", "Age"),
+                              ("_mood_label", "Mood"),
+                              ("_duration_label", "Length"),
+                              ("_sr_label", "Sample rate"),
+                              ("_channels_label", "Channels")):
+            box = QWidget()
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
+            bl.setSpacing(1)
+            value = QLabel()
+            bl.addWidget(self._muted(caption))
+            bl.addWidget(value)
+            facts.addWidget(box)
+            setattr(self, attr, value)
+            self._facts[value] = box
+        facts.addStretch(1)
+        cl.addLayout(facts)
+        self._warnings_label = QLabel("")
+        self._warnings_label.setObjectName("Warn")
+        self._warnings_label.setWordWrap(True)
+        cl.addWidget(self._warnings_label)
+        cl.addWidget(self._muted("What is said in the sample"))
+        # Read-only view — editing belongs to the single editor.
         self._transcript_view = QPlainTextEdit()
         self._transcript_view.setReadOnly(True)
-        self._transcript_view.setPlaceholderText("(no transcript)")
-        self._transcript_view.setMaximumHeight(120)
-        right.addWidget(self._transcript_view, 1)
+        self._transcript_view.setPlaceholderText(
+            "No transcript. Edit… adds one.")
+        cl.addWidget(self._transcript_view, 1)
+        right.addWidget(card, 1)
 
-        # Bottom row: Export / Delete / Select / Close
-        bottom_row = QHBoxLayout()
-        bottom_row.setSpacing(6)
-        export_btn = QPushButton("Export...")
-        export_btn.setToolTip("Export this voice profile (metadata, "
-                              "reference WAV, transcript, avatar)")
-        export_btn.clicked.connect(self._on_export)
-        bottom_row.addWidget(export_btn)
-
-        self._delete_btn = QPushButton("Delete")
-        self._delete_btn.setToolTip("Delete this voice profile "
-                                    "(dependency-checked)")
-        self._delete_btn.setStyleSheet("color: {0};".format(Palette.ERROR))
+        # Actions on the profile (left) and on the window (right)
+        bottom = QHBoxLayout()
+        bottom.setSpacing(8)
+        self._export_btn = self._button(
+            "Export…", "Export this voice profile (metadata, reference "
+            "WAV, transcript, avatar)", self._on_export)
+        bottom.addWidget(self._export_btn)
+        self._delete_btn = self._button(
+            "Delete…", "Delete this voice profile (asks first and lists "
+            "where it is used)", self._on_delete)
+        self._delete_btn.setObjectName("Danger")
         self._delete_btn.setEnabled(False)
-        self._delete_btn.clicked.connect(self._on_delete)
-        bottom_row.addWidget(self._delete_btn)
-
-        bottom_row.addStretch()
-
-        self._select_btn = QPushButton("Select This Voice")
+        bottom.addWidget(self._delete_btn)
+        bottom.addStretch(1)
+        bottom.addWidget(self._button("Close", "", self.accept))
+        self._select_btn = self._button(
+            "Use this voice", "Make it the voice of the open scene",
+            self._on_select)
         self._select_btn.setProperty("accent", "true")
         self._select_btn.setEnabled(False)
-        self._select_btn.clicked.connect(self._on_select)
-        bottom_row.addWidget(self._select_btn)
+        bottom.addWidget(self._select_btn)
+        right.addLayout(bottom)
+        layout.addLayout(right, 1)
 
-        close_btn = QPushButton("Close")
-        close_btn.clicked.connect(self.accept)
-        bottom_row.addWidget(close_btn)
-        right.addLayout(bottom_row)
+        # Follows the player, so "Stop" turns back when the sample ends.
+        self._play_poll = QTimer(self)
+        self._play_poll.setInterval(250)
+        self._play_poll.timeout.connect(self._on_play_poll)
+        self._play_ticks = 0
 
-        right_widget = QWidget()
-        right_widget.setLayout(right)
-        layout.addWidget(right_widget, 3)
+    def _button(self, text: str, tip: str, slot) -> QPushButton:
+        b = QPushButton(text)
+        b.setAutoDefault(False)
+        if tip:
+            b.setToolTip(tip)
+        b.clicked.connect(lambda _c=False: slot())
+        return b
 
-    def _make_caption(self, text: str) -> QLabel:
+    @staticmethod
+    def _muted(text: str) -> QLabel:
         label = QLabel(text)
-        label.setStyleSheet("color: {0};".format(Palette.TEXT_SECONDARY))
+        label.setObjectName("Muted")
+        label.setWordWrap(True)
         return label
+
+    def _set_fact(self, label: QLabel, text: str) -> None:
+        """A fact nobody filled in is not shown at all."""
+        label.setText(text)
+        self._facts[label].setVisible(bool(text))
+
+    def _set_play_button(self, playing: bool) -> None:
+        self._play_btn.setText("Stop" if playing else "Play sample")
+        icon = IconRegistry.icon("stop" if playing else "play_arrow",
+                                 size=IconSize.SM, color=IconColor.WHITE)
+        if icon is not None and not icon.isNull():
+            self._play_btn.setIcon(icon)
+
+    def _on_play_poll(self) -> None:
+        self._play_ticks += 1
+        try:
+            state = self._engine.get_playback_state()
+        except Exception:
+            state = "stopped"
+        # A moment for the player to start.
+        if self._playing_id is not None and (
+                state == "playing" or self._play_ticks < 6):
+            return
+        self._play_poll.stop()
+        self._playing_id = None
+        self._set_play_button(False)
+
+    def _apply_filter(self, *_args) -> None:
+        words = self._search.text().casefold().split()
+        shown = 0
+        for i in range(self._list.count()):
+            item = self._list.item(i)
+            text = item.data(_SEARCH_ROLE) or ""
+            hide = not all(w in text for w in words)
+            item.setHidden(hide)
+            shown += not hide
+        total = self._list.count()
+        self._count_label.setText(
+            "{0} of {1}".format(shown, total) if words else
+            str(total) if total else "")
 
     # ------------------------------------------------------------------
     # Data refresh
@@ -349,6 +361,10 @@ class VoiceLibraryDialog(QDialog):
         for v in voices:
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, v.id)
+            item.setData(_SEARCH_ROLE, " ".join(
+                [v.name or "", v.gender or "", v.age_range or "",
+                 v.mood or "", v.description or ""]
+                + list(v.tags or [])).casefold())
             item.setSizeHint(_row_widget_size())
             self._list.addItem(item)
             self._list.setItemWidget(item, _VoiceRowWidget(
@@ -357,6 +373,9 @@ class VoiceLibraryDialog(QDialog):
 
         has_profiles = bool(voices)
         self._empty_label.setVisible(not has_profiles)
+        self._list.setVisible(has_profiles)
+        self._search.setVisible(has_profiles)
+        self._apply_filter()
 
         # Restore the selection if the profile still exists, else clear.
         selected_still_exists = any(
@@ -404,8 +423,10 @@ class VoiceLibraryDialog(QDialog):
 
     def _show_voice_info(self, voice_id: str) -> None:
         self._selected_voice_id = voice_id
-        self._select_btn.setEnabled(True)
-        self._delete_btn.setEnabled(True)
+        for b in (self._select_btn, self._delete_btn, self._edit_btn,
+                  self._export_btn, self._replace_btn):
+            b.setEnabled(True)
+        self._set_play_button(self._playing_id == voice_id)
         if self._engine is None:
             return
         voice = self._engine.get_voice(voice_id)
@@ -416,78 +437,56 @@ class VoiceLibraryDialog(QDialog):
         # Header
         self._detail_avatar.set_voice(voice)
         self._name_label.setText(voice.name)
-        summary_parts = []
-        if voice.gender:
-            summary_parts.append(voice.gender)
-        if voice.age_range:
-            summary_parts.append(voice.age_range)
-        if voice.duration > 0:
-            summary_parts.append("{0:.1f}s reference".format(voice.duration))
-        summary = " · ".join(summary_parts) if summary_parts else "No metadata"
-        self._summary_label.setText(summary)
-
-        # Info grid
-        self._gender_label.setText(voice.gender or "(unset)")
-        self._age_label.setText(voice.age_range or "(unset)")
-        self._mood_label.setText(voice.mood or "(unset)")
-        self._description_label.setText(voice.description or "(none)")
-        self._tags_label.setText(", ".join(voice.tags) if voice.tags else "(none)")
+        for label, text in ((self._description_label, voice.description),
+                            (self._tags_label, " · ".join(voice.tags or []))):
+            label.setText(text or "")
+            label.setVisible(bool(text))
+        self._set_fact(self._gender_label, voice.gender or "")
+        self._set_fact(self._age_label, voice.age_range or "")
+        self._set_fact(self._mood_label, voice.mood or "")
 
         # Reference audio
-        if voice.has_reference:
-            self._file_label.setText("reference.wav")
-            self._file_label.setToolTip(voice.reference_audio_path)
-            self._duration_label.setText("{0:.2f} s".format(voice.duration))
-            self._sr_label.setText("{0} Hz".format(voice.sample_rate))
-            self._channels_label.setText("{0} ({1})".format(
-                voice.channels,
-                "mono" if voice.channels == 1 else "stereo"))
-            self._ref_status_label.setText("Reference audio available")
-            self._ref_status_label.setStyleSheet(
-                "color: {0};".format(Palette.SUCCESS))
-            self._play_btn.setEnabled(True)
-        else:
-            self._file_label.setText("(no reference audio)")
-            self._file_label.setToolTip("")
-            self._duration_label.setText("--")
-            self._sr_label.setText("--")
-            self._channels_label.setText("--")
-            self._ref_status_label.setText(
-                "Missing reference audio — add one to use this profile "
-                "for voice cloning")
-            self._ref_status_label.setStyleSheet(
-                "color: {0};".format(Palette.WARNING))
-            self._play_btn.setEnabled(False)
+        has = bool(voice.has_reference)
+        self._set_fact(self._duration_label, "{0:.1f} s".format(
+            voice.duration) if has else "")
+        self._set_fact(self._sr_label, "{0} Hz".format(
+            voice.sample_rate) if has else "")
+        self._set_fact(self._channels_label, {1: "Mono", 2: "Stereo"}.get(
+            voice.channels, str(voice.channels)) if has else "")
+        self._play_btn.setEnabled(has)
+        self._ref_status_label.setText(
+            "" if has else "Missing reference audio — add one to use this "
+            "profile for voice cloning")
+        self._ref_status_label.setObjectName("Muted" if has else "Warn")
+        self._ref_status_label.style().unpolish(self._ref_status_label)
+        self._ref_status_label.style().polish(self._ref_status_label)
+        self._replace_btn.setText("Replace…" if has else "Add sample…")
 
         # Validation (authoritative)
         warnings = self._engine.validate_voice_profile(voice_id)
-        if warnings:
-            self._warnings_label.setText(
-                "\n".join("- {0}".format(w) for w in warnings))
-        else:
-            self._warnings_label.setText("")
+        self._warnings_label.setText(
+            "\n".join("- {0}".format(w) for w in warnings or []))
+        self._warnings_label.setVisible(bool(warnings))
 
         # Transcript
         self._transcript_view.setPlainText(voice.reference_transcript or "")
 
     def _clear_info(self) -> None:
         self._selected_voice_id = None
-        self._select_btn.setEnabled(False)
-        self._delete_btn.setEnabled(False)
+        for b in (self._select_btn, self._delete_btn, self._edit_btn,
+                  self._export_btn, self._replace_btn):
+            b.setEnabled(False)
         self._play_btn.setEnabled(False)
         self._detail_avatar.set_voice(None)
         self._name_label.setText("(no profile selected)")
-        self._summary_label.setText("")
-        for lbl in (self._gender_label, self._age_label, self._mood_label,
-                    self._description_label, self._tags_label):
-            lbl.setText("--")
-        self._file_label.setText("--")
-        self._duration_label.setText("--")
-        self._sr_label.setText("--")
-        self._channels_label.setText("--")
-        self._ref_status_label.setText("--")
-        self._ref_status_label.setStyleSheet("color: {0};".format(Palette.TEXT_SECONDARY))
+        for lbl in (self._description_label, self._tags_label):
+            lbl.setText("")
+        for lbl in self._facts:
+            self._set_fact(lbl, "")
+        self._set_play_button(False)
+        self._ref_status_label.setText("")
         self._warnings_label.setText("")
+        self._warnings_label.setVisible(False)
         self._transcript_view.setPlainText("")
 
     # ------------------------------------------------------------------
@@ -541,14 +540,17 @@ class VoiceLibraryDialog(QDialog):
         if self._playing_id == self._selected_voice_id:
             self._engine.stop_playback()
             self._playing_id = None
-            self._play_btn.setText("Play")
+            self._play_poll.stop()
+            self._set_play_button(False)
             return
         path = self._engine.voice_reference_path(self._selected_voice_id)
         if not path:
             return
         self._engine.play_audio(path)
         self._playing_id = self._selected_voice_id
-        self._play_btn.setText("Stop")
+        self._set_play_button(True)
+        self._play_ticks = 0
+        self._play_poll.start()
 
     def _on_replace_reference(self) -> None:
         """Replace the reference WAV (validated before the swap)."""
@@ -658,6 +660,7 @@ class VoiceLibraryDialog(QDialog):
     # Lifecycle
     # ------------------------------------------------------------------
     def done(self, result: int) -> None:
+        self._play_poll.stop()
         # Unsubscribe from the engine before closing so the event bus
         # never keeps a reference to a destroyed dialog.
         if self._engine is not None:
@@ -682,7 +685,7 @@ def logger_warn(text: str) -> None:
 
 def _row_widget_size():
     from PySide6.QtCore import QSize
-    return QSize(0, 58)
+    return QSize(0, 54)
 
 
 class _VoiceRowWidget(QWidget):
@@ -697,7 +700,7 @@ class _VoiceRowWidget(QWidget):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setContentsMargins(8, 6, 8, 6)
         layout.setSpacing(10)
 
         self._avatar = AvatarLabel(size=36)
@@ -722,19 +725,19 @@ class _VoiceRowWidget(QWidget):
             meta_parts.append(voice.age_range)
         if voice.duration > 0:
             meta_parts.append("{0:.1f}s".format(voice.duration))
-        meta = QLabel(" · ".join(meta_parts) if meta_parts else "No metadata")
+        meta = QLabel(" · ".join(meta_parts))
         meta.setStyleSheet(
             "color: {0}; font-size: 12px; background: transparent; "
             "border: none;".format(Palette.TEXT_SECONDARY))
         text_col.addWidget(meta)
         layout.addLayout(text_col, 1)
 
-        dot_color = _DOT_HAS_REF if voice.has_reference else _DOT_NO_REF
+        if voice.has_reference:
+            return
+        # Only what needs attention gets a mark.
         dot = QLabel()
-        dot.setFixedSize(10, 10)
-        dot.setStyleSheet(
-            "background-color: {0}; border-radius: 5px; "
-            "border: none;".format(dot_color))
-        dot.setToolTip("Reference audio available" if voice.has_reference
-                       else "No reference audio")
+        dot.setFixedSize(8, 8)
+        dot.setStyleSheet("background-color: #F59E0B; border-radius: 4px; "
+                          "border: none;")
+        dot.setToolTip("No reference audio")
         layout.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)

@@ -14,6 +14,11 @@ them into concrete settings and writes them in one step:
 Never touched: text, Narration Blocks and their overrides, generated
 audio, music. A Scene with audio only gets ``settings_changed_at``.
 ``apply_setup`` returns a snapshot that ``undo_setup`` restores exactly.
+
+A project that already has settings (2026-12-22): the start values are
+what the Scenes and Mix & Master use now, and ``KEEP`` stands for "leave
+it as it is" where they differ or were fine-tuned. Going through the
+wizard without picking anything therefore changes nothing.
 """
 from __future__ import annotations
 
@@ -80,6 +85,7 @@ READING_STYLES: Dict[str, Dict[str, Any]] = {
 STYLE_ORDER = ("calm", "lively", "conversational", "bedtime",
                "documentary", "dramatic")
 STYLE_CUSTOM = "custom"
+KEEP = "keep"                  # leave the current values as they are
 
 PROJECT_KINDS: Dict[str, Dict[str, Any]] = {
     "audiobook": {"label": "Audiobook",
@@ -127,6 +133,8 @@ class SetupChoices:
     loudness: str = "audiobook"
     tone: str = "natural"
     dynamics: str = "natural"
+    # The target Scenes had settings of their own when the wizard opened
+    configured: bool = False
 
 
 def kind_defaults(kind: str) -> Dict[str, str]:
@@ -148,7 +156,9 @@ def choices_for_kind(kind: str, base: Optional[SetupChoices] = None
 
 def style_values(choices: SetupChoices) -> Dict[str, Any]:
     """Delivery + freedom fields the chosen style (with fine-tune)
-    writes."""
+    writes (none for KEEP)."""
+    if choices.style == KEEP:
+        return {}
     st = READING_STYLES.get(choices.style) or READING_STYLES["calm"]
     vals = {f: st[f] for f in DELIVERY_FIELDS}
     vals.update({k: v for k, v in (choices.delivery_override or {}).items()
@@ -160,6 +170,8 @@ def style_values(choices: SetupChoices) -> Dict[str, Any]:
 
 
 def style_is_custom(choices: SetupChoices) -> bool:
+    if choices.style == KEEP:
+        return False
     st = READING_STYLES.get(choices.style)
     if st is None:
         return True
@@ -181,9 +193,72 @@ def freedom_key(params) -> Optional[str]:
 # ---------------------------------------------------------------------------
 # Prefill
 # ---------------------------------------------------------------------------
+def scene_values(scene) -> Dict[str, Any]:
+    """A Scene's current delivery and freedom values."""
+    return {f: _scene_value(scene, f)
+            for f in DELIVERY_FIELDS + FREEDOM_FIELDS}
+
+
+def is_configured(scene) -> bool:
+    """Does the Scene have a voice or a delivery / freedom of its own?"""
+    if getattr(scene, "voice_profile_id", None):
+        return True
+    default = GenerationParameters()
+    now = scene_values(scene)
+    if any(now[f] not in (None, "", "Normal") for f in DELIVERY_FIELDS):
+        return True
+    return any(not _same(now[f], getattr(default, f))
+               for f in FREEDOM_FIELDS)
+
+
+def common_style(scenes: Sequence[Any]) -> str:
+    """The reading style every one of ``scenes`` has now, else KEEP."""
+    now = [scene_values(s) for s in scenes]
+    for key in STYLE_ORDER:
+        want = style_values(SetupChoices(style=key))
+        if now and all(_same(v[f], want[f]) for v in now for f in want):
+            return key
+    return KEEP
+
+
+def current_loudness(m: Dict[str, Any]) -> str:
+    """The loudness preset in use, KEEP when it is off, custom, one of
+    the user's own presets or fine-tuned."""
+    key = m.get("preset")
+    if key not in PRESETS or key in ("custom", "off") or m.get(
+            "user_preset"):
+        return KEEP
+    ref = apply_preset(copy.deepcopy(m), key)
+    same = all(_same(ref.get(f), m.get(f)) for f in ("target",
+                                                     "ceiling_db"))
+    return key if same else KEEP
+
+
+def current_tone(m: Dict[str, Any]) -> str:
+    key = match_tone(m.get("eq"))
+    return key if key in TONE_PRESETS else KEEP
+
+
+def current_dynamics(m: Dict[str, Any]) -> str:
+    key = match_dynamics(float(m.get("dramatic_range", 0.5)))
+    return key if key in {k for k, *_ in DYNAMICS_PRESETS} else KEEP
+
+
+def master_todo(m: Dict[str, Any], choices: SetupChoices) -> List[str]:
+    """Which of loudness / tone / dynamics the choices change."""
+    return [name for name, now, want in (
+        ("loudness", current_loudness(m), choices.loudness),
+        ("tone", current_tone(m), choices.tone),
+        ("dynamics", current_dynamics(m), choices.dynamics))
+        if want != KEEP and want != now]
+
+
 def choices_from_project(project, active_scene=None) -> SetupChoices:
-    """Start values: the last wizard choices, else the kind defaults with
-    the narrator taken from the active / first Scene with a voice."""
+    """Start values. The target Scenes are the ones without audio, or all
+    when every Scene has audio. Do they have settings already: exactly
+    those (KEEP where they differ). Otherwise: the last wizard choices,
+    else the kind defaults with the narrator taken from the active / first
+    Scene with a voice. Mix & Master: always the values in use now."""
     setup = getattr(project, "setup", None) or {}
     c = choices_for_kind(setup.get("kind") or DEFAULT_KIND)
     if setup.get("style") in READING_STYLES:
@@ -191,17 +266,29 @@ def choices_from_project(project, active_scene=None) -> SetupChoices:
     for attr in ("loudness", "tone", "dynamics"):
         if setup.get(attr):
             setattr(c, attr, setup[attr])
-    # The project's current Mix & Master values win (they may have been
-    # changed in the Mix & Master window since).
     m = master_settings(project)
-    if m.get("preset") in PRESETS and m["preset"] not in ("custom", "off"):
-        c.loudness = m["preset"]
-    tone = match_tone(m.get("eq"))
-    if tone in TONE_PRESETS:
-        c.tone = tone
-    dyn = match_dynamics(float(m.get("dramatic_range", 0.5)))
-    if dyn in {k for k, *_ in DYNAMICS_PRESETS}:
-        c.dynamics = dyn
+    c.loudness = current_loudness(m)
+    c.tone = current_tone(m)
+    c.dynamics = current_dynamics(m)
+    scenes = list(getattr(project, "scenes", None) or [])
+    targets = [s for s in scenes if not has_audio(s)]
+    if scenes and not targets:
+        targets = scenes
+        c.scene_mode = SCENES_ALL
+    c.configured = any(is_configured(s) for s in targets)
+    if c.configured:
+        if setup.get("kind") not in PROJECT_KINDS:
+            c.kind = ""
+        c.style = common_style(targets)
+        voices = {getattr(s, "voice_profile_id", None) or None
+                  for s in targets}
+        c.narrator_voice_id = voices.pop() if len(voices) == 1 else None
+        for ch in getattr(project, "characters", None) or []:
+            v = getattr(ch, "voice_profile_id", None)
+            c.character_voices[ch.id] = (
+                KEEP if not v else
+                SAME_AS_NARRATOR if v == c.narrator_voice_id else v)
+        return c
     narrator = setup.get("narrator_voice_id")
     if not narrator:
         for s in ([active_scene] if active_scene is not None else []) + \
@@ -285,6 +372,8 @@ def is_chosen(scene, choices: SetupChoices) -> bool:
 
 def character_voice(choices: SetupChoices, char_id: str) -> Optional[str]:
     v = choices.character_voices.get(char_id, SAME_AS_NARRATOR)
+    if v == KEEP:
+        return None
     return v or choices.narrator_voice_id
 
 
@@ -324,15 +413,16 @@ def plan_setup(project, choices: SetupChoices,
             chars.append((ch, ch.voice_profile_id, new))
     m = master_settings(project)
     mch = []
-    if m.get("preset") != choices.loudness:
+    todo = master_todo(m, choices)
+    if "loudness" in todo:
         mch.append("loudness " + PRESETS.get(choices.loudness, {}).get(
             "label", choices.loudness))
-    if match_tone(m.get("eq")) != choices.tone:
+    if "tone" in todo:
         mch.append("tone " + TONE_PRESETS.get(choices.tone, {}).get(
             "label", choices.tone))
-    if match_dynamics(float(m.get("dramatic_range", 0.5))) != \
-            choices.dynamics:
-        mch.append("dynamics " + choices.dynamics)
+    if "dynamics" in todo:
+        mch.append("dynamics " + {k: l for k, l, *_ in DYNAMICS_PRESETS}
+                   .get(choices.dynamics, choices.dynamics))
     return SetupPlan(rows, chars, mch)
 
 
@@ -392,14 +482,18 @@ def apply_setup(project, choices: SetupChoices,
     # Mix & Master
     mix = dict(getattr(project, "mix", None) or {})
     m = master_settings(project)
-    if choices.loudness in PRESETS:
+    todo = master_todo(m, choices)
+    snap["master"] = todo
+    if "loudness" in todo:
         apply_preset(m, choices.loudness)
-    if choices.tone in TONE_PRESETS:
+    if "tone" in todo:
         m["eq"] = tone_eq(choices.tone)
-    m["dramatic_range"] = dynamics_value(choices.dynamics)
-    m["user_preset"] = ""
-    mix["master"] = m
-    project.mix = mix
+    if "dynamics" in todo:
+        m["dramatic_range"] = dynamics_value(choices.dynamics)
+    if todo:
+        m["user_preset"] = ""
+        mix["master"] = m
+        project.mix = mix
     project.setup = {"kind": choices.kind, "style": choices.style
                      if not style_is_custom(choices) else STYLE_CUSTOM,
                      "narrator_voice_id": choices.narrator_voice_id,
@@ -425,19 +519,50 @@ def summary(project, choices: SetupChoices, plan: SetupPlan,
             voice_name=None) -> str:
     """One line for the last page and the FRIENDLY summary."""
     vn = (voice_name or (lambda v: v or "none"))
-    parts = ["Narrator " + vn(choices.narrator_voice_id)]
+    parts = ["Narrator " + vn(choices.narrator_voice_id)
+             if choices.narrator_voice_id else "Each scene keeps its voice"]
     if plan.characters:
         parts.append("{0} character voice{1}".format(
             len(plan.characters), "" if len(plan.characters) == 1 else "s"))
-    st = READING_STYLES.get(choices.style, {}).get("label", "Custom")
+    st = "Current reading style" if choices.style == KEEP else \
+        READING_STYLES.get(choices.style, {}).get("label", "Custom")
     if style_is_custom(choices):
         st += " (fine-tuned)"
     parts.append("{0} on {1} of {2} scenes".format(
         st, len(plan.changed_scenes), len(plan.scenes)))
-    parts.append("{0}, {1} tone".format(
-        PRESETS.get(choices.loudness, {}).get("label", choices.loudness),
-        TONE_PRESETS.get(choices.tone, {}).get("label", choices.tone)))
+    parts.append(_sound_text(choices.loudness, choices.tone))
     return " · ".join(parts)
+
+
+def _sound_text(loudness, tone) -> str:
+    return "{0}, {1}".format(
+        PRESETS.get(loudness, {}).get("label", "own loudness"),
+        TONE_PRESETS[tone]["label"] + " tone" if tone in TONE_PRESETS
+        else "own tone")
+
+
+def change_lines(project, choices: SetupChoices, plan: SetupPlan,
+                 voice_name=None) -> List[str]:
+    """What Apply would do, one line per item; empty = nothing."""
+    vn = (voice_name or (lambda v: v or "none"))
+    out = []
+    rows = plan.changed_scenes
+    if rows:
+        out.append("{0} scene{1}: {2}".format(
+            len(rows), "" if len(rows) == 1 else "s",
+            ", ".join(r.name for r in rows[:4])
+            + (" and {0} more".format(len(rows) - 4) if len(rows) > 4
+               else "")))
+        audio = sum(1 for r in rows if r.has_audio)
+        if audio:
+            out.append("{0} of them ha{1} finished audio: it stays as it is "
+                       "until you generate the scene again".format(
+                           audio, "s" if audio == 1 else "ve"))
+    for ch, _old, new in plan.characters:
+        out.append("{0}: voice {1}".format(ch.name or ch.id, vn(new)))
+    if plan.master_changes:
+        out.append("Mix & Master: " + ", ".join(plan.master_changes))
+    return out
 
 
 def project_summary(project, voice_name=None) -> Optional[str]:
@@ -448,8 +573,9 @@ def project_summary(project, voice_name=None) -> Optional[str]:
     vn = voice_name or (lambda v: v or "none")
     kind = PROJECT_KINDS.get(setup.get("kind"), {}).get("label", "Project")
     style = READING_STYLES.get(setup.get("style"), {}).get(
-        "label", "Custom style")
-    return "{0} · narrator {1} · {2} · {3}, {4} tone".format(
-        kind, vn(setup.get("narrator_voice_id")), style,
-        PRESETS.get(setup.get("loudness"), {}).get("label", "—"),
-        TONE_PRESETS.get(setup.get("tone"), {}).get("label", "—"))
+        "label", "each scene's own style" if setup.get("style") == KEEP
+        else "Custom style")
+    voice = setup.get("narrator_voice_id")
+    return "{0} · {1} · {2} · {3}".format(
+        kind, "narrator " + vn(voice) if voice else "each scene's own voice",
+        style, _sound_text(setup.get("loudness"), setup.get("tone")))

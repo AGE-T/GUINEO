@@ -3688,7 +3688,7 @@ tools/verify_*.py PASS (functional integrity 80/80).
 
 ## Backlog — user requests 2026-12-13 (recorded, not started)
 
-- **OPEN — Loudness normalisation after a long generation.** After a
+- **CLOSED (Mix & Master T3) — Loudness normalisation after a long generation.** After a
   long run (Generate Long / Generate All Scenes) offer a normalisation
   step afterwards, possibly in the Assemble (music/combine) window.
   Most useful when several voices are used and they come out at
@@ -3710,7 +3710,7 @@ tools/verify_*.py PASS (functional integrity 80/80).
   (`dialog.exec()`), so nothing can be played while it is open. UX to be
   designed: non-modal Assemble with locks for conflicting actions and/or
   preview playback inside the window.
-- **OPEN — Mastering an already combined file.** Entry point for an
+- **CLOSED (Mix & Master T5) — Mastering an already combined file.** Entry point for an
   existing "Combined vNN" made without normalisation: a "Master…" action
   on Previous Assemblies (and History). Preferred path re-assembles from
   the recorded sources (`audio_asset_ids` in the combined entry) with
@@ -3741,7 +3741,7 @@ tools/verify_*.py PASS (functional integrity 80/80).
 Proposed next to Book Import; the owner parked them ("Ezeket mentsük el
 későbbre"). Recommended order: 1+2 before a long book run, then 3, 4, 5.
 
-- **PARKED — Pronunciation dictionary per Project.** Written form →
+- **CLOSED — Pronunciation dictionary per Project.** Written form →
   spoken form ("élet-hacket" → "élet hekket"), applied only when the
   generation prompt is built; the Scene text stays as written, so the
   P3.45.8 content identity keeps matching. One entry covers the whole
@@ -3749,7 +3749,7 @@ későbbre"). Recommended order: 1+2 before a long book run, then 3, 4, 5.
   dictionary, not in the book file): "élet-hacket" → "élet hekket",
   "élethackekkel" → "élethekkekkel" (atomi_szokasok_hangoskonyv_vegso_audit.md
   line 451).
-- **PARKED — Text check before generation.** Flags risky spots per
+- **CLOSED — Text check before generation.** Flags risky spots per
   Scene / whole book: a pause token after a lone word with no
   punctuation, digits (120 lines in Atomi szokások), abbreviations,
   English words, very short parts. One-click fix: add to the
@@ -3764,3 +3764,14 @@ későbbre"). Recommended order: 1+2 before a long book run, then 3, 4, 5.
 - **PARKED — Long overnight runs.** Keep the PC awake during the chain,
   total ETA, notification at the end, a final report (done / failed
   parts). Check first what the P3.49 chain already does.
+
+## Closed 2026-12-22 (audit H5, H7, H8, H9, H10, H13)
+
+- **H7** Batch window actions used the open Scene instead of the window's.
+- **H8** Audio of a deleted Scene was stored on the open Scene.
+- **H9** Regenerate after a project switch reused the old file name.
+- **H5** CUDA 12.1-12.5 drivers were sent to wheel indices without torch
+  2.7. **H10** no background when OpenGL fails late. **H13** closing the
+  launcher console killed the app.
+- **Tests deleted the user's `logs/`** on every run (`tests/conftest.py`).
+- Tests: `tests/test_fixes_1222.py`, `TestAlreadyConfigured`.

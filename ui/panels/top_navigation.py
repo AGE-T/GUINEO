@@ -323,6 +323,17 @@ class TopNavigation(QWidget):
             self._history_btn.setText("H")
         action_layout.addWidget(self._history_btn)
 
+        # Voice Profiles (user request, 2026-12-22).
+        self._voices_btn = IconButton("Voice Profiles (Ctrl+L)")
+        voices_icon = IconRegistry.icon("record_voice_over",
+                                        size=IconSize.LG,
+                                        color=IconColor.DEFAULT)
+        if voices_icon:
+            self._voices_btn.setIcon(voices_icon)
+        else:
+            self._voices_btn.setText("V")
+        action_layout.addWidget(self._voices_btn)
+
         self._assemble_btn = IconButton(
             "Assemble Scenes \u2192 Combined Audio (Ctrl+Shift+A)")
         assemble_icon = IconRegistry.icon("graphic_eq", size=IconSize.LG,
@@ -439,11 +450,10 @@ class TopNavigation(QWidget):
         project_menu.addAction(mb.get_action("generate_all_scenes"))
         # Mix & Master timeline (MIX_AND_MASTER_DESIGN.md §13).
         project_menu.addAction(mb.get_action("mix_master"))
-        project_menu.addAction(mb.get_action("master_existing"))
-        # Setup wizard (SETUP_WIZARD_DESIGN.md) + Apply settings to scenes.
+        # Project setup: guided (SETUP_WIZARD_DESIGN.md) or copied from a
+        # scene (SCENE_SETTINGS_APPLY_DESIGN.md).
         project_menu.addAction(mb.get_action("setup_wizard"))
         project_menu.addAction(mb.get_action("pronunciation"))
-        project_menu.addAction(mb.get_action("apply_scene_settings"))
         project_menu.addSeparator()
         project_menu.addAction(mb.get_action("batch_generation"))
         project_menu.addAction(mb.get_action("voice_library"))
@@ -516,6 +526,10 @@ class TopNavigation(QWidget):
     def connect_history(self, callback: Callable) -> None:
         """P3.48 #9: connect the Generation History icon."""
         self._history_btn.clicked.connect(callback)
+
+    def connect_voices(self, callback: Callable) -> None:
+        """Voice Profiles icon → the existing window."""
+        self._voices_btn.clicked.connect(callback)
 
     def connect_assemble(self, callback: Callable) -> None:
         """P3.48 #9: connect the Assemble Scenes icon."""

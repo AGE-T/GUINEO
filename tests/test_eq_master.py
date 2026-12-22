@@ -327,20 +327,24 @@ class TestUi(unittest.TestCase):
             w.deleteLater()
 
     def test_dialog_plans_and_runs(self):
-        from ui.panels.master_file_dialog import MasterFileDialog
+        from ui.panels.master_file_dialog import MasterFilePanel
         tm = TestMasterFile()
         tm.tmp = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, tm.tmp, True)
         project, entry = tm._project()
-        dlg = MasterFileDialog(project, tm.tmp,
-                               M.master_settings(project), entry_id="abc")
+        why = ["generating"]
+        dlg = MasterFilePanel(project, tm.tmp,
+                              lambda: M.master_settings(project),
+                              blocked=lambda: why[0], entry_id="abc")
+        self.assertFalse(dlg.start())        # chapters may still change
+        why[0] = ""
         self.assertEqual(dlg.plan.method, "rebuild")
         dlg._preset.setCurrentIndex(dlg._preset.findData("podcast"))
         self.assertEqual(dlg.chosen_settings()["preset"], "podcast")
         dlg._tone.setCurrentIndex(dlg._tone.findData("warm"))
         self.assertEqual(E.match_tone(dlg.chosen_settings()["eq"]), "warm")
         got = []
-        dlg.mastered.connect(got.append)
+        dlg.mastered.connect(lambda p, e: got.append((p, e)))
         self.assertTrue(dlg.start())
         self.assertTrue(dlg.wait(120))
         for _ in range(50):
@@ -348,7 +352,8 @@ class TestUi(unittest.TestCase):
             if got:
                 break
         self.assertEqual(len(got), 1)
-        self.assertEqual(got[0]["mastered_from"], "abc")
+        self.assertIs(got[0][0], project)
+        self.assertEqual(got[0][1]["mastered_from"], "abc")
         self.assertTrue(os.path.isfile(dlg.result.path))
 
 

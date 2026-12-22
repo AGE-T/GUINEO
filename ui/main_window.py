@@ -252,6 +252,9 @@ class MainWindow(QMainWindow):
             from ui.panels.ambient_background_gpu import create_ambient_background
             self._ambient_bg = create_ambient_background(parent=self)
             self._ambient_bg.lower()  # send to back of z-order
+            failed = getattr(self._ambient_bg, "init_failed", None)
+            if failed is not None:
+                failed.connect(self._on_ambient_failed)
             renderer_name = type(self._ambient_bg).__name__
             logger.info("Ambient background: %s", renderer_name)
         except Exception as exc:
@@ -425,14 +428,10 @@ class MainWindow(QMainWindow):
         # P3.22: Assemble Scenes — combined audio assembly
         self._menu_bar.connect("assemble_scenes", self._on_assemble_scenes)
         self._menu_bar.connect("mix_master", self._on_open_mix_master)
-        self._menu_bar.connect("apply_scene_settings",
-                               self._on_apply_scene_settings)
         self._menu_bar.connect("setup_wizard",
                                lambda: self._on_setup_wizard())
         self._menu_bar.connect("pronunciation",
                                lambda: self._on_pronunciation_dialog())
-        self._menu_bar.connect("master_existing",
-                               lambda: self._on_master_existing())
         self._menu_bar.connect("save_scene", self._on_save_scene)
         self._menu_bar.connect("load_scene", self._on_load_scene)
         # Preset import/export are wired to real handlers below.
@@ -476,6 +475,7 @@ class MainWindow(QMainWindow):
         # P3.48 #9: top-bar quick icons reuse the existing handlers.
         self._top_nav.connect_history(self._focus_history)
         self._top_nav.connect_assemble(self._on_assemble_scenes)
+        self._top_nav.connect_voices(lambda: self._on_open_voice_library())
         self._top_nav.connect_undo(self._on_undo)
         self._top_nav.connect_redo(self._on_redo)
 
@@ -587,6 +587,7 @@ class MainWindow(QMainWindow):
             self._on_character_details_requested)
         # P3.24 UX Correction: bottom-of-sidebar Assemble Audio action.
         self._sidebar.assemble_audio_requested.connect(self._on_assemble_scenes)
+        self._sidebar.mix_master_requested.connect(self._on_open_mix_master)
         self._sidebar.scene_selected.connect(self._on_sidebar_scene_selected)
         # P3.4: Wire context-aware recents click signal
         self._sidebar.recent_item_clicked.connect(self._on_recent_item_clicked)
@@ -3690,7 +3691,7 @@ class MainWindow(QMainWindow):
             busy = False
         try:
             bm = self._batch_manager
-            busy = busy or bool(bm is not None and bm.is_running())
+            busy = busy or bool(bm is not None and bm.is_running)
         except Exception:
             pass
         if busy:
@@ -3698,6 +3699,13 @@ class MainWindow(QMainWindow):
             scene = getattr(dlg, "_scene", None) if dlg is not None else None
             if scene is not None and getattr(scene, "id", None):
                 locked[scene.id] = "generating in the batch now"
+            # The window may be closed while the batch goes on.
+            if bm is not None and bm.is_running is True:
+                for j in bm.jobs:
+                    if getattr(j, "scene_id", None) and getattr(
+                            j.status, "value", "") in ("pending",
+                                                       "generating"):
+                        locked[j.scene_id] = "generating in the batch now"
         return locked
 
     def _voice_display_name(self, voice_id: str) -> str:
@@ -3709,28 +3717,14 @@ class MainWindow(QMainWindow):
         return name or (voice_id or "")
 
     def _on_apply_scene_settings(self) -> None:
-        """Project → Apply Settings to Scenes…: copy the right panel's
-        settings (the active Scene) to other Scenes, with a preview."""
+        """Right panel "Apply to scenes…": the Project setup window on its
+        "Copy from a scene" page, with the active Scene as the source."""
         if self._active_project is None or self._active_scene is None:
             QMessageBox.information(
                 self, APP_NAME, "Open a Scene first — its settings "
                 "(the right panel) are what gets applied.")
             return
-        if self._chain_blocks("apply settings to scenes"):
-            return
-        self._save_current_scene_state()
-        from ui.panels.apply_scene_settings_dialog import (
-            ApplySceneSettingsDialog,
-        )
-        dlg = ApplySceneSettingsDialog(
-            self._active_scene, self._get_sorted_scenes(),
-            locked=self._apply_settings_locks(),
-            voice_name=self._voice_display_name,
-            project_name=self._active_project.name, parent=self)
-        dlg.applied.connect(self._on_scene_settings_applied)
-        dlg.undone.connect(self._on_scene_settings_undone)
-        self._apply_settings_dialog = dlg
-        dlg.open()
+        self._open_project_setup(copy=True)
 
     def _save_project_quietly(self, what: str) -> None:
         if self._project_manager is None or self._active_project is None:
@@ -3743,6 +3737,7 @@ class MainWindow(QMainWindow):
 
     def _on_scene_settings_applied(self, snapshot: dict) -> None:
         n = len(snapshot.get("changed", []))
+        self._reload_if_changed(snapshot)
         self._save_project_quietly("Apply settings to scenes")
         self._refresh_scene_voice_icons()
         logger.info("Apply settings to scenes: %d scene(s), groups %s",
@@ -3754,7 +3749,16 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def _reload_if_changed(self, snapshot: dict) -> None:
+        """The source can be any Scene, so the open one may be a target:
+        show its new values (or the next save would write the old ones
+        back)."""
+        scene = self._active_scene
+        if scene is not None and scene.id in (snapshot.get("changed") or []):
+            self._load_scene_state(scene)
+
     def _on_scene_settings_undone(self, snapshot: dict) -> None:
+        self._reload_if_changed(snapshot)
         self._save_project_quietly("undoing Apply settings to scenes")
         self._refresh_scene_voice_icons()
         try:
@@ -4733,7 +4737,62 @@ class MainWindow(QMainWindow):
                 except Exception as exc:
                     logger.warning("P3.44.1: scene-owner resolution failed "
                                    "for %s: %s", scene_id, exc)
+            # Audit H8: the Scene was deleted. Its audio must not land on
+            # whichever Scene is open now — no owner at all.
+            return fallback_project, None
         return fallback_project, fallback_scene
+
+    def _batch_target(self):
+        """Audit H7: ``(project, scene)`` the Batch window works on.
+
+        The window is non-modal and stays bound to its Scene while the
+        user opens another one, so its actions must follow the window,
+        not the active Scene. Without a scene-mode window: the active
+        Scene (as before). ``(None, None)``: the window's Scene no longer
+        exists."""
+        dlg = self._alive_batch_dialog()
+        bound = getattr(dlg, "scene", None) if dlg is not None else None
+        if not isinstance(bound, Scene):
+            return self._active_project, self._active_scene
+        if bound is self._active_scene:
+            return self._active_project, bound
+        return self._scene_owner(bound.id)
+
+    def _batch_target_gone(self) -> None:
+        QMessageBox.information(
+            self, APP_NAME,
+            "The Scene of this Batch window was deleted, so there is "
+            "nothing to change.\n\nClose the window and start again from "
+            "an existing Scene.")
+
+    def _save_if_not_active(self, project) -> None:
+        """A change on another project's Scene is saved at once (the
+        normal save only covers the open project)."""
+        if (project is None or project is self._active_project
+                or self._project_manager is None):
+            return
+        try:
+            self._project_manager.save_project(project)
+        except Exception as exc:
+            logger.warning("Could not save project '%s': %s",
+                           getattr(project, "name", "?"), exc)
+
+    def _generation_uses(self, scenes) -> bool:
+        """Audit H8: is audio being made for any of ``scenes`` now? A
+        single generation does not say which Scene it is for, so it
+        counts for all."""
+        if self._chain_running():
+            return True
+        bm = self._batch_manager
+        if bm is not None and bm.is_running:
+            ids = {s.id for s in scenes}
+            return any(
+                not getattr(j, "scene_id", None) or j.scene_id in ids
+                for j in bm.jobs
+                if getattr(j.status, "value", "") not in (
+                    "completed", "failed", "skipped"))
+        return bool(self._engine is not None
+                    and getattr(self._engine, "is_generating", False) is True)
 
     @staticmethod
     def _part_slot_id(part, index: int) -> str:
@@ -5020,6 +5079,22 @@ class MainWindow(QMainWindow):
             return
         checked = set(int(i) for i in checked_indices
                       if 0 <= int(i) < len(jobs))
+        # Audit H9: parts of a deleted Scene have nowhere to go, and
+        # without the Scene no new version can be allocated.
+        orphans = {i for i in checked
+                   if getattr(jobs[i], "part_index", None) is not None
+                   and jobs[i].scene_id
+                   and self._scene_owner(jobs[i].scene_id)[1] is None}
+        if orphans:
+            QMessageBox.information(
+                self, APP_NAME,
+                "{0} selected part{1} belong{2} to a Scene that no longer "
+                "exists and will not be generated.".format(
+                    len(orphans), "" if len(orphans) == 1 else "s",
+                    "s" if len(orphans) == 1 else ""))
+            checked -= orphans
+            if not checked:
+                return
         if not checked:
             QMessageBox.information(
                 self, APP_NAME,
@@ -5101,9 +5176,12 @@ class MainWindow(QMainWindow):
                                       JobStatus.FAILED, JobStatus.COMPLETED):
                     continue
                 if (getattr(job, "part_index", None) is not None
-                        and job.scene_id and self._active_project is not None):
+                        and job.scene_id):
                     if scene is None or scene.id != job.scene_id:
-                        scene = self._active_project.get_scene(job.scene_id)
+                        # Audit H9: the OWNING project's Scene. The active
+                        # project gave None after a project switch, and
+                        # the old file name was used again.
+                        scene = self._scene_owner(job.scene_id)[1]
                     if scene is not None and run_id is None:
                         run_id = allocate_generation_run(scene)
                     if (scene is not None and getattr(job, "slot_id", None)
@@ -5199,9 +5277,17 @@ class MainWindow(QMainWindow):
         """
         if self._engine is None or self._batch_manager is None:
             return
-        scene = self._active_scene
+        _project, scene = self._batch_target()
         bm = self._batch_manager
         if scene is None:
+            return
+        if scene is not self._active_scene:
+            # The repair splits the text in the editor (audit H7).
+            QMessageBox.information(
+                self, APP_NAME,
+                "This Batch window belongs to the Scene '{0}'.\n\nOpen "
+                "that Scene first, then use Re-add Missing.".format(
+                    scene.name))
             return
         if bm.is_running:
             QMessageBox.information(
@@ -5384,10 +5470,12 @@ class MainWindow(QMainWindow):
         Combine and the version list; does NOT change scene-level
         resolution by itself.
         """
-        if (self._active_project is None or self._active_scene is None):
-            return
-        scene = self._active_scene
         if not slot_id:
+            return
+        project, scene = self._batch_target()
+        if scene is None:
+            if self._alive_batch_dialog() is not None:
+                self._batch_target_gone()
             return
         if asset_id:
             scene.selected_block_audio[slot_id] = asset_id
@@ -5395,6 +5483,7 @@ class MainWindow(QMainWindow):
             scene.selected_block_audio.pop(slot_id, None)
         logger.info("P3.28: slot %s version selection -> %s",
                     slot_id, asset_id or "(latest)")
+        self._save_if_not_active(project)
         if self._batch_dialog is not None:
             self._batch_dialog.refresh_scene_context()
 
@@ -5406,9 +5495,11 @@ class MainWindow(QMainWindow):
         Selecting a STALE output is honoured only after a clear warning
         (P3.28 §15: the user must deliberately request it).
         """
-        if (self._active_project is None or self._active_scene is None):
+        project, scene = self._batch_target()
+        if scene is None:
+            if self._alive_batch_dialog() is not None:
+                self._batch_target_gone()
             return
-        scene = self._active_scene
         from engine.audio_provenance import (
             KIND_SCENE_COMBINED, KIND_ASSET, is_scene_combined_stale,
         )
@@ -5439,14 +5530,27 @@ class MainWindow(QMainWindow):
             scene.selected_output = {"kind": kind, "id": entry_id}
             logger.info("P3.28: scene output selection -> %s %s",
                         kind, entry_id)
+        self._save_if_not_active(project)
         if self._batch_dialog is not None:
             self._batch_dialog.refresh_scene_context()
 
     def _on_combine_scene_requested(self) -> None:
-        """Batch window [Combine Scene] — combines the ACTIVE Scene."""
-        if self._engine is None or self._active_scene is None:
+        """Batch window [Combine Scene] — combines the window's Scene."""
+        if self._engine is None:
             return
-        self._combine_scene(self._active_scene)
+        project, scene = self._batch_target()
+        if scene is None:
+            if self._alive_batch_dialog() is not None:
+                self._batch_target_gone()
+            return
+        if project is not self._active_project:
+            QMessageBox.information(
+                self, APP_NAME,
+                "This Batch window belongs to the project '{0}'.\n\nOpen "
+                "that project first, then combine the Scene.".format(
+                    getattr(project, "name", "?")))
+            return
+        self._combine_scene(scene)
 
     def _on_combine_scene_by_id(self, scene_id: str) -> None:
         """P3.28 follow-up (review remedy): Combine a Scene by id.
@@ -5852,9 +5956,11 @@ class MainWindow(QMainWindow):
         their provenance filenames (no second naming system); collisions
         at the destination are auto-suffixed — never a silent overwrite.
         """
-        if self._active_scene is None:
+        _project, scene = self._batch_target()
+        if scene is None:
+            if self._alive_batch_dialog() is not None:
+                self._batch_target_gone()
             return
-        scene = self._active_scene
         try:
             from PySide6.QtWidgets import QFileDialog
             dest = QFileDialog.getExistingDirectory(
@@ -6626,6 +6732,12 @@ class MainWindow(QMainWindow):
         if self._active_project is None or self._project_manager is None:
             return
         project = self._active_project
+        if self._generation_uses(project.scenes):
+            QMessageBox.information(
+                self, APP_NAME,
+                "Audio is being generated for this Project.\n\nStop it or "
+                "wait for it to finish, then delete the Project.")
+            return
         reply = QMessageBox.question(
             self, "Delete Project",
             "Delete Project '{0}'?\n\n"
@@ -6662,6 +6774,12 @@ class MainWindow(QMainWindow):
         if self._active_project is None or self._active_scene is None:
             return
         scene = self._active_scene
+        if self._generation_uses([scene]):
+            QMessageBox.information(
+                self, APP_NAME,
+                "Audio is being generated for this Scene.\n\nStop it or "
+                "wait for it to finish, then delete the Scene.")
+            return
         has_audio = bool(scene.audio_assets)
         msg = "Delete Scene '{0}'?".format(scene.name)
         if has_audio:
@@ -8439,6 +8557,29 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Mix & Master (MIX_AND_MASTER_DESIGN.md §13, T1)
     # ------------------------------------------------------------------
+    def _on_ambient_failed(self) -> None:
+        """Audit H10: OpenGL failed only when the window was shown, after
+        the factory had returned — swap in the CPU background."""
+        old = self._ambient_bg
+        if old is None or getattr(old, "init_failed", None) is None:
+            return
+        from ui.panels.ambient_background_gpu import create_cpu_background
+        new = create_cpu_background(parent=self)
+        new.setGeometry(0, 0, self.width(), self.height())
+        self._ambient_bg = new
+        old.stop()
+        old.hide()
+        old.deleteLater()
+        new.lower()
+        new.show()
+        try:
+            self._update_ambient_for_theme(
+                getattr(self, "_ambient_theme", "dark"))
+        except Exception:
+            logger.debug("ambient theme not applied", exc_info=True)
+        logger.warning("Ambient background: OpenGL failed, using %s",
+                       type(new).__name__)
+
     def _on_open_mix_master(self) -> None:
         """File → Mix & Master…: the non-modal timeline window."""
         if self._active_project is None:
@@ -8462,6 +8603,8 @@ class MainWindow(QMainWindow):
             win.master_changed.connect(self._on_mix_master_changed)
             win.export_settings_changed.connect(
                 self._on_mix_export_settings_changed)
+            win.file_mastered.connect(self._on_master_file_done)
+            win.set_mastering_check(self._mastering_blocked)
             self._mix_window = win
         elif win.timeline is not None:
             win.set_project(self._active_project)
@@ -8762,8 +8905,13 @@ class MainWindow(QMainWindow):
             logger.debug("setup summary unavailable", exc_info=True)
 
     def _on_setup_wizard(self):
-        """Project → Setup Wizard… / FRIENDLY banner / after Book Import.
-        Refused while any generation runs (same lock as Apply Settings)."""
+        """Project → Project Setup… / FRIENDLY banner / after Book
+        Import: the Project setup window on its guided page."""
+        return self._open_project_setup()
+
+    def _open_project_setup(self, copy: bool = False):
+        """The one Project setup window. While audio is generated only
+        "Copy from a scene" works (with the busy Scenes locked)."""
         if self._active_project is None:
             QMessageBox.information(self, APP_NAME,
                 "No active project.\n\nCreate or open a project first.")
@@ -8774,14 +8922,16 @@ class MainWindow(QMainWindow):
                  and self._batch_manager.is_running)
                 or (self._engine is not None
                     and getattr(self._engine, "is_generating", False)))
-        if busy:
+        if busy and self._active_scene is None:
             QMessageBox.information(
                 self, APP_NAME,
                 "Audio generation is running.\n\nWait for it to finish "
                 "before changing the project setup.")
             return None
         self._save_current_scene_state()
-        from ui.panels.setup_wizard_dialog import SetupWizardDialog
+        from ui.panels.setup_wizard_dialog import (
+            MODE_COPY, MODE_GUIDED, SetupWizardDialog,
+        )
         dlg = SetupWizardDialog(
             self._active_project, self._wizard_voices(),
             active_scene=self._active_scene,
@@ -8789,7 +8939,15 @@ class MainWindow(QMainWindow):
             model_loaded=bool(self._engine
                               and self._engine.is_model_loaded),
             play=(self._engine.play_audio if self._engine else None),
-            parent=self)
+            parent=self, scenes=self._get_sorted_scenes(),
+            copy_voice_name=self._voice_display_name,
+            mode=MODE_COPY if copy else MODE_GUIDED,
+            guided_blocked=("Audio is being generated: the guided setup "
+                            "is available when it has finished."
+                            if busy else ""))
+        if dlg.copy_panel is not None:
+            dlg.copy_panel.applied.connect(self._on_scene_settings_applied)
+            dlg.copy_panel.undone.connect(self._on_scene_settings_undone)
         dlg.applied.connect(self._on_setup_applied)
         dlg.undone.connect(self._on_setup_undone)
         dlg.sample_requested.connect(self._on_wizard_sample)
@@ -8932,9 +9090,10 @@ class MainWindow(QMainWindow):
         self._wizard_samples = []
 
     def _on_master_existing(self, entry_id=None, parent=None):
-        """Project → Master Existing Audio… / "Master…" on a Previous
-        Assemblies row (MIX_AND_MASTER_DESIGN.md §7, T5). Uses the
-        project's Mix & Master settings unless another preset is picked."""
+        """"Master…" on a Previous Assemblies row: the "Finished audio"
+        page of the Mix & Master window (MIX_AND_MASTER_DESIGN.md §7,
+        13.21). Uses the project's Mix & Master settings unless another
+        preset is picked."""
         if self._active_project is None:
             QMessageBox.information(self, APP_NAME,
                 "No active project.\n\nCreate or open a project first.")
@@ -8951,28 +9110,35 @@ class MainWindow(QMainWindow):
                 "Audio generation is running.\n\nWait for it to finish "
                 "before mastering — the chapter files may still change.")
             return None
-        self._save_current_scene_state()
-        from engine.mastering import master_settings
-        from engine.music_mix import project_loudness_dir
-        from ui.panels.master_file_dialog import MasterFileDialog
-        root = self._engine_app_root()
-        dlg = MasterFileDialog(
-            self._active_project, root,
-            master_settings(self._active_project),
-            loudness_cache=project_loudness_dir(root, self._active_project),
-            entry_id=entry_id, parent=parent or self)
-        dlg.mastered.connect(self._on_master_file_done)
-        self._master_file_dialog = dlg
-        dlg.open()
-        return dlg
+        self._on_open_mix_master()
+        win = getattr(self, "_mix_window", None)
+        if win is not None:
+            win.show_finished_audio(entry_id)
+        return win
 
-    def _on_master_file_done(self, entry: dict) -> None:
+    def _mastering_blocked(self) -> str:
+        """Why a finished file cannot be mastered right now ("" = it can):
+        the chapter files may still change."""
+        busy = (self._chain_running()
+                or (self._batch_manager is not None
+                    and self._batch_manager.is_running)
+                or (self._engine is not None
+                    and getattr(self._engine, "is_generating", False)))
+        return ("Audio generation is running. Wait for it to finish: the "
+                "chapter files may still change." if busy else "")
+
+    def _on_master_file_done(self, project, entry: dict) -> None:
         """A mastered file is a new Previous Assemblies entry (the source
-        entry stays)."""
-        if self._active_project is None or not isinstance(entry, dict):
+        entry stays) of the project it was started for."""
+        if project is None or not isinstance(entry, dict):
             return
-        self._active_project.combined_outputs.append(dict(entry))
-        self._save_project_quietly("mastering")
+        project.combined_outputs.append(dict(entry))
+        if self._project_manager is not None:
+            try:
+                self._project_manager.save_project(project)
+            except Exception as exc:
+                logger.warning("Could not save the project after "
+                               "mastering: %s", exc)
         try:
             self._status_bar.showMessage("Mastered: {0}".format(
                 os.path.basename(entry.get("output_path", ""))), 8000)
@@ -9066,7 +9232,10 @@ class MainWindow(QMainWindow):
             self._on_combine_scene_by_id)
         # Mix & Master T5: "Master…" on a Previous Assemblies row.
         dialog.master_requested.connect(
-            lambda eid, d=dialog: self._on_master_existing(eid, parent=d))
+            # The Assemble window is modal: close it, or the Mix & Master
+            # window could not be used.
+            lambda eid, d=dialog: (d.reject(), QTimer.singleShot(
+                0, lambda: self._on_master_existing(eid))))
         dialog.exec()
         if dialog.assembly_result and dialog.assembly_result.success:
             result = dialog.assembly_result
@@ -9525,6 +9694,7 @@ class MainWindow(QMainWindow):
         background is active. For opaque themes, it is hidden and the
         timer is stopped (saves CPU).
         """
+        self._ambient_theme = theme_name
         if self._ambient_bg is None:
             return
         from ui.theme import THEMES

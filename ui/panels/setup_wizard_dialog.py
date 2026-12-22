@@ -1,6 +1,11 @@
-"""Project setup wizard (docs/design/SETUP_WIZARD_DESIGN.md).
+"""Project setup window (docs/design/SETUP_WIZARD_DESIGN.md).
 
-Six steps, each a set of named cards (preset-first; exact values only in
+Two ways to set a project up, switched in the left column: *Guided
+setup* (the wizard) and *Copy from a scene* (``ApplySceneSettingsPanel``).
+While one of them has applied a change that can still be undone, the
+other is off, so an Undo can never bring back values from before it.
+
+The wizard: six steps, each a set of named cards (preset-first; exact values only in
 a folded *Fine-tune*): what you are making → voices → reading style →
 listen → scenes → sound and finish. Pure UI over ``engine.project_setup``;
 the dialog applies the setup to the project itself (like Apply Settings)
@@ -30,12 +35,13 @@ from PySide6.QtWidgets import (
 from engine.eq import TONE_ORDER, TONE_PRESETS
 from engine.mastering import DYNAMICS_PRESETS, PRESETS
 from engine.project_setup import (
-    FREEDOM_LEVELS, KIND_ORDER, PROJECT_KINDS, READING_STYLES,
+    FREEDOM_LEVELS, KEEP, KIND_ORDER, PROJECT_KINDS, READING_STYLES,
     SCENES_ALL, SCENES_CHOSEN, SCENES_WITHOUT_AUDIO, STYLE_ORDER,
-    SetupChoices, apply_setup, choices_for_kind, choices_from_project,
-    has_audio, plan_setup, style_is_custom, style_values, summary,
-    undo_setup,
+    SetupChoices, apply_setup, change_lines, choices_for_kind,
+    choices_from_project, has_audio, is_configured, plan_setup,
+    scene_values, style_is_custom, style_values, summary, undo_setup,
 )
+from ui.panels.apply_scene_settings_dialog import ApplySceneSettingsPanel
 
 DIALOG_QSS = """
 QDialog#SetupWizard { background: #141414; }
@@ -64,7 +70,8 @@ QTableWidget { background: #181818; border: 1px solid #333333;
 LOUDNESS_ORDER = ("audiobook", "podcast", "streaming")
 STEP_TITLES = ("What are you making?", "Voices", "Reading style", "Listen",
                "Scenes", "Sound and finish")
-NEIGHBOUR = {"calm": "lively", "lively": "calm", "conversational": "calm",
+MODE_GUIDED, MODE_COPY = 0, 1
+NEIGHBOUR = {KEEP: "calm", "calm": "lively", "lively": "calm", "conversational": "calm",
              "bedtime": "calm", "documentary": "calm",
              "dramatic": "lively"}
 SPEEDS = ("Very Slow", "Slow", "Normal", "Fast", "Very Fast")
@@ -174,7 +181,11 @@ class SetupWizardDialog(QDialog):
                  active_scene=None, locked: Optional[Dict[str, str]] = None,
                  model_loaded: bool = False,
                  play: Optional[Callable[[str], None]] = None,
-                 parent=None):
+                 parent=None, scenes: Optional[Sequence[Any]] = None,
+                 copy_voice_name: Optional[Callable[[str], str]] = None,
+                 mode: int = MODE_GUIDED, guided_blocked: str = ""):
+        """``scenes``: the project's Scenes in display order (Copy from a
+        scene); ``guided_blocked``: why the wizard is off now."""
         super().__init__(parent)
         self.setObjectName("SetupWizard")
         self.setWindowTitle("Project setup")
@@ -185,10 +196,12 @@ class SetupWizardDialog(QDialog):
         self._locked = dict(locked or {})
         self._model_loaded = bool(model_loaded)
         self._play = play or (lambda _p: None)
-        self._choices: SetupChoices = choices_from_project(project,
-                                                          active_scene)
-        if not self._choices.narrator_voice_id and self._voice_list:
-            self._choices.narrator_voice_id = self._voice_list[0]["id"]
+        self._active_scene = active_scene
+        self._guided_blocked = guided_blocked
+        self._choices: SetupChoices = self._start_choices()
+        # Offer "keep" wherever some Scene has settings of its own.
+        self._any_configured = any(
+            is_configured(s) for s in getattr(project, "scenes", None) or [])
         self._snapshot: Optional[Dict[str, Any]] = None
         self._samples: Dict[str, str] = {}        # style key → wav path
         self._visited = {0}
@@ -207,12 +220,26 @@ class SetupWizardDialog(QDialog):
         sv.addWidget(head)
         sv.addWidget(_muted(getattr(project, "name", "") or ""))
         sv.addSpacing(8)
+        self._modes = CardGroup(1)
+        self._modes.add(ChoiceCard("guided", "Guided setup",
+                                   "Voices, style and sound, step by step"))
+        self._modes.add(ChoiceCard("copy", "Copy from a scene",
+                                   "One scene's settings to others"))
+        self._modes.selected.connect(
+            lambda k: self.set_mode(MODE_COPY if k == "copy"
+                                    else MODE_GUIDED))
+        sv.addWidget(self._modes)
+        self._mode_note = _muted("")
+        self._mode_note.setVisible(False)
+        sv.addWidget(self._mode_note)
+        sv.addSpacing(8)
         self._steps = QListWidget()
         self._steps.setObjectName("Steps")
         for i, t in enumerate(STEP_TITLES):
             self._steps.addItem(QListWidgetItem("{0}  {1}".format(i + 1, t)))
         self._steps.currentRowChanged.connect(self._on_step_clicked)
         sv.addWidget(self._steps, 1)
+        sv.addStretch(0)
         root.addWidget(side)
 
         main = QVBoxLayout()
@@ -259,9 +286,84 @@ class SetupWizardDialog(QDialog):
         main.addLayout(nav)
         holder = QWidget()
         holder.setLayout(main)
-        root.addWidget(holder, 1)
+        self._mode_stack = QStackedWidget()
+        self._mode_stack.addWidget(holder)
+        root.addWidget(self._mode_stack, 1)
+        all_scenes = list(scenes if scenes is not None else
+                          getattr(project, "scenes", None) or [])
+        source = active_scene if active_scene is not None else (
+            all_scenes[0] if all_scenes else None)
+        self.copy_panel: Optional[ApplySceneSettingsPanel] = None
+        if source is not None:
+            p = ApplySceneSettingsPanel(source, all_scenes, locked=locked,
+                                        voice_name=copy_voice_name
+                                        or self.voice_name)
+            p.applied.connect(self._on_copied)
+            p.undone.connect(self._on_copied)
+            p.close_requested.connect(self.reject)
+            self._mode_stack.addWidget(p)
+            self.copy_panel = p
         self._load_choices()
         self.go_to(0)
+        self.set_mode(MODE_COPY if guided_blocked else mode)
+
+    def _start_choices(self) -> SetupChoices:
+        c = choices_from_project(self._project, self._active_scene)
+        if (not c.configured and not c.narrator_voice_id
+                and self._voice_list):
+            c.narrator_voice_id = self._voice_list[0]["id"]
+        return c
+
+    # ------------------------------------------------------------------
+    # Guided setup / Copy from a scene
+    # ------------------------------------------------------------------
+    @property
+    def mode(self) -> int:
+        return self._mode_stack.currentIndex()
+
+    def _mode_off(self, mode: int) -> str:
+        """Why a mode cannot be used now ("" = it can)."""
+        if mode == MODE_GUIDED:
+            if self._guided_blocked:
+                return self._guided_blocked
+            if self.copy_panel is not None and \
+                    self.copy_panel.snapshot is not None:
+                return ("Undo the copy, or close this window and open it "
+                        "again, to use the guided setup.")
+            return ""
+        if self.copy_panel is None:
+            return "The project has no scenes yet."
+        if self._snapshot is not None:
+            return ("Undo the setup, or close this window and open it "
+                    "again, to copy from a scene.")
+        return ""
+
+    def set_mode(self, mode: int) -> None:
+        if self._mode_off(mode):
+            mode = self.mode
+        if mode != self.mode:
+            self._mode_stack.setCurrentIndex(mode)
+        self._sync_modes()
+
+    def _sync_modes(self) -> None:
+        mode = self.mode
+        self._modes.set_current("copy" if mode == MODE_COPY else "guided")
+        for key, m in (("guided", MODE_GUIDED), ("copy", MODE_COPY)):
+            self._modes.cards[key].setEnabled(not self._mode_off(m))
+        why = self._mode_off(MODE_GUIDED if mode == MODE_COPY
+                             else MODE_COPY)
+        self._mode_note.setText(why)
+        self._mode_note.setVisible(bool(why))
+        self._steps.setVisible(mode == MODE_GUIDED)
+
+    def _on_copied(self, _snapshot: dict) -> None:
+        """Scenes changed on the Copy page: the wizard starts over from
+        the settings they have now."""
+        self._choices = self._start_choices()
+        self._visited = {0}
+        self._load_choices()
+        self.go_to(0)
+        self._sync_modes()
 
     # ------------------------------------------------------------------
     # Step 1 — kind
@@ -271,8 +373,8 @@ class SetupWizardDialog(QDialog):
         v = QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(10)
-        v.addWidget(_muted("This only sets good starting choices for the "
-                           "next steps — you can change all of them."))
+        self._kind_note = _muted("")
+        v.addWidget(self._kind_note)
         self._kind_cards = CardGroup(2)
         for k in KIND_ORDER:
             self._kind_cards.add(ChoiceCard(k, PROJECT_KINDS[k]["label"],
@@ -353,13 +455,17 @@ class SetupWizardDialog(QDialog):
 
     def _fill_voices(self) -> None:
         self._voice_cards.clear()
+        if self._any_configured:
+            self._voice_cards.add(ChoiceCard(
+                KEEP, "Keep each scene's voice",
+                "No scene changes its narrator"))
         for x in self._voice_list:
             dur = x.get("duration") or 0
             note = "{0:.0f} s sample".format(dur) if dur else ""
             self._voice_cards.add(ChoiceCard(
                 x["id"], x["name"], note,
                 self._play_btn(x.get("reference_path", ""))))
-        self._voice_cards.set_current(self._choices.narrator_voice_id)
+        self._voice_cards.set_current(self._voice_key())
         while self._chars_box.count():
             w = self._chars_box.takeAt(0).widget()
             if w is not None:
@@ -376,6 +482,8 @@ class SetupWizardDialog(QDialog):
             h.addWidget(QLabel(ch.name or ch.id), 1)
             combo = QComboBox()
             combo.addItem("Same as narrator", "")
+            if not getattr(ch, "voice_profile_id", None):
+                combo.addItem("No voice yet (keep)", KEEP)
             for x in self._voice_list:
                 combo.addItem(x["name"], x["id"])
             cur = (self._choices.character_voices or {}).get(ch.id, "")
@@ -394,14 +502,30 @@ class SetupWizardDialog(QDialog):
             self._char_combos[ch.id] = combo
 
     def _play_char(self, combo: QComboBox) -> None:
-        vid = combo.currentData() or self._choices.narrator_voice_id
+        vid = combo.currentData()
+        if not vid or vid == KEEP:
+            vid = self._sample_voice()
         x = self._voice(vid)
         if x and x.get("reference_path"):
             self._play(x["reference_path"])
 
     def _on_narrator(self, vid: str) -> None:
-        self._choices.narrator_voice_id = vid
+        self._choices.narrator_voice_id = None if vid == KEEP else vid
         self._samples.clear()
+
+    def _voice_key(self) -> Optional[str]:
+        return self._choices.narrator_voice_id or (
+            KEEP if self._any_configured else None)
+
+    def _reference_scene(self):
+        """The Scene whose current settings stand for "keep"."""
+        scenes = list(getattr(self._project, "scenes", None) or [])
+        return self._active_scene or (scenes[0] if scenes else None)
+
+    def _sample_voice(self) -> str:
+        return (self._choices.narrator_voice_id
+                or getattr(self._reference_scene(), "voice_profile_id", None)
+                or "")
 
     def _on_char_voice(self, cid: str, combo: QComboBox) -> None:
         self._choices.character_voices[cid] = combo.currentData() or ""
@@ -417,6 +541,10 @@ class SetupWizardDialog(QDialog):
         v.addWidget(_muted("How the text is read: pace, expression and "
                            "how freely the model may interpret it."))
         self._style_cards = CardGroup(2)
+        if self._any_configured:
+            self._style_cards.add(ChoiceCard(
+                KEEP, "Keep as it is",
+                "Every scene keeps its own delivery and AI freedom."))
         for k in STYLE_ORDER:
             self._style_cards.add(ChoiceCard(k, READING_STYLES[k]["label"],
                                              READING_STYLES[k]["note"]))
@@ -485,6 +613,12 @@ class SetupWizardDialog(QDialog):
     def _sync_style(self) -> None:
         c = self._choices
         self._style_cards.set_current(c.style)
+        self._fine_btn.setVisible(c.style != KEEP)
+        self._fine_box.setVisible(c.style != KEEP
+                                  and self._fine_btn.isChecked())
+        if c.style == KEEP:
+            self._style_custom.setText("")
+            return
         vals = style_values(c)
         st = READING_STYLES.get(c.style, READING_STYLES["calm"])
         boxes = ((self._f_speed, vals["speed"]), (self._f_pitch,
@@ -562,14 +696,15 @@ class SetupWizardDialog(QDialog):
         return "The ship slowly left the foggy harbour."
 
     def _listen_keys(self) -> List[str]:
-        a = self._choices.style if self._choices.style in READING_STYLES \
-            else "calm"
+        a = self._choices.style
+        if a not in READING_STYLES and a != KEEP:
+            a = "calm"
         return [a, NEIGHBOUR.get(a, "calm")]
 
     def _fill_listen(self) -> None:
         self._listen_cards.clear()
         for i, k in enumerate(self._listen_keys()):
-            label = READING_STYLES[k]["label"]
+            label = self._style_label(k)
             if i == 0 and style_is_custom(self._choices):
                 label += " (fine-tuned)"
             btn = QToolButton()
@@ -586,12 +721,20 @@ class SetupWizardDialog(QDialog):
             "The model is not loaded. Load it to hear samples, or skip "
             "this step.")
 
+    @staticmethod
+    def _style_label(key: str) -> str:
+        if key == KEEP:
+            return "Current settings"
+        return READING_STYLES.get(key, {}).get("label", key)
+
     def set_model_loaded(self, loaded: bool) -> None:
         self._model_loaded = bool(loaded)
         if self._step == 3:
             self._fill_listen()
 
     def _values_for(self, key: str) -> Dict[str, Any]:
+        if key == KEEP:
+            return scene_values(self._reference_scene())
         if key == self._choices.style:
             return style_values(self._choices)
         c = copy.deepcopy(self._choices)
@@ -610,16 +753,16 @@ class SetupWizardDialog(QDialog):
         if not text:
             self._listen_status.setText("Type a sentence first.")
             return
-        self._listen_status.setText("Generating the {0} sample…".format(
-            READING_STYLES.get(key, {}).get("label", key)))
+        self._listen_status.setText("Generating the “{0}” sample…".format(
+            self._style_label(key)))
         self.sample_requested.emit(key, text,
-                                   self._choices.narrator_voice_id or "",
+                                   self._sample_voice(),
                                    self._values_for(key))
 
     def sample_ready(self, key: str, path: str) -> None:
         self._samples[key] = path
         self._listen_status.setText("Playing: {0}".format(
-            READING_STYLES.get(key, {}).get("label", key)))
+            self._style_label(key)))
         self._play(path)
 
     def sample_failed(self, key: str, message: str) -> None:
@@ -653,6 +796,10 @@ class SetupWizardDialog(QDialog):
                                          "Tick them in the list"))
         self._scene_cards.selected.connect(self._on_scene_mode)
         v.addWidget(self._scene_cards)
+        self._scene_note = QLabel()
+        self._scene_note.setObjectName("Warn")
+        self._scene_note.setWordWrap(True)
+        v.addWidget(self._scene_note)
         self._table = QTableWidget(0, 3)
         self._table.setHorizontalHeaderLabels(["Scene", "Changes", ""])
         self._table.verticalHeader().setVisible(False)
@@ -679,6 +826,14 @@ class SetupWizardDialog(QDialog):
         c = self._choices
         self._scene_cards.set_current(c.scene_mode)
         plan = plan_setup(self._project, c, self._locked, self.voice_name)
+        note = ""
+        if plan.scenes and not any(r.chosen for r in plan.scenes):
+            note = ("No scene is selected." if c.scene_mode == SCENES_CHOSEN
+                    else "Every scene already has audio, so no scene gets "
+                    "the voice and style. Pick “All scenes” to change "
+                    "them; their audio stays.")
+        self._scene_note.setText(note)
+        self._scene_note.setVisible(bool(note))
         self._table.blockSignals(True)
         self._table.setRowCount(len(plan.scenes))
         for i, r in enumerate(plan.scenes):
@@ -755,6 +910,7 @@ class SetupWizardDialog(QDialog):
         form.addRow("Dynamics", self._dyn)
         form.addRow("", self._dyn_note)
         for c in (self._loud, self._tone, self._dyn):
+            c.addItem("Keep as it is", KEEP)
             c.currentIndexChanged.connect(self._on_sound)
         v.addLayout(form)
         line = QFrame()
@@ -803,11 +959,26 @@ class SetupWizardDialog(QDialog):
         self._tone_note.setText(TONE_PRESETS.get(c.tone, {}).get("note", ""))
         self._dyn_note.setText({k: n for k, _l, _v, n in DYNAMICS_PRESETS}
                                .get(c.dynamics, ""))
+        for note in (self._loud_note, self._tone_note, self._dyn_note):
+            if not note.text():
+                note.setText("Stays as set in Mix & Master.")
         if self._snapshot is None:
-            plan = plan_setup(self._project, c, self._locked,
-                              self.voice_name)
-            self._summary.setText(summary(self._project, c, plan,
-                                          self.voice_name))
+            lines = self.changes()
+            self._summary.setText(
+                "Apply will change:\n" + "\n".join("•  " + x for x in lines)
+                if lines else "Nothing changes: the project keeps its "
+                "current settings.")
+            if self._step == len(STEP_TITLES) - 1:
+                self._next.setText("Apply" if lines else "Close")
+
+    def changes(self) -> List[str]:
+        """What Apply would do now, one line per item."""
+        out = change_lines(self._project, self._choices, self.plan(),
+                           self.voice_name)
+        name = self._name.text().strip()
+        if name and name != getattr(self._project, "name", ""):
+            out.insert(0, "Project name: " + name)
+        return out
 
     # ------------------------------------------------------------------
     # Navigation
@@ -815,7 +986,14 @@ class SetupWizardDialog(QDialog):
     def _load_choices(self) -> None:
         c = self._choices
         self._kind_cards.set_current(c.kind)
-        self._voice_cards.set_current(c.narrator_voice_id)
+        self._kind_note.setText(
+            "This project already has settings, and every step starts from "
+            "them. Nothing changes unless you pick something else; a card "
+            "here picks new choices for the reading style and the sound."
+            if c.configured else
+            "This only sets good starting choices for the next steps — you "
+            "can change all of them.")
+        self._voice_cards.set_current(self._voice_key())
         for cid, combo in self._char_combos.items():
             combo.blockSignals(True)
             combo.setCurrentIndex(max(0, combo.findData(
@@ -840,12 +1018,6 @@ class SetupWizardDialog(QDialog):
         self._step_label.setText("Step {0} of {1}".format(
             step + 1, len(STEP_TITLES)))
         self._title.setText(STEP_TITLES[step])
-        if step == 3:
-            self._fill_listen()
-        elif step == 4:
-            self._fill_scenes()
-        elif step == 5:
-            self._fill_finish()
         last = step == len(STEP_TITLES) - 1
         done = self._snapshot is not None
         self._back.setEnabled(step > 0 and not done)
@@ -853,6 +1025,12 @@ class SetupWizardDialog(QDialog):
         self._next.setText("Close" if done else
                            "Apply" if last else "Next")
         self._close.setVisible(not done)
+        if step == 3:
+            self._fill_listen()
+        elif step == 4:
+            self._fill_scenes()
+        elif step == 5:
+            self._fill_finish()
 
     @property
     def step(self) -> int:
@@ -886,6 +1064,9 @@ class SetupWizardDialog(QDialog):
             self.accept()
             return
         if self._step == len(STEP_TITLES) - 1:
+            if not self.changes():
+                self.accept()              # the button says "Close"
+                return
             self.apply()
             return
         self.go_to(self._step + 1)
@@ -910,17 +1091,18 @@ class SetupWizardDialog(QDialog):
             self._project.name = name
         self._snapshot = snap
         self._summary.setText(line)
-        n = len(snap["changed"])
-        self._result.setText(
-            "Applied: {0} scene{1}, {2} character voice{3}, Mix & Master "
-            "settings.".format(n, "" if n == 1 else "s",
-                               len(snap["characters"]),
-                               "" if len(snap["characters"]) == 1 else "s"))
+        n, k = len(snap["changed"]), len(snap["characters"])
+        done = ["{0} scene{1}".format(n, "" if n == 1 else "s"),
+                "{0} character voice{1}".format(k, "" if k == 1 else "s")]
+        if snap.get("master"):
+            done.append("Mix & Master settings")
+        self._result.setText("Applied: " + ", ".join(done) + ".")
         self._undo_btn.setVisible(True)
         self._batch_btn.setVisible(True)
         for w in (self._loud, self._tone, self._dyn):
             w.setEnabled(False)
         self.go_to(self._step)
+        self._sync_modes()
         self.applied.emit(snap)
         return snap
 
@@ -939,6 +1121,7 @@ class SetupWizardDialog(QDialog):
             w.setEnabled(True)
         self.go_to(self._step)
         self._fill_finish()
+        self._sync_modes()
         self.undone.emit(snap)
 
     @property

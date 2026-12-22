@@ -1,5 +1,6 @@
 """"Master…" on audio that is already assembled (MIX_AND_MASTER_DESIGN.md
-§7; Mix & Master T5).
+§7, 13.21; Mix & Master T5): the "Finished audio" page of the Mix &
+Master window.
 
 Source: a Previous Assemblies entry of the Project (newest first) or any
 audio file. The dialog shows how it will be mastered (rebuilt from the
@@ -15,13 +16,13 @@ from __future__ import annotations
 import copy
 import os
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, Optional
 
 from PySide6.QtCore import QObject, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QProgressBar, QPushButton, QVBoxLayout,
+    QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+    QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from engine.master_file import (
@@ -34,8 +35,7 @@ from engine.mastering import (
     load_user_presets, user_presets_path,
 )
 
-DIALOG_QSS = """
-QDialog#MasterFileDialog { background: #141414; }
+PANEL_QSS = """
 QLabel { color: #E8E8E8; }
 QLabel#Muted { color: #8C8C8C; }
 QLabel#Warn { color: #E0A040; }
@@ -54,21 +54,26 @@ class _Signals(QObject):
     cancelled = Signal()
 
 
-class MasterFileDialog(QDialog):
-    mastered = Signal(dict)            # new Previous Assemblies entry
+class MasterFilePanel(QWidget):
+    # The project it was started for, its new Previous Assemblies entry
+    mastered = Signal(object, dict)
 
-    def __init__(self, project, app_root: str, settings: Dict[str, Any],
-                 loudness_cache: Optional[str] = None,
+    def __init__(self, project, app_root: str,
+                 settings: Callable[[], Dict[str, Any]],
+                 loudness_cache: Callable[[], Optional[str]] = lambda: None,
+                 blocked: Callable[[], str] = lambda: "",
                  entry_id: Optional[str] = None, parent=None):
+        """``settings()``: the project's current master settings;
+        ``blocked()``: why mastering cannot start now ("" = it can)."""
         super().__init__(parent)
-        self.setObjectName("MasterFileDialog")
-        self.setWindowTitle("Master existing audio")
-        self.setStyleSheet(DIALOG_QSS)
-        self.setMinimumWidth(600)
+        self.setObjectName("MasterFilePanel")
+        self.setStyleSheet(PANEL_QSS)
         self._project = project
+        self._run_project = None
         self._app_root = app_root
-        self._settings = copy.deepcopy(settings)
+        self._settings = settings
         self._loud = loudness_cache
+        self._blocked = blocked
         self._file = ""
         self._plan = None
         self._result = None
@@ -82,21 +87,23 @@ class MasterFileDialog(QDialog):
         self._user = load_user_presets(user_presets_path(app_root))
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
+        root.setContentsMargins(4, 8, 4, 4)
         root.setSpacing(10)
+        intro = QLabel("Master a book that is already assembled, or any "
+                       "audio file, with the settings of this window. A "
+                       "new file is written; the source stays.")
+        intro.setObjectName("Muted")
+        intro.setWordWrap(True)
+        root.addWidget(intro)
         form = QFormLayout()
         form.setVerticalSpacing(8)
         self._source = QComboBox()
-        entries = list(getattr(project, "combined_outputs", None) or [])
-        for e in reversed(entries):
-            if isinstance(e, dict) and e.get("output_path"):
-                tag = "  [mastered]" if e.get("mastered_from") else ""
-                self._source.addItem(entry_label(e) + tag, e.get("id", ""))
-        self._source.addItem("Other audio file…", OTHER_FILE)
-        if entry_id:
-            i = self._source.findData(entry_id)
-            if i >= 0:
-                self._source.setCurrentIndex(i)
+        self._source.setMinimumContentsLength(20)
+        self._source.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._source.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                   QSizePolicy.Policy.Fixed)
+        self._fill_sources(entry_id)
         self._source.currentIndexChanged.connect(self._on_source)
         self._browse = QPushButton("Browse\u2026")
         self._browse.clicked.connect(self.browse)
@@ -105,17 +112,10 @@ class MasterFileDialog(QDialog):
         src_row.addWidget(self._browse)
         form.addRow("Source", src_row)
         self._preset = QComboBox()
-        self._preset.addItem("Project settings (Mix & Master)",
-                             PROJECT_SETTINGS)
-        for key in PRESET_ORDER:
-            self._preset.addItem(PRESETS[key]["label"], key)
-        if self._user:
-            self._preset.insertSeparator(self._preset.count())
-            for name in sorted(self._user, key=str.lower):
-                self._preset.addItem("★ " + name, "user:" + name)
+        self._fill_presets()
         form.addRow("Preset", self._preset)
         self._tone = QComboBox()
-        self._tone.addItem("As in Mix & Master", PROJECT_SETTINGS)
+        self._tone.addItem("As on the Master tab", PROJECT_SETTINGS)
         for key in TONE_ORDER:
             self._tone.addItem(TONE_PRESETS[key]["label"], key)
         self._tone.setToolTip("\n".join(
@@ -153,15 +153,12 @@ class MasterFileDialog(QDialog):
         self._open_btn.clicked.connect(self._open_folder)
         row.addWidget(self._open_btn)
         row.addStretch(1)
-        self._close_btn = QPushButton("Close")
-        self._close_btn.clicked.connect(self.reject)
         self._go_btn = QPushButton("Master")
         self._go_btn.setObjectName("PrimaryAction")
-        self._go_btn.setDefault(True)
         self._go_btn.clicked.connect(self.start)
-        row.addWidget(self._close_btn)
         row.addWidget(self._go_btn)
         root.addLayout(row)
+        root.addStretch(1)
         from engine.audiobook_export import ffmpeg_available
         if not ffmpeg_available():
             self._mp3.setEnabled(False)
@@ -169,6 +166,49 @@ class MasterFileDialog(QDialog):
         self._make_plan()
 
     # ------------------------------------------------------------------
+    def _fill_sources(self, keep: Optional[str]) -> None:
+        self._source.blockSignals(True)
+        self._source.clear()
+        entries = list(getattr(self._project, "combined_outputs", None)
+                       or [])
+        for e in reversed(entries):
+            if isinstance(e, dict) and e.get("output_path"):
+                tag = "  [mastered]" if e.get("mastered_from") else ""
+                self._source.addItem(entry_label(e) + tag, e.get("id", ""))
+        self._source.addItem(os.path.basename(self._file) if self._file
+                             else "Other audio file…", OTHER_FILE)
+        i = self._source.findData(keep) if keep else -1
+        self._source.setCurrentIndex(max(0, i))
+        self._source.blockSignals(False)
+
+    def _fill_presets(self) -> None:
+        keep = self._preset.currentData()
+        self._user = load_user_presets(user_presets_path(self._app_root))
+        self._preset.clear()
+        self._preset.addItem("As on the Master tab", PROJECT_SETTINGS)
+        for key in PRESET_ORDER:
+            self._preset.addItem(PRESETS[key]["label"], key)
+        if self._user:
+            self._preset.insertSeparator(self._preset.count())
+            for name in sorted(self._user, key=str.lower):
+                self._preset.addItem("★ " + name, "user:" + name)
+        self._preset.setCurrentIndex(max(0, self._preset.findData(keep)))
+
+    def refresh(self, project=None, entry_id: Optional[str] = None) -> None:
+        """Show the project's assemblies and presets as they are now. A
+        running master keeps its own project and is left alone."""
+        if self.running:
+            return
+        if project is not None and project is not self._project:
+            self._project = project
+            self._file = ""
+            self._bar.setVisible(False)
+            self._open_btn.setVisible(False)
+            self._status.setText("")
+        self._fill_sources(entry_id or self._source.currentData())
+        self._fill_presets()
+        self._make_plan()
+
     def _entry(self, entry_id: str) -> Optional[Dict[str, Any]]:
         for e in getattr(self._project, "combined_outputs", None) or []:
             if isinstance(e, dict) and e.get("id") == entry_id:
@@ -247,7 +287,7 @@ class MasterFileDialog(QDialog):
 
     def chosen_settings(self) -> Dict[str, Any]:
         data = self._preset.currentData() or PROJECT_SETTINGS
-        st = copy.deepcopy(self._settings)
+        st = copy.deepcopy(self._settings())
         if data.startswith("user:"):
             name = data[5:]
             apply_user_preset(st, name, self._user.get(name, {}))
@@ -275,9 +315,16 @@ class MasterFileDialog(QDialog):
     def start(self) -> bool:
         if self.running or self._plan is None:
             return False
+        why = self._blocked()
+        if why:
+            self._status.setObjectName("Warn")
+            self._restyle(self._status)
+            self._status.setText(why)
+            return False
         plan, st = self._plan, self.chosen_settings()
+        self._run_project = self._project
         music, mp3 = self._music.isChecked(), self._mp3.isChecked()
-        root, loud, sig, stop = self._app_root, self._loud, self._sig, \
+        root, loud, sig, stop = self._app_root, self._loud(), self._sig, \
             self._stop
         # A rebuild follows the export's Channels choice.
         from engine.audiobook_export import export_settings
@@ -333,7 +380,6 @@ class MasterFileDialog(QDialog):
             pass
         self._go_btn.clicked.connect(self.cancel if busy else self.start)
         self._go_btn.setEnabled(True)
-        self._close_btn.setEnabled(not busy)
 
     def _on_progress(self, text: str, frac: float) -> None:
         if not self._stop.is_set():
@@ -360,7 +406,8 @@ class MasterFileDialog(QDialog):
         self._status.setText(msg)
         self._open_btn.setVisible(True)
         if res.entry is not None:
-            self.mastered.emit(res.entry)
+            self.mastered.emit(self._run_project, res.entry)
+            self.refresh(entry_id=self._source.currentData())
 
     def _on_failed(self, message: str) -> None:
         self._set_busy(False)
@@ -380,19 +427,6 @@ class MasterFileDialog(QDialog):
         if self._result is not None:
             QDesktopServices.openUrl(QUrl.fromLocalFile(
                 os.path.dirname(self._result.path)))
-
-    def reject(self) -> None:
-        if self.running:
-            self.cancel()
-            return
-        super().reject()
-
-    def closeEvent(self, event) -> None:
-        if self.running:
-            self.cancel()
-            event.ignore()
-            return
-        super().closeEvent(event)
 
     def wait(self, timeout: float = 120.0) -> bool:
         if self._thread is not None:

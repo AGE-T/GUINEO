@@ -157,12 +157,11 @@ class TestDialog(_Qt):
 
     def dialog(self, locked=None):
         from ui.panels.apply_scene_settings_dialog import (
-            ApplySceneSettingsDialog,
+            ApplySceneSettingsPanel,
         )
         src, scenes = _book()
-        d = ApplySceneSettingsDialog(src, scenes, locked=locked,
-                                     voice_name=str.upper,
-                                     project_name="Könyv")
+        d = ApplySceneSettingsPanel(src, scenes, locked=locked,
+                                    voice_name=str.upper)
         return d, src, scenes
 
     def test_defaults_and_selection(self):
@@ -205,6 +204,14 @@ class TestDialog(_Qt):
         self.assertEqual([k for k, _s in got], ["applied", "undone"])
         self.assertTrue(d._apply_btn.isVisibleTo(d))
 
+    def test_another_scene_can_be_the_source(self):
+        d, src, scenes = self.dialog()
+        other = next(s for s in scenes if s is not src)
+        d._source_combo.setCurrentIndex(d._scenes.index(other))
+        ids = [p.scene_id for p in d.plans()]
+        self.assertNotIn(other.id, ids)
+        self.assertIn(src.id, ids)
+
 
 class TestMainWindow(_Qt):
 
@@ -229,18 +236,21 @@ class TestMainWindow(_Qt):
 
     def test_menu_and_right_panel_open_the_dialog(self):
         win, project = self.window()
-        act = win._menu_bar.get_action("apply_scene_settings")
-        self.assertIsNotNone(act)
+        # One window, one menu entry (2026-12-22).
+        self.assertIsNone(win._menu_bar.get_action("apply_scene_settings"))
+        self.assertIsNotNone(win._menu_bar.get_action("setup_wizard"))
         texts = [a.text() for a in
                  win._top_nav._nav_buttons["Project"].menu().actions()] \
             if hasattr(win, "_top_nav") else []
         if texts:
-            self.assertIn("Apply Settings to Scenes…", texts)
+            self.assertIn("Project Setup…", texts)
         win._control_panel.apply_to_scenes_requested.emit()
-        dlg = win._apply_settings_dialog
+        win_dlg = win._setup_wizard
+        self.assertEqual(win_dlg.mode, 1)
+        dlg = win_dlg.copy_panel
         self.assertIs(dlg._source, win._active_scene)
         self.assertEqual(len(dlg.plans()), 2)
-        dlg.close()
+        win_dlg.reject()
         self.close(win)
 
     def test_apply_saves_and_marks(self):
@@ -251,7 +261,8 @@ class TestMainWindow(_Qt):
         win._active_scene.parameters = GenerationParameters(temperature=0.7)
         win._control_panel.set_parameters(win._active_scene.parameters)
         win._on_apply_scene_settings()
-        dlg = win._apply_settings_dialog
+        win_dlg = win._setup_wizard
+        dlg = win_dlg.copy_panel
         self.saved.clear()
         dlg.apply()
         self.assertEqual(target.parameters.temperature, 0.7)
@@ -263,15 +274,28 @@ class TestMainWindow(_Qt):
         dlg.undo()
         self.assertIsNone(target.parameters)
         self.assertEqual(len(self.saved), 2)
-        dlg.close()
+        win_dlg.reject()
+        self.close(win)
+
+    def test_copy_onto_the_open_scene_reloads_it(self):
+        win, project = self.window()
+        other = next(s for s in project.scenes if s is not win._active_scene)
+        other.parameters = GenerationParameters(temperature=0.6)
+        win._on_apply_scene_settings()
+        dlg = win._setup_wizard.copy_panel
+        dlg._source_combo.setCurrentIndex(dlg._scenes.index(other))
+        dlg.apply()
+        win._save_current_scene_state()     # must not write the old one back
+        self.assertEqual(win._active_scene.parameters.temperature, 0.6)
+        win._setup_wizard.reject()
         self.close(win)
 
     def test_blocked_while_the_chain_runs(self):
         win, _project = self.window()
         win._chain_running = lambda: True
-        win._apply_settings_dialog = None
+        win._setup_wizard = None
         win._on_apply_scene_settings()
-        self.assertIsNone(win._apply_settings_dialog)
+        self.assertIsNone(win._setup_wizard)
         self.close(win)
 
 

@@ -151,6 +151,80 @@ class TestApply(unittest.TestCase):
         self.assertNotIn("setup", Project(name="x").to_dict())
 
 
+def _configured():
+    """Every Scene has audio and its own settings (the FUZES case)."""
+    p = _project()
+    for i, s in enumerate(p.scenes):
+        s.voice_profile_id = ["dori", "anna", "old"][i]
+        s.parameters = GenerationParameters(temperature=0.7 + i / 10)
+        s.audio_assets = [{"path": "x.wav",
+                           "generated_at": "20261201_100000"}]
+    p.mix = {"master": {"preset": "podcast", "dramatic_range": 0.44,
+                        "user_preset": "Mine"}}
+    return p
+
+
+class TestAlreadyConfigured(unittest.TestCase):
+    """2026-12-22: the wizard on Scenes that were set up earlier."""
+
+    def _dump(self, p):
+        d = p.to_dict()
+        d.pop("setup", None)
+        return json.dumps(d, sort_keys=True, default=str)
+
+    def test_untouched_choices_change_nothing(self):
+        p = _configured()
+        before = self._dump(p)
+        c = PS.choices_from_project(p)
+        self.assertTrue(c.configured)
+        self.assertEqual((c.kind, c.style, c.narrator_voice_id,
+                          c.loudness, c.dynamics, c.scene_mode),
+                         ("", PS.KEEP, None, PS.KEEP, PS.KEEP,
+                          PS.SCENES_ALL))
+        plan = PS.plan_setup(p, c)
+        self.assertEqual(PS.change_lines(p, c, plan), [])
+        snap = PS.apply_setup(p, c)
+        self.assertEqual((snap["changed"], snap["characters"],
+                          snap["master"]), ([], {}, []))
+        self.assertEqual(self._dump(p), before)
+
+    def test_only_the_picked_value_changes(self):
+        p = _configured()
+        c = PS.choices_from_project(p)
+        c.tone = "warm"
+        PS.apply_setup(p, c)
+        m = master_settings(p)
+        self.assertEqual((m["preset"], m["dramatic_range"],
+                          match_tone(m["eq"])), ("podcast", 0.44, "warm"))
+        c = PS.choices_from_project(p)
+        c.style = "bedtime"
+        lines = PS.change_lines(p, c, PS.plan_setup(p, c))
+        self.assertIn("3 scenes", lines[0])
+        self.assertIn("finished audio", lines[1])
+        PS.apply_setup(p, c)
+        self.assertEqual([s.voice_profile_id for s in p.scenes],
+                         ["dori", "anna", "old"])
+        self.assertEqual({s.speed for s in p.scenes}, {"Slow"})
+
+    def test_a_shared_style_and_voice_are_recognised(self):
+        p = _project()
+        c = PS.choices_for_kind("story")
+        c.narrator_voice_id = "dori"
+        PS.apply_setup(p, c)
+        c = PS.choices_from_project(p)
+        self.assertEqual((c.kind, c.style, c.narrator_voice_id),
+                         ("story", "bedtime", "dori"))
+        self.assertEqual(PS.change_lines(p, c, PS.plan_setup(p, c)), [])
+
+    def test_summary_text_with_kept_values(self):
+        p = _configured()
+        c = PS.choices_from_project(p)
+        PS.apply_setup(p, c)
+        text = PS.project_summary(p)
+        self.assertIn("each scene's own voice", text)
+        self.assertIn("own loudness", text)
+
+
 class _Qt(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -196,6 +270,47 @@ class TestDialog(_Qt):
         dlg.undo()
         self.assertEqual(len(undone), 1)
         self.assertIsNone(p.scenes[0].voice_profile_id)
+
+    def test_configured_project_walks_through_without_a_change(self):
+        p = _configured()
+        before = json.dumps(p.to_dict(), sort_keys=True, default=str)
+        dlg = self.dialog(p, active_scene=p.scenes[0], model_loaded=True)
+        self.assertIsNone(next((c for c in dlg._kind_cards.cards.values()
+                                if c.property("selected")), None))
+        for _ in range(5):
+            dlg.next()
+        self.assertIn("Nothing changes", dlg._summary.text())
+        self.assertEqual(dlg._next.text(), "Close")
+        asked = []
+        dlg.sample_requested.connect(lambda *a: asked.append(a))
+        dlg.listen(PS.KEEP)                  # the scene's own settings
+        self.assertEqual((asked[0][2], asked[0][3]["temperature"]),
+                         ("dori", 0.7))
+        dlg.next()
+        self.assertIsNone(dlg.snapshot)
+        self.assertEqual(json.dumps(p.to_dict(), sort_keys=True,
+                                    default=str), before)
+
+    def test_one_window_two_modes(self):
+        p = _configured()
+        dlg = self.dialog(p, active_scene=p.scenes[0])
+        self.assertEqual(dlg.mode, 0)
+        dlg._modes._on_click("copy")
+        self.assertEqual(dlg.mode, 1)
+        dlg.copy_panel.apply()
+        dlg.set_mode(0)                      # not while a copy is applied
+        self.assertEqual(dlg.mode, 1)
+        dlg.copy_panel.undo()
+        dlg.set_mode(0)
+        self.assertEqual(dlg.mode, 0)
+        dlg._style_cards._on_click("calm")
+        dlg.go_to(5)
+        dlg.apply()
+        dlg.set_mode(1)
+        self.assertEqual(dlg.mode, 0)
+        dlg.undo()
+        dlg.set_mode(1)
+        self.assertEqual(dlg.mode, 1)
 
     def test_fine_tune_is_folded_and_marks_custom(self):
         dlg = self.dialog()
@@ -285,15 +400,18 @@ class TestMainWindow(_Qt):
         self.assertEqual(list(scene.audio_assets or []), before)
         self.close(win)
 
-    def test_refused_while_generating(self):
+    def test_only_copy_while_generating(self):
         win, project = self.window()
         from unittest import mock
         with mock.patch.object(type(win._engine), "is_generating",
                                new_callable=mock.PropertyMock,
-                               return_value=True), \
-                mock.patch("ui.main_window.QMessageBox.information") as m:
-            self.assertIsNone(win._on_setup_wizard())
-            m.assert_called_once()
+                               return_value=True):
+            dlg = win._on_setup_wizard()
+        self.assertEqual(dlg.mode, 1)
+        dlg.set_mode(0)
+        self.assertEqual(dlg.mode, 1)
+        self.assertIn("being generated", dlg._mode_note.text())
+        dlg.reject()
         self.close(win)
 
 

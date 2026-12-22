@@ -160,8 +160,9 @@ PYTORCH_CUDA_INDICES = [
     (13, 0, "cu130", "CUDA 13.0"),
     (12, 8, "cu128", "CUDA 12.8"),
     (12, 6, "cu126", "CUDA 12.6"),
-    (12, 4, "cu124", "CUDA 12.4"),
-    (12, 1, "cu121", "CUDA 12.1"),
+    # No cu124 / cu121 (audit H5): those indices stop at torch 2.6 / 2.5,
+    # below TORCH_MIN_VERSION, so the install failed on every start. A
+    # CUDA 12.1-12.5 driver runs the cu118 wheel (torch 2.7.1).
     (11, 8, "cu118", "CUDA 11.8"),
 ]
 PYTORCH_INDEX_URL_BASE = "https://download.pytorch.org/whl/"
@@ -1167,9 +1168,29 @@ def start_application(logger):
     env = dict(os.environ)
     # Detach the GUI so it survives the bootstrap process exiting.
     kwargs = dict(env=env)
-    if not is_windows():
+    if is_windows():
+        # Audit H13: with the launcher's console, closing that window
+        # killed the app and its unsaved work. A windowless console of its
+        # own (not DETACHED_PROCESS) also keeps FFmpeg from flashing one.
+        kwargs["creationflags"] = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200))
+    else:
         kwargs["start_new_session"] = True
-    subprocess.Popen([get_venv_python(), APP_ENTRY], **kwargs)
+    # What the console showed (early errors, native crashes) goes to a file.
+    out = None
+    try:
+        out = open(os.path.join(APP_ROOT, "logs", "startup.log"), "w",
+                   encoding="utf-8", errors="replace")
+        kwargs.update(stdin=subprocess.DEVNULL, stdout=out,
+                      stderr=subprocess.STDOUT)
+    except OSError as exc:
+        logger.warning("No startup.log: %s", exc)
+    try:
+        subprocess.Popen([get_venv_python(), APP_ENTRY], **kwargs)
+    finally:
+        if out is not None:
+            out.close()
     logger.info("%s launched.", APP_NAME)
 
 
