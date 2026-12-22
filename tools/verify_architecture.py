@@ -90,6 +90,7 @@ UI_ALLOWED_ENGINE_IMPORTS: Set[str] = {
     "engine.eq",                    # pure master EQ (Mix T5)
     "engine.master_file",           # Master… on assembled files (Mix T5)
     "engine.mix_window_preview",    # windowed Mixed playback (Mix 13.19)
+    "engine.chapter_renders",       # Render all: finished chapters (Mix 13.20)
     "engine.project_setup",         # pure setup wizard presets / apply
     "engine.pronunciation",         # pure pronunciation dictionary
     "engine.text_check",            # pure text check before generation

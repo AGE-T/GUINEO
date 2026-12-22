@@ -163,7 +163,12 @@ class WindowSource:
                  track: Optional[Dict[str, Any]], app_root: str,
                  master: Optional[Dict[str, Any]], segs=None,
                  channels: int = 1, cache_dir: Optional[str] = None,
-                 keep: int = 8, segs_fn: Optional[Callable] = None):
+                 keep: int = 8, segs_fn: Optional[Callable] = None,
+                 rendered_fn: Optional[Callable] = None):
+        # rendered_fn(segs) -> the finished chapter's file ("Render all")
+        # or None; when it is up to date the windows are read from it.
+        self._rendered_fn = rendered_fn
+        self.rendered_path: Optional[str] = None
         self._segs_fn = segs_fn          # voice balance, worked out lazily
         self.speech_path = speech_path
         self.duration_s = max(0.0, float(speech_s))
@@ -187,6 +192,28 @@ class WindowSource:
         fn, self._segs_fn = self._segs_fn, None
         if fn is not None:
             self.segs = fn()
+        fn, self._rendered_fn = self._rendered_fn, None
+        if fn is not None:
+            self.rendered_path = fn(self.segs)
+
+    def _read_rendered(self, i0: int, i1: int) -> Optional[np.ndarray]:
+        """The window from the finished chapter; None: render it live."""
+        try:
+            import soundfile as sf
+            with sf.SoundFile(self.rendered_path) as f:
+                if f.samplerate != SR:
+                    raise ValueError("another sample rate")
+                f.seek(min(i0, f.frames))
+                y = f.read(i1 - i0, dtype="float32", always_2d=True)
+        except Exception:                    # noqa: BLE001
+            self.rendered_path = None
+            return None
+        if len(y) < i1 - i0:
+            y = np.concatenate([y, np.zeros((i1 - i0 - len(y), y.shape[1]),
+                                            np.float32)])
+        if self.channels == 1:
+            return y.mean(axis=1) if y.shape[1] > 1 else y[:, 0]
+        return y if y.shape[1] == 2 else np.repeat(y, 2, axis=1)
 
     def gain_db(self) -> float:
         """The master gain: from the cached exact voice level; the first
@@ -230,6 +257,10 @@ class WindowSource:
         i1 = min(self.total_samples, int(round((t + dur) * SR)))
         if i1 <= i0:
             return np.zeros((0, 2) if self.channels == 2 else 0, np.float32)
+        if self.rendered_path:
+            y = self._read_rendered(i0, i1)
+            if y is not None:
+                return y
         ctx = min(CONTEXT_S, t)
         start = t - ctx
         span = min(dur + ctx + LOOKAHEAD_S, self.duration_s - start)

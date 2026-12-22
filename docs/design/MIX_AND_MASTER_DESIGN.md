@@ -774,7 +774,7 @@ szokások_a_konyv" (8:12:18 total).
 
 Screenshot: `MIX_FIX_music_menus.png`. Tests: `tests/test_mix_fixes_1218.py`.
 
-### 13.19 Request (user, 2026-12-18): listen without full renders — recorded, not started
+### 13.19 Request (user, 2026-12-18): listen without full renders — done, see 13.20
 
 User's words (summary): in Mix & Master the user wants to listen to the
 material after any change WITHOUT waiting for a long render. Could a
@@ -804,3 +804,34 @@ Notes for the design (not decided):
   the time is file reading and Python glue. Window rendering + caching
   + several CPU chunks in parallel may give most of the gain first; GPU
   as an option to measure after that.
+
+### 13.20 Render all (2026-12-22)
+
+13.19's first half (listen without a full render) was the windowed
+playback (`engine/mix_window_preview.py`, 2026-12-18). This is the second.
+
+- **Render all** (toolbar, next to Export) runs every chapter that is not
+  up to date through the export chain in the background (up to 4 at once)
+  and keeps it: 24-bit FLAC + JSON in `projects/<id>/cache/renders`
+  (`engine/chapter_renders.py`). The button becomes **Stop render**;
+  finished chapters are kept and the next run goes on from there. The
+  footer shows "Rendering… n / m" and later "n of m chapters rendered".
+- It renders for the export settings last used (profile → codec margin
+  on the ceiling, sample rate, channels). Changing between lossy profiles
+  keeps the renders; ACX (44.1 kHz) or WAV needs its own.
+- **Export** reads the up-to-date chapters and renders only the rest. It
+  never writes to the store. ACX room tone is added at export.
+- **Mixed playback** reads its windows from an up-to-date chapter (48 kHz
+  profiles), otherwise renders them live as before.
+- **What makes a chapter outdated:** speech file, music track or music
+  files, master settings, length, sample rate, channels, or a
+  voice-balance gain that moved by more than 0.1 dB. The tolerance is
+  needed because the voice levels are book-wide medians: without it one
+  re-recorded chapter would outdate the whole book.
+- Export is refused while Render all runs (both use up to 4 chapters'
+  worth of memory). Rendering goes on when the window is closed; it stops
+  when another project is opened or the app quits.
+- Scratch files are written without a forced disk sync
+  (`chapter_stream.open_scratch`): on the user's disk the sync took about
+  half of the render time, in exports too.
+- GPU: not used. Not measured.

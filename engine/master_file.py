@@ -412,7 +412,7 @@ def _file_channels(path: str) -> int:
 
 
 def _write_whole(path, tmp, sr, eq, gain_db, ceiling, say, stop, total,
-                 f0, f1, nch=1, subtype="PCM_24"):
+                 f0, f1, nch=1, subtype="PCM_24", opener=None):
     """EQ + gain + limiter, chunk by chunk with context on both sides of
     each join; returns (meters after, max gain reduction)."""
     import soundfile as sf
@@ -446,8 +446,8 @@ def _write_whole(path, tmp, sr, eq, gain_db, ceiling, say, stop, total,
         prev_tail = cur[-hist:]
         return out
 
-    with sf.SoundFile(tmp, "w", samplerate=sr, channels=nch,
-                      subtype=subtype, format="WAV") as f:
+    with (opener or sf.SoundFile)(tmp, "w", samplerate=sr, channels=nch,
+                                  subtype=subtype, format="WAV") as f:
         for x in it:
             if stop():
                 raise MasterCancelled()

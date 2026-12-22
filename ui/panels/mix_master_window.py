@@ -22,7 +22,7 @@ import os
 import threading
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
     QFormLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
@@ -106,6 +106,10 @@ class _PeakSignals(QObject):
     analysed = Signal(str, object, object, object)  # scene, parts, values,
     #                                                 chapter meters
     analysis_progress = Signal(int, int, int)       # gen, done, total
+    # Render all: check generation, {scene_id: up to date} or None
+    render_status = Signal(int, object)
+    render_progress = Signal(int, int, int)         # run, done, total
+    render_done = Signal(int, str, str)             # run, outcome, message
 
 
 class MixMasterWindow(QWidget):
@@ -149,6 +153,22 @@ class MixMasterWindow(QWidget):
         self._sig.rendered.connect(self._on_rendered)
         self._sig.analysed.connect(self._on_analysed)
         self._sig.analysis_progress.connect(self._on_analysis_progress)
+        # Render all (13.20): the chapters kept finished on disk.
+        self._sig.render_status.connect(self._on_render_status)
+        self._sig.render_progress.connect(self._on_render_progress)
+        self._sig.render_done.connect(self._on_render_done)
+        self._render_run = 0
+        self._render_stop: Optional[threading.Event] = None
+        self._render_check_gen = 0
+        self._rendered: dict = {}      # scene_id -> up to date
+        self._analysis_ready = False
+        self._render_check_timer = QTimer(self)
+        self._render_check_timer.setSingleShot(True)
+        self._render_check_timer.setInterval(700)
+        self._render_check_timer.timeout.connect(self._check_renders)
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.stop_render_all)
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(400)
@@ -242,6 +262,14 @@ class MixMasterWindow(QWidget):
         bar.addWidget(self._place_btn)
         bar.addWidget(self._clear_music_btn)
         bar.addSpacing(12)
+        self._render_btn = QPushButton("Render all")
+        self._render_btn.setObjectName("ToolButton")
+        self._render_btn.setToolTip(
+            "Render every chapter in the background and keep it. Export is "
+            "then much faster; after an edit only the changed chapters are "
+            "rendered again.")
+        self._render_btn.clicked.connect(lambda: self.toggle_render_all())
+        bar.addWidget(self._render_btn)
         self._export_btn = QPushButton("Export\u2026")
         self._export_btn.setObjectName("ToolButton")
         self._export_btn.setToolTip(
@@ -409,7 +437,12 @@ class MixMasterWindow(QWidget):
 
         self._summary = QLabel()
         self._summary.setObjectName("Muted")
-        root.addWidget(self._summary)
+        self._render_label = QLabel()
+        self._render_label.setObjectName("Muted")
+        foot = QHBoxLayout()
+        foot.addWidget(self._summary, 1)
+        foot.addWidget(self._render_label)
+        root.addLayout(foot)
 
         self._poll = QTimer(self)
         self._poll.setInterval(100)
@@ -426,7 +459,13 @@ class MixMasterWindow(QWidget):
         return self._tl
 
     def set_project(self, project) -> None:
+        if getattr(project, "id", "") != getattr(self._project, "id", ""):
+            self.stop_render_all()
+            self._render_run += 1       # its last signals are not ours
+            self._render_stop = None
+            self._show_rendering(False)
         self._project = project
+        self._rendered = {}
         self.setWindowTitle("Mix & Master — {0}".format(
             getattr(project, "name", "")))
         self._pause_spin.blockSignals(True)
@@ -480,6 +519,7 @@ class MixMasterWindow(QWidget):
         self._update_inspector(self._tl.selected_index)
         self._load_peaks(layout)
         self.analyse_book()
+        self._update_render_label()
         self._update_position_label()
 
     def _load_peaks(self, layout: TimelineLayout) -> None:
@@ -659,6 +699,19 @@ class MixMasterWindow(QWidget):
         root, sig = self._app_root, self._sig
         from engine.audiobook_export import export_settings
         mode = export_settings(self._project).get("channels", "auto")
+        book, opts, store = self._render_inputs()
+
+        def rendered_fn(segs):
+            from engine import audiobook_export as X
+            from engine.chapter_renders import render_key
+            mine = next((c for c in book if c.scene.id == ch.scene_id), None)
+            if mine is None or opts.profile == X.PROFILE_ACX:
+                return None            # ACX is kept at 44.1 kHz: play live
+            o = X.resolved_options(opts, book, root)
+            hit = store.find(ch.scene_id, render_key(
+                mine.speech_path, mine.duration_s, track, root,
+                X.EXPORT_SR, o.master, o.n_channels), segs)
+            return hit[0] if hit else None
 
         def segs_fn():
             if not settings.get("voice_balance"):
@@ -679,7 +732,8 @@ class MixMasterWindow(QWidget):
         return WindowSource(ch.audio_path, ch.duration_s, track, root,
                             settings, channels=resolve_channels(
                                 mode, [track], root),
-                            cache_dir=loud_cache, segs_fn=segs_fn)
+                            cache_dir=loud_cache, segs_fn=segs_fn,
+                            rendered_fn=rendered_fn)
 
     def _start_window_player(self, ch, offset: float) -> None:
         from engine.mix_window_preview import WindowPlayer
@@ -1179,6 +1233,7 @@ class MixMasterWindow(QWidget):
 
     def _music_edited(self, scene_id: str) -> None:
         """A music change: redraw, restart a mixed playback, save soon."""
+        self._renders_changed()
         self._tl.set_music({getattr(s, "id", ""): getattr(
             s, "music_track", None) or {} for s in self._scenes()})
         self._fingerprint = self._make_fingerprint(self._scenes())
@@ -1202,6 +1257,156 @@ class MixMasterWindow(QWidget):
             self.play_from(self._tl.playhead)
 
     # ------------------------------------------------------------------
+    # Render all (13.20)
+    # ------------------------------------------------------------------
+    @property
+    def rendering_all(self) -> bool:
+        return self._render_stop is not None
+
+    def _render_inputs(self):
+        """(chapters, export options, store) as the export would use them
+        now; the chapters are a snapshot (safe in a thread)."""
+        from engine.audiobook_export import (
+            ExportOptions, chapters_from_layout, export_settings,
+        )
+        from engine.chapter_renders import (
+            RenderStore, project_render_dir, snapshot,
+        )
+        chapters, _skipped = chapters_from_layout(self._tl.timeline,
+                                                  self._scenes())
+        st = export_settings(self._project)
+        opts = ExportOptions(profile=st["profile"],
+                             single_format=st["single_format"],
+                             channels=st["channels"],
+                             master=self.master_settings())
+        return snapshot(chapters), opts, RenderStore(
+            project_render_dir(self._app_root, self._project))
+
+    def toggle_render_all(self) -> None:
+        if self.rendering_all:
+            self.stop_render_all()
+            self._render_btn.setEnabled(False)
+            self._render_label.setText("Stopping\u2026")
+        else:
+            self.render_all()
+
+    def render_all(self) -> bool:
+        """Render every chapter that is not up to date, in the
+        background; playback and editing go on."""
+        if self.rendering_all:
+            return False
+        self._flush_music_changes()
+        self.refresh()                 # a combine since the last look
+        chapters, opts, store = self._render_inputs()
+        if not chapters:
+            QMessageBox.information(self, "Render all",
+                                    "No chapter has audio to render.")
+            return False
+        from engine.audiobook_export import ExportCancelled
+        from engine.chapter_renders import render_all
+        self._render_run += 1
+        run, stop = self._render_run, threading.Event()
+        self._render_stop = stop
+        self._render_check_gen += 1    # a running check is outdated
+        root, sig = self._app_root, self._sig
+        cache = project_loudness_dir(self._app_root, self._project)
+        self._show_rendering(True)
+        self._render_label.setText("Render all: measuring voices\u2026")
+
+        def work():
+            outcome, message = "done", ""
+            try:
+                render_all(chapters, opts, root, store, cache,
+                           lambda d, n, _s: sig.render_progress.emit(
+                               run, d, n), stop.is_set)
+            except ExportCancelled:
+                outcome = "stopped"
+            except Exception as exc:         # noqa: BLE001
+                outcome, message = "failed", str(exc) or type(exc).__name__
+            try:
+                sig.render_done.emit(run, outcome, message)
+            except RuntimeError:             # the window is gone
+                pass
+
+        threading.Thread(target=work, name="render-all", daemon=True).start()
+        return True
+
+    def stop_render_all(self) -> None:
+        if self._render_stop is not None:
+            self._render_stop.set()
+
+    def _show_rendering(self, on: bool) -> None:
+        self._render_btn.setText("Stop render" if on else "Render all")
+        self._render_btn.setEnabled(True)
+
+    def _on_render_progress(self, run: int, done: int, total: int) -> None:
+        if run != self._render_run or self._render_stop is None or \
+                self._render_stop.is_set():
+            return
+        self._render_label.setText(
+            "Rendering\u2026 {0} / {1} chapters done".format(done, total))
+
+    def _on_render_done(self, run: int, outcome: str, message: str) -> None:
+        if run != self._render_run:
+            return
+        self._render_stop = None
+        self._show_rendering(False)
+        self._render_label.setText("")
+        self._check_renders(force=True)
+        if outcome == "failed":
+            QMessageBox.warning(self, "Render all",
+                                "Could not render all chapters:\n" + message)
+
+    def _renders_changed(self) -> None:
+        """Something that shapes the sound was edited: look again soon."""
+        self._render_check_gen += 1
+        self._render_check_timer.start()
+
+    def _check_renders(self, force: bool = False) -> None:
+        """Which stored chapters are up to date (in the background)."""
+        if self.rendering_all or not (self._analysis_ready or force):
+            return
+        self._render_check_gen += 1
+        gen = self._render_check_gen
+        chapters, opts, store = self._render_inputs()
+        root, sig = self._app_root, self._sig
+        cache = project_loudness_dir(self._app_root, self._project)
+
+        def work():
+            from engine.chapter_renders import rendered_scenes
+            try:
+                res = rendered_scenes(chapters, opts, root, store, cache,
+                                      lambda: gen != self._render_check_gen)
+            except Exception:                # noqa: BLE001
+                res = None                   # outdated or unreadable
+            try:
+                sig.render_status.emit(gen, res)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=work, name="render-check",
+                         daemon=True).start()
+
+    def _on_render_status(self, gen: int, res) -> None:
+        if gen != self._render_check_gen or res is None:
+            return
+        self._rendered = dict(res)
+        self._update_render_label()
+
+    def _update_render_label(self) -> None:
+        if self.rendering_all:
+            return
+        n = len(self._rendered)
+        ok = sum(1 for v in self._rendered.values() if v)
+        if not ok:
+            text = ""
+        elif ok == n:
+            text = "All {0} chapters rendered".format(n)
+        else:
+            text = "{0} of {1} chapters rendered".format(ok, n)
+        self._render_label.setText(text)
+
+    # ------------------------------------------------------------------
     # Master + voice balance (T3)
     # ------------------------------------------------------------------
     def open_export_dialog(self, show: bool = True):
@@ -1210,6 +1415,12 @@ class MixMasterWindow(QWidget):
             chapters_from_layout, export_settings,
         )
         from ui.panels.audiobook_export_dialog import AudiobookExportDialog
+        if self.rendering_all:
+            QMessageBox.information(
+                self, "Export", "Render all is still running.\n\nWait for "
+                "it, or press Stop render first: the finished chapters are "
+                "kept and the export uses them.")
+            return None
         self._flush_music_changes()     # also saves pending master edits
         scenes = self._scenes()
         layout = build_layout(scenes, self._app_root,
@@ -1219,8 +1430,10 @@ class MixMasterWindow(QWidget):
             chapters, skipped, export_settings(self._project),
             self.master_settings(), self._app_root,
             project_loudness_dir(self._app_root, self._project),
-            self._pause_spin.value(), parent=self)
+            self._pause_spin.value(), parent=self,
+            render_store=self._render_inputs()[2])
         dlg.settings_changed.connect(self.export_settings_changed.emit)
+        dlg.settings_changed.connect(lambda _s: self._renders_changed())
         self._export_dialog = dlg
         if show:
             dlg.open()
@@ -1647,6 +1860,7 @@ class MixMasterWindow(QWidget):
     def _master_edited(self) -> None:
         self._master_dirty = True
         self._save_timer.start()
+        self._renders_changed()
         self._reports.clear()           # meters belong to the old settings
         self._update_meters()
         if self._playing_index is not None and self._with_music.isChecked():
@@ -1656,6 +1870,7 @@ class MixMasterWindow(QWidget):
     def analyse_book(self) -> None:
         """Measure every chapter's parts in the background (cached per
         speech file) to fill the voice table."""
+        self._analysis_ready = False
         self._analysis_gen += 1
         gen = self._analysis_gen
         todo = []
@@ -1707,6 +1922,8 @@ class MixMasterWindow(QWidget):
         else:
             text = "{0} chapter(s) measured. Level = median speech " \
                    "loudness of the voice's untagged parts.".format(total)
+            self._analysis_ready = True
+            self._renders_changed()
         self._voices_status.setText(text)
 
     def voice_rows(self) -> dict:

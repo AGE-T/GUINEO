@@ -75,6 +75,8 @@ apply, undo — added 2026-12-15),
 both added 2026-12-15 with Mix & Master T5),
 `engine.mix_window_preview` (Mixed playback in short windows rendered
 ahead of the playhead, no Qt / model access — added 2026-12-18),
+`engine.chapter_renders` (Render all: finished chapters kept on disk,
+no Qt / model access — added 2026-12-22),
 `engine.project_setup` (pure setup wizard: presets, plan, apply, undo —
 added 2026-12-15), `engine.pronunciation` (pure pronunciation
 dictionary) and `engine.text_check` (pure text check before generation —

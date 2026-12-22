@@ -29,7 +29,7 @@ import math
 import os
 import shutil
 import tempfile
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -40,6 +40,19 @@ OVERLAP_S = 0.05            # rendered past each window, then trimmed
 
 def is_long(duration_s: float) -> bool:
     return float(duration_s or 0.0) > LONG_CHAPTER_S
+
+
+def open_scratch(path: str, mode: str = "w", **kw):
+    """A ``SoundFile`` for temporary and cache files. ``SoundFile.close``
+    normally waits until the data is physically on the disk (on a busy
+    disk that took half of the render time); a scratch file does not need
+    it. The file is complete after closing either way."""
+    import soundfile as sf
+
+    class _Scratch(sf.SoundFile):
+        def flush(self):
+            pass
+    return _Scratch(path, mode, **kw)
 
 
 def _never() -> bool:
@@ -57,23 +70,28 @@ def render_master_to_file(speech_path: Optional[str], speech_s: float,
                           speech_segments: Optional[Sequence] = None,
                           channels: int = 1, subtype: str = "PCM_16",
                           chunk_s: float = CHUNK_S,
+                          cancel: Optional[Callable[[], bool]] = None,
                           ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """Render ``speech_s`` seconds of the chapter mix into ``dest`` (WAV,
     ``subtype``), mastered with ``master`` (None: the −1 dBFS safety
     limiter only, as the preview without a master chain).
 
     Returns ``(mix report, master report or None)`` — the same keys as
-    ``render_chapter`` / ``master_finish`` give."""
-    import soundfile as sf
+    ``render_chapter`` / ``master_finish`` give. ``cancel()`` True stops
+    between two windows (``MasterCancelled``)."""
     from engine import loudness as L
     from engine.music_mix import render_chapter
     nch = 2 if channels == 2 else 1
+    stop = cancel or _never
     total = max(0.0, float(speech_s))
     mix_report = {"limiter": False, "clips": 0, "speech_over": False}
 
     def windows():
         t = 0.0
         while t < total - 1e-9:
+            if stop():
+                from engine.master_file import MasterCancelled
+                raise MasterCancelled()
             dur = min(chunk_s, total - t)
             # Rendered a little past the window's end and trimmed: the
             # resampler then sees the next samples, so the join is the
@@ -92,7 +110,7 @@ def render_master_to_file(speech_path: Optional[str], speech_s: float,
             t += dur
 
     if master is None:
-        with sf.SoundFile(dest, "w", samplerate=sr, channels=nch,
+        with open_scratch(dest, "w", samplerate=sr, channels=nch,
                           subtype=subtype, format="WAV") as f:
             for y in windows():
                 f.write(y)
@@ -112,7 +130,7 @@ def render_master_to_file(speech_path: Optional[str], speech_s: float,
         eq_m = (L.StreamMeter(sr, true_peak=False) if eq is not None
                 else before_m)
         ctx = None
-        with sf.SoundFile(raw, "w", samplerate=sr, channels=nch,
+        with open_scratch(raw, "w", samplerate=sr, channels=nch,
                           subtype="FLOAT", format="WAV") as f:
             for y in windows():
                 f.write(y)
@@ -131,16 +149,16 @@ def render_master_to_file(speech_path: Optional[str], speech_s: float,
             if math.isfinite(level):
                 gain_db = float(master.get("target", -18.0)) - level
         after, gr = _write_whole(raw, dest, sr, eq, gain_db, ceiling,
-                                 _quiet, _never, max(1.0, total), 0.0, 1.0,
-                                 nch, subtype=subtype)
+                                 _quiet, stop, max(1.0, total), 0.0, 1.0,
+                                 nch, subtype=subtype, opener=open_scratch)
         if mode is not None and gr > 0:
             moved = after["integrated" if mode == MODE_LUFS else "rms"] - \
                 float(master.get("target"))
             if abs(moved) > 0.5:
                 gain_db -= moved
                 after, gr = _write_whole(raw, dest, sr, eq, gain_db, ceiling,
-                                         _quiet, _never, max(1.0, total),
-                                         0.0, 1.0, nch, subtype=subtype)
+                                         _quiet, stop, max(1.0, total),
+                                         0.0, 1.0, nch, subtype=subtype, opener=open_scratch)
         report["gain_db"] = gain_db
         report["limiter_db"] = gr
         report["after"] = after

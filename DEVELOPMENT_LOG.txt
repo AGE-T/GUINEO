@@ -6181,3 +6181,20 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   ott nincs scipy, tehát a numpy út él. Mérve (venv, 4×60 s szelet):
   1 szál 9,4 s, 4 szál 3,9 s → a könyv renderelése kb. 8 perc, nem 3–4.
 - Ellenőrzés: a 7 kapcsolódó tesztfájl és az 5 verify eszköz zöld.
+
+2026-12-22 — Mix & Master: Render all
+- Új gomb az Export mellett: a háttérben az export láncán át elkészíti
+  az összes fejezetet (egyszerre legfeljebb 4-et), és megőrzi 24 bites
+  FLAC-ként (projects/<id>/cache/renders; engine/chapter_renders.py).
+  Közben „Stop render”; a kész fejezetek megmaradnak, onnan folytatja.
+- Az export és a „Mixed” lejátszás a naprakész fejezeteket használja;
+  módosítás után csak az érintett fejezet készül újra. A hangegyensúly
+  0,1 dB alatti elmozdulása nem számít módosításnak (könyvszintű medián).
+- Az ideiglenes hangfájlok lezárásakor a soundfile megvárta a fizikai
+  lemezre írást; ez a renderidő kb. felét vitte. Ideiglenes és tárolt
+  fájloknál kikapcsolva (open_scratch), az exportnál is.
+- Mérés a valódi könyvön (sztereó, zenés, terhelt gép): 18 perc hang
+  2 szálon 91 → 61 s; export a tárból 18 s; állapot-ellenőrzés 0,1 s;
+  leállítás 2,7 s; a teljes könyv tára kb. 3 GB.
+- Tesztek: tests/test_render_all.py (14); 7 kapcsolódó fájl és az 5
+  verify eszköz zöld. Az egész könyvön végig nem futott.

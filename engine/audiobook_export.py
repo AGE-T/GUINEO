@@ -307,6 +307,7 @@ class SourceCache:
         self._music: Dict[str, str] = {}
         import threading
         self._lock = threading.Lock()      # chapters render in parallel
+        self.store = None                  # finished chapters (Render all)
         os.makedirs(work_dir, exist_ok=True)
 
     def _convert(self, src: str, name: str, channels: int = 1) -> str:
@@ -357,10 +358,49 @@ class SourceCache:
 def render_final(ch: ExportChapter, app_root: str, sr: int,
                  master: Dict[str, Any], segments=None,
                  acx: bool = False, index: int = 0,
-                 sources: Optional[SourceCache] = None, channels: int = 1):
+                 sources: Optional[SourceCache] = None, channels: int = 1,
+                 store=None, cancel: Optional[Callable[[], bool]] = None):
     """The finished chapter (float32; 1-D mono or (n, 2) stereo) and its
-    master report."""
+    master report. ``store`` (``chapter_renders.RenderStore``): a chapter
+    "Render all" finished with these settings is read, not rendered."""
     speech, track = ch.speech_path, _track_for(ch)
+    ready = None
+    if store is not None:
+        from engine.chapter_renders import render_key
+        ready = store.load(ch.scene.id, render_key(
+            speech, ch.duration_s, track, app_root, sr, master, channels),
+            segments)
+    if ready is not None:
+        y, report = ready
+        from engine.mastering import checks
+        report["checks"] = checks(report["after"], master)
+    else:
+        y, report = _render_chain(ch, speech, track, app_root, sr, master,
+                                  segments, index, sources, channels,
+                                  cancel)
+    if acx:
+        head = int(round(ACX_HEAD_S * sr))
+        tail = int(round(ACX_TAIL_S * sr))
+        shape = (lambda k: (k, 2)) if np.ndim(y) == 2 else (lambda k: k)
+        body = np.concatenate([np.zeros(shape(head), np.float32), y,
+                               np.zeros(shape(tail), np.float32)])
+        tone = room_tone(len(body), seed=index)
+        body = body + (tone[:, None] if np.ndim(y) == 2 else tone)
+        y = body.astype(np.float32)
+        from engine.chapter_stream import is_long
+        if is_long(ch.duration_s):
+            from engine.chapter_stream import measure_lean
+            report["after"] = measure_lean(y, sr)
+        else:
+            report["after"] = L.measure(y, sr)
+        from engine.mastering import checks
+        report["checks"] = checks(report["after"], master)
+    return y, report
+
+
+def _render_chain(ch, speech, track, app_root, sr, master, segments, index,
+                  sources, channels, cancel):
+    """Speech + music through the whole chain: (samples, report)."""
     if sources is not None:
         speech = sources.speech(speech, tag=str(index))
         track = sources.track(track, app_root)
@@ -372,7 +412,7 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
             # only the finished chapter is held (one float32 copy).
             y, report = _render_final_chunked(speech, ch.duration_s, track,
                                               app_root, sr, master, segments,
-                                              channels)
+                                              channels, cancel)
         else:
             y, _ = render_chapter(speech, ch.duration_s, track, app_root,
                                   0.0, ch.duration_s, out_sr=sr,
@@ -383,37 +423,23 @@ def render_final(ch: ExportChapter, app_root: str, sr: int,
             sources.release_speech(tag=str(index))
     if not long_chapter:
         y, report = master_finish(y, sr, master)
-    if acx:
-        head = int(round(ACX_HEAD_S * sr))
-        tail = int(round(ACX_TAIL_S * sr))
-        shape = (lambda k: (k, 2)) if np.ndim(y) == 2 else (lambda k: k)
-        body = np.concatenate([np.zeros(shape(head), np.float32), y,
-                               np.zeros(shape(tail), np.float32)])
-        tone = room_tone(len(body), seed=index)
-        body = body + (tone[:, None] if np.ndim(y) == 2 else tone)
-        y = body.astype(np.float32)
-        if long_chapter:
-            from engine.chapter_stream import measure_lean
-            report["after"] = measure_lean(y, sr)
-        else:
-            report["after"] = L.measure(y, sr)
-        from engine.mastering import checks
-        report["checks"] = checks(report["after"], master)
     return y, report
 
 
 def _render_final_chunked(speech, duration_s, track, app_root, sr, master,
-                          segments, channels):
-    import shutil
-    import tempfile
+                          segments, channels, cancel=None):
+    from engine.master_file import MasterCancelled
     from engine.chapter_stream import read_float, render_master_to_file
     work = tempfile.mkdtemp(prefix="ss_final_")
     try:
         out = os.path.join(work, "chapter.wav")
         _mix, report = render_master_to_file(
             speech, duration_s, track, app_root, out, sr, master,
-            speech_segments=segments, channels=channels, subtype="FLOAT")
+            speech_segments=segments, channels=channels, subtype="FLOAT",
+            cancel=cancel)
         return read_float(out), report
+    except MasterCancelled:
+        raise ExportCancelled() from None
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -519,12 +545,30 @@ def write_ffmetadata(path: str, opts: ExportOptions,
 # ---------------------------------------------------------------------------
 # Export
 # ---------------------------------------------------------------------------
+def resolved_options(opts: ExportOptions, chapters: Sequence[ExportChapter],
+                     app_root: str) -> ExportOptions:
+    """``opts`` as they are rendered: the ceiling lowered by the codec
+    margin, the channels worked out."""
+    import copy
+    opts = copy.copy(opts)
+    opts.master = dict(opts.master)
+    margin = codec_margin(opts)
+    if margin:
+        opts.master["ceiling_db"] = float(
+            opts.master.get("ceiling_db", -1.0)) - margin
+    opts.n_channels = opts.n_channels or chapter_channels(
+        chapters, opts.channels, app_root)
+    return opts
+
+
 def export_audiobook(chapters: Sequence[ExportChapter], opts: ExportOptions,
                      app_root: str, loudness_cache: Optional[str] = None,
                      progress: Optional[Callable[[str, float], None]] = None,
                      cancel: Optional[Callable[[], bool]] = None,
-                     folder: Optional[str] = None) -> ExportResult:
+                     folder: Optional[str] = None,
+                     store=None) -> ExportResult:
     """Export ``chapters`` with ``opts``; see the module docstring.
+    ``store``: finished chapters of "Render all" to reuse.
     ``progress(text, fraction)``; ``cancel()`` → True stops it (the
     unfinished folder is removed)."""
     if not chapters:
@@ -546,16 +590,7 @@ def export_audiobook(chapters: Sequence[ExportChapter], opts: ExportOptions,
     try:
         user_ceiling = float(opts.master.get("ceiling_db", -1.0))
         margin = codec_margin(opts)
-        if margin:
-            import copy as _copy
-            opts = _copy.copy(opts)
-            opts.master = dict(opts.master)
-            opts.master["ceiling_db"] = float(
-                opts.master.get("ceiling_db", -1.0)) - margin
-        import copy as _copy2
-        opts = _copy2.copy(opts)
-        opts.n_channels = opts.n_channels or chapter_channels(
-            chapters, opts.channels, app_root)
+        opts = resolved_options(opts, chapters, app_root)
         say("Measuring voices…", 0.0)
         segs = book_segments(chapters, opts.master, loudness_cache, stop)
         runner = {PROFILE_M4B: _export_m4b, PROFILE_ACX: _export_per_chapter,
@@ -564,6 +599,7 @@ def export_audiobook(chapters: Sequence[ExportChapter], opts: ExportOptions,
         sr = ACX_SR if prof == PROFILE_ACX else EXPORT_SR
         sources = SourceCache(os.path.join(folder, ".work"), sr,
                               ffmpeg_available(), opts.n_channels)
+        sources.store = store
         try:
             files, reports = runner(chapters, opts, app_root, segs, folder,
                                     say, stop, sources)
@@ -666,7 +702,9 @@ def _export_per_chapter(chapters, opts, app_root, segs, folder, say, stop,
         y, rep = render_final(ch, app_root, sr, opts.master,
                               segs.get(ch.scene.id), acx=acx, index=i,
                               sources=sources,
-                              channels=opts.n_channels or 1)
+                              channels=opts.n_channels or 1,
+                              store=getattr(sources, "store", None),
+                              cancel=stop)
         if acx and len(y) / sr > ACX_MAX_MINUTES * 60:
             rep.setdefault("checks", []).append(
                 ("Length ≤ 120 min", False,
@@ -756,7 +794,9 @@ def _stream_book(chapters, opts, app_root, segs, write, say, stop, sr,
             raise ExportCancelled()
         return render_final(ch, app_root, sr, opts.master,
                             segs.get(ch.scene.id), index=i,
-                            sources=sources, channels=nch)
+                            sources=sources, channels=nch,
+                            store=getattr(sources, "store", None),
+                            cancel=stop)
 
     for i, (y, rep) in _in_order(chapters, one, stop, say, n):
         ch = chapters[i - 1]

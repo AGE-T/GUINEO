@@ -68,8 +68,9 @@ class AudiobookExportDialog(QDialog):
                  skipped: Sequence[Tuple[str, str]],
                  settings: Dict[str, Any], master: Dict[str, Any],
                  app_root: str, loudness_cache: str,
-                 chapter_pause_s: float, parent=None):
+                 chapter_pause_s: float, parent=None, render_store=None):
         super().__init__(parent)
+        self._render_store = render_store    # finished chapters to reuse
         self.setObjectName("AudiobookExportDialog")
         self.setWindowTitle("Export audiobook")
         self.setStyleSheet(DIALOG_QSS)
@@ -337,7 +338,7 @@ class AudiobookExportDialog(QDialog):
         folder = export_folder(self._app_root, opts.book_title, opts.profile)
         chapters, root, cache = self._chapters, self._app_root, \
             self._loud_cache
-        sig, stop = self._sig, self._stop
+        sig, stop, store = self._sig, self._stop, self._render_store
 
         def work():
             try:
@@ -345,7 +346,7 @@ class AudiobookExportDialog(QDialog):
                     chapters, opts, root, loudness_cache=cache,
                     progress=lambda text, frac: sig.progress.emit(
                         text, float(frac)),
-                    cancel=stop.is_set, folder=folder)
+                    cancel=stop.is_set, folder=folder, store=store)
             except ExportCancelled:
                 sig.cancelled.emit()
                 return
