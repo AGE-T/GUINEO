@@ -154,6 +154,19 @@ GUINEO.** Depending on the build you install, FFmpeg is licensed under the
 LGPL-2.1-or-later or GPL-2.0-or-later (see <https://ffmpeg.org/legal.html>).
 WAV output and all other features work without FFmpeg.
 
+## 12. audio.cpp (optional, installed on request)
+
+| | |
+|---|---|
+| **Component** | audio.cpp 0.9.9 — the native speech engine (`tools/install_native_engine.py`), with ggml and the NVIDIA CUDA runtime |
+| **Author** | ShugoAI LLC and contributors |
+| **License** | Apache License 2.0; ggml: MIT; CUDA runtime DLLs: NVIDIA CUDA EULA |
+| **Source** | <https://github.com/0xShug0/audio.cpp> |
+
+It is downloaded from the official release and not distributed with GUINEO.
+Its model file (`higgs-audio-v3-tts-4b-bf16.gguf`) is a conversion of the
+Higgs Audio v3 weights, so the Boson licence above applies to it unchanged.
+
 ---
 
 ## Trademarks

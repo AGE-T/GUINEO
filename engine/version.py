@@ -158,6 +158,22 @@ def get_model_precision() -> str:
     except Exception:
         return "bfloat16"
 
+def native_engine_installed() -> bool:
+    from engine import native_pin
+    return native_pin.is_installed(_APP_ROOT)
+
+def get_engine_name() -> str:
+    """The speech engine setting and whether the native one is installed."""
+    try:
+        with open(os.path.join(_APP_ROOT, "settings", "settings.json"), "r",
+                  encoding="utf-8") as f:
+            choice = json.load(f).get("performance", {}).get("engine", "auto")
+        return "{0} (native {1})".format(
+            choice, "installed" if native_engine_installed()
+            else "not installed")
+    except Exception:
+        return "auto"
+
 def get_debug_info() -> str:
     lines = [
         "{0} {1}".format(APP_NAME, get_version_string()),
@@ -175,6 +191,7 @@ def get_debug_info() -> str:
         "",
         "Model: {0}".format(get_model_name()),
         "Precision: {0}".format(get_model_precision()),
+        "Engine: {0}".format(get_engine_name()),
         "App Root: {0}".format(_APP_ROOT),
     ]
     return "\n".join(lines)

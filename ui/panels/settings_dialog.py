@@ -257,7 +257,40 @@ class SettingsDialog(QDialog):
         # --- Model Precision (WORKING — read by model_manager.py) ---
         from PySide6.QtWidgets import QButtonGroup, QRadioButton, QGroupBox, QVBoxLayout
 
-        precision_group = QGroupBox("Model Precision")
+        # --- Speech engine (read by model_manager.py at model load) ---
+        from engine.version import native_engine_installed
+        engine_group = QGroupBox("Speech Engine")
+        engine_layout = QVBoxLayout(engine_group)
+        self._engine_group = QButtonGroup(self)
+        self._engine_buttons = {}
+        for key, label, tip in (
+                ("auto", "Automatic (Recommended)",
+                 "The native engine when it is installed and can start,\n"
+                 "otherwise PyTorch."),
+                ("native", "Native, 16-bit (Fast)",
+                 "audio.cpp, written in C++. The same model at the same\n"
+                 "precision, several times faster. NVIDIA GPU only."),
+                ("pytorch", "PyTorch (Original)",
+                 "The original engine. Slower; also runs without an NVIDIA "
+                 "GPU.")):
+            button = QRadioButton(label)
+            button.setToolTip(tip)
+            self._engine_group.addButton(button)
+            engine_layout.addWidget(button)
+            self._engine_buttons[key] = button
+        engine_note = QLabel(
+            ("The native engine is installed."
+             if native_engine_installed() else
+             "The native engine is not installed. To add it, close GUINEO "
+             "and run install_native_engine.bat (9.3 GB download).")
+            + "\nA change takes effect after restarting GUINEO. The same "
+              "seed gives a different take in each engine.")
+        engine_note.setWordWrap(True)
+        engine_note.setStyleSheet("color: %s;" % Palette.TEXT_SECONDARY)
+        engine_layout.addWidget(engine_note)
+        layout.addRow("", engine_group)
+
+        precision_group = QGroupBox("Model Precision (PyTorch engine only)")
         precision_layout = QVBoxLayout(precision_group)
         self._precision_group = QButtonGroup(self)
         self._precision_group.setExclusive(True)
@@ -388,6 +421,9 @@ class SettingsDialog(QDialog):
         self._concat_randomize.setChecked(s.get("audio", "concatenate_randomize", True))
 
         # Performance (P3.16B: _keep_model + _release_tensors removed — dead)
+        self._engine_buttons.get(
+            s.get("performance", "engine", "auto"),
+            self._engine_buttons["auto"]).setChecked(True)
         precision = s.get("performance", "model_precision", "bfloat16")
         if precision == "float16":
             self._precision_fp16.setChecked(True)
@@ -436,6 +472,9 @@ class SettingsDialog(QDialog):
         s.set("audio", "concatenate_randomize", self._concat_randomize.isChecked())
 
         # Performance (P3.16B: keep_model + release_tensors removed — dead)
+        for key, button in self._engine_buttons.items():
+            if button.isChecked():
+                s.set("performance", "engine", key)
         if self._precision_fp16.isChecked():
             s.set("performance", "model_precision", "float16")
         elif self._precision_fp32.isChecked():
@@ -476,7 +515,8 @@ class SettingsDialog(QDialog):
             self._settings.set_section("performance", {
                 "keep_model_loaded": True,
                 "release_tensors_after_generation": True,
-                "model_precision": "bfloat16"})
+                "model_precision": "bfloat16",
+                "engine": "auto"})
             self._settings.set_section("window", {
                 "width": 1400, "height": 900, "sidebar_width": 440,
                 "control_panel_width": 440, "sidebar_collapsed": False,

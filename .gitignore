@@ -71,3 +71,7 @@ settings/presets/*.json
 # are derived - keep both for now.
 
 # --- Build reports are checked in (they're historical records).
+
+# Native engine (tools/install_native_engine.py)
+/native/
+/models/higgs-audio-v3-native/

@@ -27,7 +27,8 @@
 # explicitly requires "transformers >= 5.5" (see research/multimodalart_transformers_port_README.md).
 # We pin to the 5.x series; the 6.x series is excluded until verified against
 # the model's custom code.
-transformers>=5.5.0,<6.0.0
+# 5.40 removes the `past_key_values` argument that the model's own code uses.
+transformers>=5.5.0,<5.40.0
 
 # --- Hugging Face Hub ---
 # Used by bootstrap to download and validate the model and tokenizer

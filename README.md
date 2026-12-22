@@ -144,6 +144,11 @@ The first run performs the entire setup automatically:
 connection) but is **resumable** — if it is interrupted, simply run
 `launch.bat` again. Every subsequent start is fast and needs no internet.
 
+**Optional, much faster generation (NVIDIA):** close GUINEO and run
+`install_native_engine.bat`. It downloads the native C++ engine and its model
+file (9.3 GB more). On an RTX 5070 it was 6–7 times faster than PyTorch. The
+engine is chosen in *Settings → Performance → Speech Engine*.
+
 If `launch.bat` reports that Python was not found, install version 3.11
 from the link above and make sure “Add Python to PATH” is ticked.
 

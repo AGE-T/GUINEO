@@ -151,6 +151,12 @@ Az első futtatás automatikusan elvégzi a teljes beállítást:
 de **folytatható**: ha megszakad, egyszerűen futtasd újra a `launch.bat`-ot.
 Utána minden indítás gyors, és nem kell internet.
 
+**Választható, jóval gyorsabb generálás (NVIDIA):** zárd be a GUINEO-t, és
+futtasd az `install_native_engine.bat` fájlt. Letölti a natív C++ motort és a
+hozzá tartozó modellfájlt (további 9,3 GB). RTX 5070-en 6–7-szer gyorsabb volt
+a PyTorchnál. A motor a *Settings → Performance → Speech Engine* alatt
+választható.
+
 Ha a `launch.bat` nem találja a Pythont, telepítsd a 3.11-es verziót a
 fenti linkről, és ellenőrizd, hogy a „Add Python to PATH" be van-e pipálva.
 

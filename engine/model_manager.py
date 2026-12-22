@@ -35,6 +35,7 @@ import sys
 import threading
 from typing import Optional, Tuple
 
+from engine import native_engine, native_pin
 from engine.logger import get_logger
 from engine.errors import (
     ModelNotLoaded, ModelLoadFailed, CudaUnavailable, TokenizerMissing,
@@ -131,6 +132,7 @@ class ModelManager:
         self._model = None
         self._tokenizer = None
         self._device = None       # "cuda" or "cpu"
+        self._engine = ""         # "native" or "pytorch" once loaded
         self._loading = False
         # P3.29: human-readable load phase ("Loading tokenizer..." etc.),
         # published on ModelStatus.phase so the load dialog can show it.
@@ -203,6 +205,9 @@ class ModelManager:
                         "A model load is already in progress.",
                         "Wait for the current model load to finish.",
                     )
+
+            if use_cuda and self._try_native():
+                return self.status()
 
             # Verify the model path exists (immutable path — no lock).
             if not os.path.isdir(self._model_path):
@@ -320,6 +325,7 @@ class ModelManager:
                 model.eval()
                 with self._state_lock:
                     self._model = model
+                    self._engine = "pytorch"
                     self._loading = False
                     self._phase = ""
                 logger.info("Model loaded (dtype=%s) and moved to %s.",
@@ -341,6 +347,70 @@ class ModelManager:
                 raise ModelLoadFailed(
                     "Failed to load the model: {0}".format(exc),
                 ) from exc
+
+    def _engine_setting(self) -> str:
+        choice = "auto"
+        if self._settings is not None:
+            try:
+                choice = self._settings.get("performance", "engine", "auto")
+            except Exception:
+                pass
+        return choice if choice in native_engine.SETTING_CHOICES else "auto"
+
+    def _try_native(self) -> bool:
+        """Load the native engine (audio.cpp) if it is wanted and there.
+
+        "auto": use it when installed, otherwise (or when it cannot start)
+        go on with PyTorch. "native": a problem is an error, never a silent
+        change of engine. Called with ``_load_lock`` held.
+        """
+        choice = self._engine_setting()
+        if choice == "pytorch":
+            return False
+        app_root = native_engine.app_root_for(self._model_path)
+        problems = native_pin.problems(app_root)
+        if problems:
+            if choice == "auto":
+                logger.info("Native engine not used: %s", "; ".join(problems))
+                return False
+            raise ModelLoadFailed(
+                "The native engine cannot be used: {0}.".format(
+                    "; ".join(problems)),
+                "Run tools\\install_native_engine.py, or choose another "
+                "engine in Settings > Performance.")
+        with self._state_lock:
+            self._loading = True
+            self._phase = "Loading the native engine..."
+        self._emit_status_changed()
+        try:
+            model = native_engine.NativeModel(app_root)
+        except Exception as exc:
+            logger.exception("Native engine failed to start: %s", exc)
+            with self._state_lock:
+                self._loading = False
+                self._phase = ""
+            if choice == "auto":
+                logger.warning("Falling back to the PyTorch engine.")
+                return False
+            raise ModelLoadFailed(
+                "The native engine failed to start: {0}".format(exc),
+                "Choose another engine in Settings > Performance.") from exc
+        with self._state_lock:
+            self._model = model
+            self._tokenizer = "built in"   # audio.cpp tokenizes by itself
+            self._engine = "native"
+            self._device = "cuda"
+            self._loading = False
+            self._phase = ""
+        if self._event_bus is not None:
+            self._event_bus.emit(Event(EventType.MODEL_LOADED, self.status()))
+        return True
+
+    @property
+    def engine_name(self) -> str:
+        """"native" / "pytorch"; empty while nothing is loaded."""
+        with self._state_lock:
+            return self._engine if self._model is not None else ""
 
     def warmup(self) -> None:
         """Run a minimal generation to warm up the model (CUDA kernels).
@@ -386,10 +456,14 @@ class ModelManager:
                 if self._model is None and self._tokenizer is None:
                     return
                 logger.info("Unloading model and tokenizer ...")
+                native = self._model if self._engine == "native" else None
                 self._model = None
                 self._tokenizer = None
                 self._device = None
                 self._phase = ""
+
+            if native is not None:
+                native.close()
 
             # Attempt to free GPU memory. P3.29: only use an
             # ALREADY-imported torch (never import it here — shutdown may
@@ -438,6 +512,18 @@ class ModelManager:
                 phase=self._phase,
                 device=(device or "") if self._model is not None else "",
             )
+
+            native = self._model if self._engine == "native" else None
+
+        if native is not None:
+            status.model_id = native_pin.MODEL_ID
+            status.dtype = "bfloat16"
+            status.cuda_available = True
+            status.gpu_name = native.gpu_name
+            status.gpu_count = 1
+            status.vram_used_mb, status.vram_total_mb = \
+                native_engine.gpu_memory_mb()
+            return status
 
         # NEVER import torch here (see docstring).
         torch = sys.modules.get("torch")

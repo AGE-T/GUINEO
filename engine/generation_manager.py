@@ -136,6 +136,11 @@ class GenerationManager:
         #     reference_text=None, max_new_tokens=2048,
         #     temperature=1.0, top_p=None, top_k=None)
         # Note: 'text' NOT 'prompt'; 'seed' is NOT supported.
+        #
+        # The native engine (engine/native_engine.py) is audio.cpp in a child process: takes the seed and the voice file
+        # as arguments, and torch is not needed in this process.
+        native = getattr(model, "is_native", None) is True
+
         gen_kwargs = {
             "text": prompt_data.final_prompt,
             "tokenizer": tokenizer,
@@ -147,7 +152,9 @@ class GenerationManager:
 
         # Note: the model does not accept a 'seed' parameter.
         # If seed is set, we set it via torch.manual_seed before generation.
-        if params.seed is not None:
+        if params.seed is not None and native:
+            gen_kwargs["seed"] = params.seed
+        elif params.seed is not None:
             try:
                 import torch
                 torch.manual_seed(params.seed)
@@ -182,12 +189,16 @@ class GenerationManager:
                 voice_profile.sample_rate,
             )
 
-            ref_audio, ref_sr = self._load_reference_audio(voice_profile)
-            # _load_reference_audio now RAISES ReferenceAudioMissing on any
-            # failure (missing path, missing file, decode error). If we reach
-            # here, ref_audio is a valid tensor.
-            gen_kwargs["reference_audio"] = ref_audio
-            gen_kwargs["reference_sample_rate"] = ref_sr
+            if native:
+                gen_kwargs["reference_path"] = self._reference_file(
+                    voice_profile)
+            else:
+                # _load_reference_audio RAISES ReferenceAudioMissing on any
+                # failure (missing path, missing file, decode error). If we
+                # reach the next line, ref_audio is a valid tensor.
+                ref_audio, ref_sr = self._load_reference_audio(voice_profile)
+                gen_kwargs["reference_audio"] = ref_audio
+                gen_kwargs["reference_sample_rate"] = ref_sr
             if voice_profile.reference_transcript:
                 gen_kwargs["reference_text"] = voice_profile.reference_transcript
             logger.info("Using voice clone: %s (%s)",
@@ -215,11 +226,14 @@ class GenerationManager:
                     params.top_k, params.max_new_tokens)
 
         try:
-            import torch
             import numpy as np
 
-            with torch.no_grad():
+            if native:
                 wav_tensor = model.generate_speech(**gen_kwargs)
+            else:
+                import torch
+                with torch.no_grad():
+                    wav_tensor = model.generate_speech(**gen_kwargs)
 
             # generate_speech returns a mono 24kHz CPU float32 tensor [L].
             if hasattr(wav_tensor, "cpu"):
@@ -355,45 +369,8 @@ class GenerationManager:
         so that the generation result is a clear failure rather than
         silent generation with the wrong voice character.
         """
+        full_path = self._reference_file(voice_profile)
         ref_path = voice_profile.reference_audio_path
-        if not ref_path:
-            raise ReferenceAudioMissing(
-                "Voice '{0}' has no reference audio path set in its "
-                "profile.".format(voice_profile.name),
-                suggested_action=(
-                    "Open the Voice Library, select '{0}', and import a "
-                    "reference WAV file."
-                ).format(voice_profile.name),
-            )
-
-        # P3.25 (path-consistency fix): resolve the reference audio against
-        # the AUDIO MANAGER's app root (derived from the engine's app root
-        # — outputs_dir's parent), NOT the module-relative directory. With
-        # a non-default Engine(app_root=...) the module-relative join
-        # pointed at the wrong tree and a valid reference looked "missing".
-        # (Defensive: tools may construct GenerationManager without an
-        # audio manager — fall back to the module-relative root then.)
-        audio_mgr = getattr(self, "_audio_manager", None)
-        if audio_mgr is not None and hasattr(audio_mgr, "_get_app_root"):
-            app_root = audio_mgr._get_app_root()
-        else:
-            app_root = os.path.dirname(os.path.dirname(
-                os.path.abspath(__file__)))
-        full_path = os.path.join(app_root, ref_path)
-        if not os.path.isfile(full_path):
-            logger.error(
-                "VOICE RESOLVE: reference audio file MISSING for voice_id=%s "
-                "voice_name=%s expected_path=%s",
-                voice_profile.id, voice_profile.name, full_path,
-            )
-            raise ReferenceAudioMissing(
-                "Voice '{0}' reference audio file is missing from disk: "
-                "{1}".format(voice_profile.name, ref_path),
-                suggested_action=(
-                    "Re-import the reference WAV for voice '{0}', or pick a "
-                    "different voice profile."
-                ).format(voice_profile.name),
-            )
 
         logger.info(
             "VOICE RESOLVE: requested_voice_id=%s resolved_voice_id=%s "
@@ -460,3 +437,47 @@ class GenerationManager:
                     "may be corrupt or in an unsupported format."
                 ).format(voice_profile.name),
             ) from exc
+
+    def _reference_file(self, voice_profile: VoiceProfile) -> str:
+        """Absolute path of the voice's reference audio, or
+        ReferenceAudioMissing."""
+        ref_path = voice_profile.reference_audio_path
+        if not ref_path:
+            raise ReferenceAudioMissing(
+                "Voice '{0}' has no reference audio path set in its "
+                "profile.".format(voice_profile.name),
+                suggested_action=(
+                    "Open the Voice Library, select '{0}', and import a "
+                    "reference WAV file."
+                ).format(voice_profile.name),
+            )
+
+        # P3.25 (path-consistency fix): resolve the reference audio against
+        # the AUDIO MANAGER's app root (derived from the engine's app root
+        # — outputs_dir's parent), NOT the module-relative directory. With
+        # a non-default Engine(app_root=...) the module-relative join
+        # pointed at the wrong tree and a valid reference looked "missing".
+        # (Defensive: tools may construct GenerationManager without an
+        # audio manager — fall back to the module-relative root then.)
+        audio_mgr = getattr(self, "_audio_manager", None)
+        if audio_mgr is not None and hasattr(audio_mgr, "_get_app_root"):
+            app_root = audio_mgr._get_app_root()
+        else:
+            app_root = os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__)))
+        full_path = os.path.join(app_root, ref_path)
+        if not os.path.isfile(full_path):
+            logger.error(
+                "VOICE RESOLVE: reference audio file MISSING for voice_id=%s "
+                "voice_name=%s expected_path=%s",
+                voice_profile.id, voice_profile.name, full_path,
+            )
+            raise ReferenceAudioMissing(
+                "Voice '{0}' reference audio file is missing from disk: "
+                "{1}".format(voice_profile.name, ref_path),
+                suggested_action=(
+                    "Re-import the reference WAV for voice '{0}', or pick a "
+                    "different voice profile."
+                ).format(voice_profile.name),
+            )
+        return full_path

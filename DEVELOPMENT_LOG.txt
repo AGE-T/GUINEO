@@ -6262,3 +6262,18 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   ready” gomb tölti be.
 - Tesztek: tests/test_generation_locks.py (15), a kapcsolódó fájlok, 5
   verify. Valódi modellel nem próbálva.
+
+2026-12-23 — Natív beszédmotor (audio.cpp, C++, CUDA, 16 bit)
+- Mérés: a PyTorch-motor idejének nagy része Python-indítás volt (92 ms/kocka).
+  A natív motor ugyanazzal a modellel, ugyanazon a pontosságon kb. 6-7x
+  gyorsabb (RTF 2,3-2,6 helyett 0,35-0,41).
+- Settings > Performance > Speech Engine: Automatic / Native / PyTorch.
+  Automatic: natív, ha telepítve van és elindul, különben PyTorch.
+- Telepítés: install_native_engine.bat (9,3 GB, SHA-256 ellenőrzés,
+  folytatható). Mappák: native/, models/higgs-audio-v3-native/.
+- Külön folyamatban fut; ha összeomlik, a következő felvételnél újraindul.
+  Napló: logs/native_engine.log.
+- Ugyanaz a seed más felvételt ad, mint PyTorch alatt. A Stop változatlan.
+- transformers felső határ: <5.40 (a modell kódja azzal már nem futna).
+- Tesztek: tests/test_native_engine.py (13), a kapcsolódó fájlok, 5 verify,
+  valódi generálás az Engine-en át.
