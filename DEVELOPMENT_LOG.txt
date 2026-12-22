@@ -6222,3 +6222,16 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   eltérést adnak (szándékosan finom).
 - Tesztek: tests/test_fixes_1222.py (16) és a kapcsolódó fájlok, 5 verify
   eszköz. Valódi generálással és indítóval nem próbálva.
+
+2026-12-22 — Jobb panel: egy nézet, FRIENDLY kivezetve
+- A FRIENDLY/ADVANCED fülek helyett egy görgethető nézet: Project setup,
+  Voice, Emotion, Style, Prosody, Insert at cursor, Generation, Details;
+  a GENERATE alul mindig látszik. Minden értéknek egy vezérlője van, a két
+  fül közti szinkron (és a hibalehetősége) megszűnt.
+- AI freedom: a varázsló táblája + „Recommended” (az alapértelmezés); a
+  nyers értékek a Fine-tune alatt. Az egérgörgő nem ír át mezőt véletlenül.
+- A régi, nem használt ControlPanel osztály törölve.
+- Téma: nyíl a legördülőkön és számmezőkön, pipa a jelölőnégyzetekben
+  (assets/icons/qss), az egész appban.
+- Mix & Master jobb panel: nagyobb térközök, 356 px széles.
+- Tesztek: tests/test_right_panel.py (11), a kapcsolódó fájlok, 5 verify.

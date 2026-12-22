@@ -547,7 +547,7 @@ class TestSingleGeneratePath(_P345AHarness):
         # AdvancedView → GenerationSection, whose _max_tokens spinbox is
         # the REAL user-facing budget control — this is the actual
         # effective-parameter path (no test-only shortcut).
-        spin = self.win._control_panel._advanced._generation._max_tokens
+        spin = self.win._control_panel._controls._generation._max_tokens
         spin.setValue(4096)
         self.assertEqual(
             self.win._control_panel.get_parameters().max_new_tokens, 4096)

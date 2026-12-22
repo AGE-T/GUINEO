@@ -70,7 +70,7 @@ Older release notes: every phase has its full implementation record under
 10. [Characters](#characters)
 11. [Voice Profiles](#voice-profiles)
 12. [Narration Blocks and editor modes](#narration-blocks)
-13. [Control panel — Friendly and Advanced mode](#control-panel)
+13. [Control panel](#control-panel)
 14. [Generating speech](#generating-speech)
 15. [Long Generation](#long-generation)
 16. [Batch Generation — two workflows, one system](#batch-generation-en)
@@ -218,8 +218,8 @@ settings can be restored later.
   bottom.
 - **Centre**: the text editor (Plain Text / Narration Blocks / Preview
   modes) with the waveform transport underneath.
-- **Right panel**: **FRIENDLY** and **ADVANCED** tabs — voice, emotion,
-  style, prosody, sound effects and generation parameters.
+- **Right panel**: voice, emotion, style, prosody, sound effects and
+  generation settings in one view, with **GENERATE** at the bottom.
 - **Top**: the official **GUINEO logo** (white wordmark) in the left
   corner, navigation menus (File, Edit, View, Project, Help),
   undo/redo, save, export and the GENERATE button.
@@ -330,24 +330,20 @@ With **Raw Mode** you own the prompt yourself: tokens are sent literally
 <a id="control-panel"></a>
 ## Control panel
 
-The right panel works in two tabs:
+The right panel is one view, top to bottom:
 
-**FRIENDLY** — simplified control on two sub-tabs:
-
-- **VOICE**: the selected voice, a change button; **EMOTION & STYLE**
-  chips (8 primary emotions and more: Happy, Sad, Anger, Calm, Fear,
-  Whisper, Joy…); **PROSODY**: Pace, Pitch (low/normal/high) and
-  Expression (subtle/natural/animated) segmented controls.
-- **GENERATION**: the **AI Freedom** control with five levels
-  (Strict → Wild: pre-calibrated temperature/top_p/top_k combinations),
-  a seed field, the **ALLOW SFX** toggle, and sound-effect/pause insert
-  buttons.
-
-**ADVANCED** — full expert control: the complete 21-emotion grid, styles
-(Singing / Whispering / Shouting), prosody (five speed levels, pitch,
-delivery), inline pauses, sound effects, generation parameters
-(temperature, top_p, top_k, max_new_tokens, seed, appended silence,
-normalisation, auto-play), reference audio and a live **prompt preview**.
+- **Project setup…** opens the setup wizard for the whole project.
+- **VOICE**: the voice of the Scene; *Browse…* picks one with search and
+  listening. A warning shows when the Scene has no voice.
+- **EMOTION**: Neutral and 8 common emotions, the other 13 under *More
+  emotions*. **STYLE**: Singing / Whispering / Shouting.
+- **PROSODY**: five speed levels, pitch and expression.
+- **INSERT AT CURSOR**: pauses and sound effects; *Use sound effects*
+  switches the effects off without deleting them.
+- **GENERATION**: **AI freedom** (Recommended, Strict → Wild), seed, and
+  automatic playback. The raw values (temperature, top_p, top_k, max
+  tokens, appended silence, normalisation) are under *Fine-tune*.
+- **DETAILS**: reference audio and a live **prompt preview**.
 
 **The token system** (the Token Guide in the Help menu provides a full
 description, in Hungarian): the controls insert `<|category:tag|>` tokens

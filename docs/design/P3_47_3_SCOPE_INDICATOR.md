@@ -3,6 +3,9 @@
 Status: DRAFT — not implemented. Needs the user's approval of this
 document and of the prototype `P3_47_3_scope_prototype.png` first.
 
+> 2026-12-22: the Friendly / Advanced tabs are gone. If this is built, the
+> strip goes under the panel header.
+
 ## 1. Problem (as the code behaves today)
 
 - A Narration Block (`PromptBlock`, `engine/narration_blocks.py`)

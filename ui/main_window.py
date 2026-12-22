@@ -515,11 +515,11 @@ class MainWindow(QMainWindow):
         self._control_panel.voice_changed.connect(self._on_voice_changed)
         self._control_panel.import_voice_requested.connect(self._on_import_voice)
         self._control_panel.create_voice_requested.connect(self._on_create_voice)
-        # P3.43: the Friendly tab's "Change" action opens the LIGHTWEIGHT
+        # P3.43: the voice card's "Browse…" opens the LIGHTWEIGHT
         # picker (selection only) — full management is the explicit
         # "Manage Voice Profiles…" affordance inside the picker.
         self._control_panel.voice_library_requested.connect(self._on_pick_voice)
-        # Phase 1.3 — big purple Generate button at the bottom of the panel.
+        # The Generate button at the bottom of the panel.
         self._control_panel.generate_requested.connect(self._on_generate)
         self._control_panel.apply_to_scenes_requested.connect(
             self._on_apply_scene_settings)
@@ -1484,7 +1484,7 @@ class MainWindow(QMainWindow):
         # another Scene / editor mode) previously swallowed the change
         # into a phantom override (the "global emotion does nothing"
         # defect).
-        # Empty string means the Friendly control was toggled OFF — convert
+        # Empty string means the control was toggled OFF — convert
         # to None so PromptBuilder skips the emotion token (issue #34/#35).
         value = emotion if emotion else None
         block_id = self._block_scope_valid_id()
@@ -1501,7 +1501,7 @@ class MainWindow(QMainWindow):
     def _on_style_changed(self, style: str) -> None:
         # P3.25 (SS-H02): block-scoped edit — see _on_emotion_changed.
         # P3.26: stale-scope validation — see _on_emotion_changed.
-        # Empty string means the Friendly control was toggled OFF — convert
+        # Empty string means the control was toggled OFF — convert
         # to None so PromptBuilder skips the style token (issue #34/#35).
         value = style if style else None
         block_id = self._block_scope_valid_id()
@@ -1551,7 +1551,7 @@ class MainWindow(QMainWindow):
 
         Root cause fixed here (the "ghost emotion" the user could not
         remove): after a block-scoped change (e.g. the user clicked the
-        Friendly "Neutral" pill while a Narration Block was selected),
+        "Neutral" button while a Narration Block was selected),
         the panel widgets kept the RAW widget value (None) as their
         display — while the prompt chain still emitted the inherited
         GLOBAL emotion token for every block. The panel showed "no
@@ -1688,7 +1688,7 @@ class MainWindow(QMainWindow):
             self._status_bar.set_current_voice("None")
             self._control_panel.update_reference_audio(None)
             self._control_panel.set_reference_validation([])
-            # P3.49: "(No voice)" picked → the Friendly warning shows and
+            # P3.49: "(No voice)" picked → the voice warning shows and
             # the Scene row's voice icon turns amber.
             self._control_panel.set_voice_info(None)
             self._refresh_scene_voice_icons()
@@ -1821,7 +1821,7 @@ class MainWindow(QMainWindow):
         self._refresh_sidebar()
 
     def _on_pick_voice(self) -> None:
-        """Friendly tab 'Change' → the LIGHTWEIGHT voice picker (P3.43 §15).
+        """The voice card's 'Browse…' → the LIGHTWEIGHT voice picker (P3.43 §15).
 
         The picker is selection-focused; full management lives behind its
         explicit 'Manage Voice Profiles…' action which opens the unified
@@ -8905,7 +8905,7 @@ class MainWindow(QMainWindow):
             logger.debug("setup summary unavailable", exc_info=True)
 
     def _on_setup_wizard(self):
-        """Project → Project Setup… / FRIENDLY banner / after Book
+        """Project → Project Setup… / right panel / after Book
         Import: the Project setup window on its guided page."""
         return self._open_project_setup()
 

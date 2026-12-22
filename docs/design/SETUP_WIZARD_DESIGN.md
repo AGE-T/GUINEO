@@ -212,3 +212,12 @@ The *Apply Settings to Scenes* table, embedded and preset-first:
   written one by one, only the ones that differ.
 * Before: Scenes with audio were skipped without a word, while the Mix &
   Master settings were overwritten.
+
+## Update 2026-12-22: FRIENDLY is retired
+
+The right panel is one view without tabs (`ui/panels/right_panel.py`,
+`ControlsView`). It keeps the project summary with *Project setup…*, the
+voice card with its warning, and the AI freedom levels (this document's
+`FREEDOM_LEVELS`). Every value has one widget, so the FRIENDLY ↔ ADVANCED
+synchronisation is gone. The raw sampling values are folded under
+*Fine-tune*.

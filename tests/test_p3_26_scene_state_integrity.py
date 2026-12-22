@@ -239,7 +239,7 @@ class _IsolatedHarness:
         process()
 
     def click_emotion(self, name):
-        btn = self.win._control_panel._advanced._emotion_buttons._buttons.get(
+        btn = self.win._control_panel._controls._emotion_buttons._buttons.get(
             name)
         self.assertIsNotNone(btn, "emotion button %r missing" % name)
         btn.click()
@@ -656,7 +656,7 @@ class TestGlobalEmotionPropagation(unittest.TestCase, _IsolatedHarness):
         process()
         self.click_emotion("Enthusiasm")
         # The Right Panel's PROMPT PREVIEW section text:
-        preview_widget = (win._control_panel._advanced._preview._preview)
+        preview_widget = (win._control_panel._controls._preview._preview)
         txt = preview_widget.toPlainText()
         self.assertIn(self._token("Enthusiasm"), txt,
                       "Right Panel preview must show the token")

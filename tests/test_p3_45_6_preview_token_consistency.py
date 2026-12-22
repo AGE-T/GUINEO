@@ -174,8 +174,7 @@ class _WinHarness(unittest.TestCase):
 
     def set_allow_sfx(self, value):
         rp = self.win._control_panel
-        rp._friendly._allow_sfx_btn.setChecked(value)
-        rp._friendly._on_allow_sfx_toggled()   # what a real click triggers
+        rp._controls._sfx._allow_sfx_btn.setChecked(value)
 
     def preview(self):
         ed = self.win._editor

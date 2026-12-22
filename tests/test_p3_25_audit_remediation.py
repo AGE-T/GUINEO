@@ -517,8 +517,7 @@ class TestSSH06AllowSfxEndToEnd(unittest.TestCase, _MWHarness):
 
     def _toggle_off(self):
         rp = self.win._control_panel
-        rp._friendly._allow_sfx_btn.setChecked(False)
-        rp._friendly._on_allow_sfx_toggled()  # what a real click triggers
+        rp._controls._sfx._allow_sfx_btn.setChecked(False)
 
     def test_rightpanel_params_reflect_toggle(self):
         self._toggle_off()
@@ -538,20 +537,11 @@ class TestSSH06AllowSfxEndToEnd(unittest.TestCase, _MWHarness):
         # Explicitly ensure ON — this test must not depend on the state
         # left by test_sfx_token_suppressed_in_prompt (no order deps).
         rp = self.win._control_panel
-        rp._friendly._allow_sfx_btn.setChecked(True)
-        rp._friendly._on_allow_sfx_toggled()
+        rp._controls._sfx._allow_sfx_btn.setChecked(True)
         self.win._editor._raw_mode_cb.setChecked(False)
         self.win._editor.set_text("He laughed {sfx:Laughter:Haha} and left.")
         prompt = self.win._build_prompt()
         self.assertIn("<|sfx:laughter|>", prompt)
-
-    def test_toggle_survives_tab_switch(self):
-        """SS-M01: the advanced→friendly sync must not reset the toggle."""
-        rp = self.win._control_panel
-        self._toggle_off()
-        rp._sync_advanced_to_friendly()
-        self.assertFalse(rp._friendly._allow_sfx,
-                         "toggle was reset by the tab sync (SS-M01)")
 
     def test_generate_long_job_params_forward_allow_sfx(self):
         """SS-M02: BatchJob parameters carry the panel's allow_sfx."""

@@ -11,7 +11,7 @@ Covers the P3.43 implementation contract (§33):
   * The unified Voice Profiles manager (list/detail, keyboard navigation,
     Play, dependency-aware delete, live VOICE_CHANGED refresh)
   * Entry point routing (Tools → Voice Profiles + Ctrl+L, File Import/Export,
-    Advanced Import/Create, Friendly Change → lightweight picker,
+    Advanced Import/Create, voice card Browse → lightweight picker,
     Character "Manage Voice Profiles…")
   * Character / Scene / RightPanel integration + refresh without restart
   * No ghost state from programmatic refreshes
@@ -1088,8 +1088,8 @@ class TestEntryRouting(unittest.TestCase, _MWHarness):
             self.win._control_panel.import_voice_requested.emit()
             self.assertEqual(mock_e.call_args.kwargs.get("mode"), "import")
 
-    def test_friendly_change_opens_lightweight_picker_not_manager(self):
-        """§15: the Friendly 'Change' action is a lightweight picker —
+    def test_browse_opens_lightweight_picker_not_manager(self):
+        """§15: the voice card's 'Browse' action is a lightweight picker —
         NOT the full management screen."""
         with patch("ui.panels.voice_picker.VoicePickerDialog") as mock_pk, \
                 patch("ui.panels.voice_library.VoiceLibraryDialog") as mock_m:
@@ -1101,7 +1101,7 @@ class TestEntryRouting(unittest.TestCase, _MWHarness):
             self.assertIn("current_voice_id", kwargs)
 
     def test_voice_library_requested_signal_wired_to_picker(self):
-        """The RightPanel's voice_library_requested (Friendly 'Change')
+        """The RightPanel's voice_library_requested ('Browse')
         is wired to the picker handler, not the manager."""
         with patch("ui.panels.voice_picker.VoicePickerDialog") as mock_pk:
             mock_pk.return_value.exec.return_value = 0

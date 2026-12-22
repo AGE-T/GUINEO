@@ -194,30 +194,30 @@ class TestDefaultVoiceWarning(unittest.TestCase):
         self.win._switch_to_scene(scene.id)
         _process()
 
-    def _friendly_warning_visible(self):
-        return not self.win._control_panel._friendly._voice_warning.isHidden()
+    def _warning_visible(self):
+        return not self.win._control_panel._controls._voice_section._voice_warning.isHidden()
 
     def test_scene_without_voice_warns(self):
         self._switch(self._scene("NoVoice", None))
         self.assertEqual(self.win._control_panel.voice_warning_kind(), "missing")
-        self.assertTrue(self._friendly_warning_visible())
+        self.assertTrue(self._warning_visible())
 
     def test_scene_with_voice_has_no_warning(self):
         self._switch(self._scene("WithVoice", "v-alice"))
         self.assertEqual(self.win._control_panel.voice_warning_kind(), "")
-        self.assertFalse(self._friendly_warning_visible())
+        self.assertFalse(self._warning_visible())
 
     def test_scene_with_deleted_voice_warns(self):
         self._switch(self._scene("Deleted", "v-gone"))
         self.assertEqual(self.win._control_panel.voice_warning_kind(), "deleted")
         self.assertIn("no longer exists",
-                      self.win._control_panel._friendly._voice_warning_label.text())
+                      self.win._control_panel._controls._voice_section._voice_warning_label.text())
 
     def test_switching_from_warning_to_voice_clears_it(self):
         self._switch(self._scene("A-none", None))
-        self.assertTrue(self._friendly_warning_visible())
+        self.assertTrue(self._warning_visible())
         self._switch(self._scene("B-alice", "v-alice"))
-        self.assertFalse(self._friendly_warning_visible())
+        self.assertFalse(self._warning_visible())
 
     def test_select_voice_button_opens_the_picker_path(self):
         self._switch(self._scene("Pick", None))
@@ -226,7 +226,7 @@ class TestDefaultVoiceWarning(unittest.TestCase):
             lambda *a: hits.append(1))
         from ui.panels.voice_picker import VoicePickerDialog
         with patch.object(VoicePickerDialog, "exec", return_value=0):
-            self.win._control_panel._friendly._voice_warning_btn.click()
+            self.win._control_panel._controls._voice_section._voice_warning_btn.click()
             _process()
         self.assertEqual(hits, [1])
 

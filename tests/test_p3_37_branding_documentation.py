@@ -367,14 +367,14 @@ class TestDocumentation(unittest.TestCase):
         """§29 coverage spot-check: every mandated topic is present in
         both language files."""
         hu, en = _read(README_HU_PATH), _read(README_PATH)
-        topics_hu = ("Plain Text", "Narration Blocks", "Preview", "FRIENDLY",
-                     "ADVANCED", "STALE", "REVIEW REQUIRED", "Project Assembly",
+        topics_hu = ("Plain Text", "Narration Blocks", "Preview", "AI freedom",
+                     "STALE", "REVIEW REQUIRED", "Project Assembly",
                      "Batch Audio Export", "Hangprofilok", "Szereplők",
                      "Előzmények", "Recents", "Teljes képernyő", "Anomáliadetektálás",
                      "Hardverkövetelmények", "Hibaelhárítás", "Billentyűparancsok",
                      "Menük", "licencelés", "102 nyelv")
-        topics_en = ("Plain Text", "Narration Blocks", "Preview", "FRIENDLY",
-                     "ADVANCED", "STALE", "REVIEW REQUIRED", "Project Assembly",
+        topics_en = ("Plain Text", "Narration Blocks", "Preview", "AI freedom",
+                     "STALE", "REVIEW REQUIRED", "Project Assembly",
                      "Batch Audio Export", "Voice Profiles", "Characters",
                      "History", "Recents", "Fullscreen", "Anomaly detection",
                      "Hardware requirements", "Troubleshooting", "Keyboard shortcuts",

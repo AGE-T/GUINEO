@@ -14,6 +14,7 @@ QApplication.
 
 from __future__ import annotations
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Dict
 
 from PySide6.QtGui import QColor, QPalette
@@ -287,8 +288,16 @@ def _hex_to_rgba(hex_color: str, alpha: int) -> str:
     return "rgba({0}, {1}, {2}, {3})".format(r, g, b, a)
 
 
+# Small marks for the style sheet (a styled combo, spin box or check box
+# loses the native ones).
+_QSS_ICONS = (Path(__file__).resolve().parent.parent / "assets" / "icons"
+              / "qss").as_posix()
+
+
 def generate_qss(p: ThemePalette) -> str:
     """Generate a QSS stylesheet from a ThemePalette."""
+    check = "check_dark" if QColor(p.accent).lightness() > 128 \
+        else "check_light"
 
     glow_shadow = ""
     if p.glow:
@@ -495,10 +504,12 @@ def generate_qss(p: ThemePalette) -> str:
         background-color: {bg_surface_alt};
     }}
     QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+        image: url("{icons}/up.svg");
         width: 10px;
         height: 10px;
     }}
     QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+        image: url("{icons}/down.svg");
         width: 10px;
         height: 10px;
     }}
@@ -510,6 +521,11 @@ def generate_qss(p: ThemePalette) -> str:
     QComboBox::drop-down {{
         border: none;
         width: 22px;
+    }}
+    QComboBox::down-arrow {{
+        image: url("{icons}/down.svg");
+        width: 12px;
+        height: 12px;
     }}
     QComboBox QAbstractItemView {{
         background-color: {bg_surface};
@@ -667,6 +683,7 @@ def generate_qss(p: ThemePalette) -> str:
         background: {bg_surface_alt};
     }}
     QCheckBox::indicator:checked {{
+        image: url("{icons}/{check}.svg");
         background: {accent};
         border: 1px solid {accent};
     }}
@@ -921,6 +938,7 @@ def generate_qss(p: ThemePalette) -> str:
         font-weight: 600;
     }}
     """.format(
+        icons=_QSS_ICONS, check=check,
         font_family=p.font_family,
         font_size=p.font_size,
         text_primary=p.text_primary,

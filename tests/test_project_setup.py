@@ -380,7 +380,7 @@ class TestMainWindow(_Qt):
         dlg.go_to(5)
         dlg.apply()
         self.assertTrue(self.saved)
-        self.assertIn("Audiobook", win._control_panel._friendly
+        self.assertIn("Audiobook", win._control_panel._controls
                       ._setup_text.text())
         dlg.undo()
         self.assertEqual(len(self.saved), 2)

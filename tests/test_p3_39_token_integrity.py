@@ -135,7 +135,7 @@ class _MWHarness:
         return self.win._control_panel
 
     def _emotion_buttons(self):
-        return self._panel()._advanced._emotion_buttons
+        return self._panel()._controls._emotion_buttons
 
     def _editor(self):
         return self.win._editor
@@ -254,8 +254,8 @@ class TestFreshPastePurity(_MWHarness, unittest.TestCase):
         self.emissions.clear()
         self.win._emotion = None
         self.win._style = None
-        self._panel()._advanced._emotion_buttons.set_selected(None)
-        self._panel()._advanced._style_buttons.set_selected(None)
+        self._panel()._controls._emotion_buttons.set_selected(None)
+        self._panel()._controls._style_buttons.set_selected(None)
         self._editor()._set_mode(self._editor().MODE_PLAIN)
         self._editor().block_manager.clear()
         process()
@@ -275,16 +275,10 @@ class TestFreshPastePurity(_MWHarness, unittest.TestCase):
         self.assertNotIn("<|style:", prompt)
         self.assertNotIn("<|prosody:", prompt)
 
-    def test_paste_detect_and_tab_switch_no_emissions(self):
-        """Paste + auto-detect + Friendly/Advanced tab switches never fire
-        the user-intent handlers (no state write without a click)."""
+    def test_paste_and_detect_no_emissions(self):
+        """Paste + auto-detect never fire the user-intent handlers (no
+        state write without a click)."""
         self._paste_and_detect()
-        self._panel()._switch_tab(0)
-        process()
-        self._panel()._switch_tab(1)
-        process()
-        self._panel()._switch_tab(0)
-        process()
         self.assertEqual(self.emissions, [])
         self.assertEqual(self.win._emotion, None)
 
@@ -346,8 +340,8 @@ class TestHonestDisplay(_MWHarness, unittest.TestCase):
         self.emissions.clear()
         self.win._emotion = None
         self.win._style = None
-        self._panel()._advanced._emotion_buttons.set_selected(None)
-        self._panel()._advanced._style_buttons.set_selected(None)
+        self._panel()._controls._emotion_buttons.set_selected(None)
+        self._panel()._controls._style_buttons.set_selected(None)
         self._editor()._set_mode(self._editor().MODE_PLAIN)
         self._editor().block_manager.clear()
         self._deselect_block()
@@ -361,23 +355,22 @@ class TestHonestDisplay(_MWHarness, unittest.TestCase):
 
     def test_ghost_scenario_panel_shows_the_truth(self):
         """The exact reported scenario: global Affection + block selected +
-        Friendly 'Neutral' click -> the panel must SHOW the inherited
+        'Neutral' click -> the panel must SHOW the inherited
         global (never 'nothing selected' while the token persists)."""
         self._paste_and_detect()
         self._set_global_affection()
         self._select_block(0)
-        # User clicks the Friendly Neutral pill (intending to remove the
+        # User clicks the Neutral button (intending to remove the
         # emotion) — with a block scope this clears the BLOCK override
         # only (P3.25 contract); the panel must revert to the inherited
         # GLOBAL value, visibly:
-        self._panel()._friendly._on_emotion_clicked("Neutral")
+        self._emotion_buttons()._neutral_btn.click()
         process()
         self.assertEqual(self.win._emotion, "Affection",
                          "block-scoped Neutral must not clear the global")
         panel_sel = self._emotion_buttons().get_selected()
         self.assertEqual(panel_sel, "Affection",
                          "PANEL MUST SHOW THE EFFECTIVE (inherited) EMOTION")
-        self.assertEqual(self._panel()._friendly.get_emotion(), "Affection")
         # The chain truth + honest UI agree:
         self.assertIn("<|emotion:affection|>", self._prompt())
 
@@ -387,7 +380,7 @@ class TestHonestDisplay(_MWHarness, unittest.TestCase):
         self._paste_and_detect()
         self._set_global_affection()
         self._select_block(0)
-        self._panel()._friendly._on_emotion_clicked("Neutral")
+        self._emotion_buttons()._neutral_btn.click()
         # Ghost is now VISIBLE (previous test). Remove it:
         self._deselect_block()
         self.assertEqual(self._emotion_buttons().get_selected(), "Affection")
@@ -397,12 +390,12 @@ class TestHonestDisplay(_MWHarness, unittest.TestCase):
         self.assertNotIn("<|emotion:affection|>", self._prompt())
         self.assertNotIn("<|emotion:", self._prompt())
 
-    def test_friendly_neutral_no_scope_clears_global(self):
-        """Without a block scope, Friendly Neutral clears the GLOBAL
+    def test_neutral_no_scope_clears_global(self):
+        """Without a block scope, Neutral clears the GLOBAL
         emotion (the obvious 'remove' action works)."""
         self._paste_and_detect()
         self._set_global_affection()
-        self._panel()._friendly._on_emotion_clicked("Neutral")
+        self._emotion_buttons()._neutral_btn.click()
         process()
         self.assertIsNone(self.win._emotion)
         self.assertNotIn("<|emotion:affection|>", self._prompt())
@@ -460,7 +453,7 @@ class TestBlockScopeContract(_MWHarness, unittest.TestCase):
     def setUp(self):
         self.emissions.clear()
         self.win._emotion = None
-        self._panel()._advanced._emotion_buttons.set_selected(None)
+        self._panel()._controls._emotion_buttons.set_selected(None)
         self._editor()._set_mode(self._editor().MODE_PLAIN)
         self._editor().block_manager.clear()
         process()
@@ -510,7 +503,7 @@ class TestSceneRoundTrip(_MWHarness, unittest.TestCase):
     def setUp(self):
         self.emissions.clear()
         self.win._emotion = None
-        self._panel()._advanced._emotion_buttons.set_selected(None)
+        self._panel()._controls._emotion_buttons.set_selected(None)
         self._editor()._set_mode(self._editor().MODE_PLAIN)
         self._editor().block_manager.clear()
         process()

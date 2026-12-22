@@ -428,87 +428,42 @@ class TestM1HistoryDeleteAudio(unittest.TestCase):
 # ===========================================================================
 
 class TestC3C4AllowSfxAndSeed(unittest.TestCase):
-    """Verify the ACTIVE RightPanel handles allow_sfx + seed correctly.
+    """The right panel carries allow_sfx and the seed correctly."""
 
-    The audit initially flagged C3 (allow_sfx no-op) and C4 (seed clearing)
-    as critical bugs based on the legacy control_panel.py GenerationSection.
-
-    However, the ACTIVE runtime path is RightPanel (imported as ControlPanel).
-    The RightPanel contains FriendlyView which has:
-      - _allow_sfx state + _allow_sfx_btn UI
-      - get_parameters() returning allow_sfx=self._allow_sfx
-      - _on_seed_changed that sets _seed=None on empty text
-      - set_parameters that clears the seed edit field
-
-    These tests verify the active RightPanel behavior at runtime.
-    """
-
-    def test_friendly_view_has_allow_sfx(self):
-        """FriendlyView must have _allow_sfx state."""
-        from ui.panels.right_panel import FriendlyView
-        fv = FriendlyView()
-        self.assertTrue(hasattr(fv, '_allow_sfx'))
-        self.assertTrue(hasattr(fv, '_allow_sfx_btn'))
-
-    def test_friendly_view_get_parameters_includes_allow_sfx(self):
-        """FriendlyView.get_parameters() must return allow_sfx."""
-        from ui.panels.right_panel import FriendlyView
-        fv = FriendlyView()
-        params = fv.get_parameters()
-        self.assertTrue(hasattr(params, 'allow_sfx'))
-        # Default should be True
-        self.assertTrue(params.allow_sfx)
-
-    def test_friendly_view_allow_sfx_toggle(self):
-        """Toggling allow_sfx OFF must change get_parameters().allow_sfx."""
-        from ui.panels.right_panel import FriendlyView
-        fv = FriendlyView()
-        # Toggle OFF
-        fv._allow_sfx = False
-        fv._allow_sfx_btn.setChecked(False)
-        params = fv.get_parameters()
-        self.assertFalse(params.allow_sfx)
-
-    def test_friendly_view_has_seed_state(self):
-        """FriendlyView must have _seed state."""
-        from ui.panels.right_panel import FriendlyView
-        fv = FriendlyView()
-        self.assertTrue(hasattr(fv, '_seed'))
-        self.assertTrue(hasattr(fv, '_seed_edit'))
-
-    def test_friendly_view_seed_clearing(self):
-        """Clearing the seed edit field must set _seed to None."""
-        from ui.panels.right_panel import FriendlyView
-        fv = FriendlyView()
-        # Set a seed
-        fv._seed_edit.setText("77777")
-        self.assertEqual(fv._seed, 77777)
-        # Clear it
-        fv._seed_edit.setText("")
-        self.assertIsNone(fv._seed,
-                           "Seed should be None after clearing the edit field")
-
-    def test_friendly_view_set_parameters_clears_seed(self):
-        """set_parameters with seed=None must clear the seed edit field."""
-        from ui.panels.right_panel import FriendlyView
-        from engine.models import GenerationParameters
-        fv = FriendlyView()
-        # Set a seed first
-        fv._seed_edit.setText("12345")
-        self.assertEqual(fv._seed, 12345)
-        # Now set_parameters with seed=None
-        params = GenerationParameters(seed=None)
-        fv.set_parameters(params)
-        self.assertIsNone(fv._seed)
-        self.assertEqual(fv._seed_edit.text(), "",
-                         "Seed edit field should be cleared")
-
-    def test_right_panel_has_both_views(self):
-        """RightPanel must instantiate both AdvancedView and FriendlyView."""
+    def _panel(self):
         from ui.panels.right_panel import RightPanel
         rp = RightPanel()
-        self.assertTrue(hasattr(rp, '_advanced'))
-        self.assertTrue(hasattr(rp, '_friendly'))
+        self.addCleanup(rp.deleteLater)
+        return rp
+
+    def test_allow_sfx_toggle_reaches_the_parameters(self):
+        rp = self._panel()
+        self.assertTrue(rp.get_parameters().allow_sfx)
+        rp._controls._sfx._allow_sfx_btn.click()
+        self.assertFalse(rp.get_parameters().allow_sfx)
+
+    def test_set_parameters_shows_the_allow_sfx_state(self):
+        from engine.models import GenerationParameters
+        rp = self._panel()
+        rp.set_parameters(GenerationParameters(allow_sfx=False))
+        self.assertFalse(rp._controls._sfx._allow_sfx_btn.isChecked())
+        self.assertFalse(rp.get_parameters().allow_sfx)
+
+    def test_clearing_the_seed_means_random(self):
+        rp = self._panel()
+        seed = rp._controls._generation._seed
+        seed.setText("77777")
+        self.assertEqual(rp.get_parameters().seed, 77777)
+        seed.setText("")
+        self.assertIsNone(rp.get_parameters().seed)
+
+    def test_set_parameters_clears_the_seed(self):
+        from engine.models import GenerationParameters
+        rp = self._panel()
+        rp._controls._generation._seed.setText("12345")
+        rp.set_parameters(GenerationParameters(seed=None))
+        self.assertIsNone(rp.get_parameters().seed)
+        self.assertEqual(rp._controls._generation._seed.text(), "")
 
 
 # ===========================================================================

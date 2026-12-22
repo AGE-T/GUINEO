@@ -38,7 +38,7 @@ from engine.scene_settings_apply import has_audio, undo_apply
 # ---------------------------------------------------------------------------
 # Presets
 # ---------------------------------------------------------------------------
-# Generation freedom — the FRIENDLY "AI Freedom" table (one source now).
+# Generation freedom — the "AI freedom" table of the wizard and the panel.
 FREEDOM_LEVELS = (
     # key, label, temperature, top_p, top_k
     ("strict", "Strict", 0.5, 0.80, 50),

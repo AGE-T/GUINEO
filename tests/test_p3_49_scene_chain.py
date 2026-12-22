@@ -762,10 +762,10 @@ class TestSamplingDefaultsAndLimits(unittest.TestCase):
         for key in ("temperature", "top_p", "top_k", "max_new_tokens"):
             self.assertIn('PARAM_LIMITS["{0}"]'.format(key), src)
 
-    def test_friendly_ai_freedom_levels_within_limits(self):
+    def test_ai_freedom_levels_within_limits(self):
         from engine.models import PARAM_LIMITS
-        from ui.panels.right_panel import FriendlyView
-        for label, t, p, k in FriendlyView._AI_FREEDOM_LEVELS:
+        from ui.panels.control_panel import GenerationSection
+        for label, t, p, k, _n in GenerationSection.FREEDOM_LEVELS:
             self.assertLessEqual(t, PARAM_LIMITS["temperature"][1], label)
             self.assertLessEqual(k, PARAM_LIMITS["top_k"][1], label)
 

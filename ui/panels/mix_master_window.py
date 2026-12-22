@@ -355,10 +355,10 @@ class MixMasterWindow(QWidget):
 
         self._inspector = QFrame()
         self._inspector.setObjectName("Inspector")
-        self._inspector.setFixedWidth(330)
+        self._inspector.setFixedWidth(356)
         ins = QVBoxLayout(self._inspector)
-        ins.setContentsMargins(12, 10, 12, 10)
-        ins.setSpacing(4)
+        ins.setContentsMargins(16, 12, 16, 14)
+        ins.setSpacing(8)
         self._ins_title = QLabel()
         self._ins_title.setObjectName("InspectorTitle")
         self._ins_title.setWordWrap(True)
@@ -1497,8 +1497,8 @@ class MixMasterWindow(QWidget):
     def _build_master_page(self) -> QWidget:
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setContentsMargins(0, 6, 0, 0)
-        v.setSpacing(4)
+        v.setContentsMargins(0, 12, 12, 4)   # clear of the scroll bar
+        v.setSpacing(8)
         # One grid for every row, so the labels and the fields line up. No
         # field may ask for more than the panel has (the page would grow
         # wider than the panel and be cut off on the right).
@@ -1543,13 +1543,15 @@ class MixMasterWindow(QWidget):
         self._range_label = QLabel()
         self._range_label.setObjectName("Muted")
         rng = QHBoxLayout()
+        rng.setSpacing(10)
         rng.addWidget(self._range_slider, 1)
         rng.addWidget(self._range_label)
         # Preset-first (user, 2026-12-15): named choices are the main
         # UI; the raw values live folded under "Fine-tune".
         self._add_field(grid, "Loudness", self._preset_combo)
         prow = QHBoxLayout()
-        prow.setSpacing(4)
+        prow.setSpacing(8)
+        prow.setContentsMargins(0, 4, 0, 0)
         for b in (self._save_preset_btn, self._delete_preset_btn):
             b.setMinimumWidth(56)
         prow.addWidget(self._save_preset_btn)
@@ -1589,7 +1591,7 @@ class MixMasterWindow(QWidget):
         self._dyn_note.setMinimumWidth(10)
         self._add_field(grid, "Dynamics", self._dyn_combo)
         self._add_field(grid, "", self._dyn_note)
-        v.addSpacing(4)
+        v.addSpacing(10)
         # Fine-tune (folded): the raw values
         self._fine_btn = QToolButton()
         self._fine_btn.setObjectName("ToolButton")
@@ -1606,8 +1608,8 @@ class MixMasterWindow(QWidget):
         v.addWidget(self._fine_btn)
         self._fine_box = QWidget()
         fv = QVBoxLayout(self._fine_box)
-        fv.setContentsMargins(0, 4, 0, 0)
-        fv.setSpacing(4)
+        fv.setContentsMargins(0, 8, 0, 0)
+        fv.setSpacing(12)
         grid2 = self._field_grid()
         self._add_field(grid2, "Target", self._target_spin)
         self._add_field(grid2, "Ceiling", self._ceiling_spin)
@@ -1642,7 +1644,7 @@ class MixMasterWindow(QWidget):
         self._meters.setMinimumWidth(10)
         self._meters_title.setWordWrap(True)
         self._meters_title.setMinimumWidth(10)
-        v.addSpacing(8)
+        v.addSpacing(12)
         v.addWidget(self._meters_title)
         v.addWidget(self._meters)
         v.addStretch(1)
@@ -1667,8 +1669,8 @@ class MixMasterWindow(QWidget):
     def _build_voices_page(self) -> QWidget:
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setContentsMargins(0, 6, 0, 0)
-        v.setSpacing(4)
+        v.setContentsMargins(0, 12, 0, 0)
+        v.setSpacing(10)
         self._voices_status = QLabel()
         self._voices_status.setObjectName("Muted")
         self._voices_status.setWordWrap(True)
@@ -2064,15 +2066,18 @@ class MixMasterWindow(QWidget):
     def _field_grid() -> QGridLayout:
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(6)
-        grid.setColumnMinimumWidth(0, 78)
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(4)
+        grid.setColumnMinimumWidth(0, 80)
         grid.setColumnStretch(1, 1)
         return grid
 
     def _add_field(self, grid: QGridLayout, label: str, field) -> None:
         row = grid.rowCount()
         if label:
+            if row > 1:                # air between the settings; a note
+                grid.setRowMinimumHeight(row, 8)    # stays with its own
+                row += 1
             grid.addWidget(self._muted(label), row, 0,
                            Qt.AlignmentFlag.AlignVCenter)
         if isinstance(field, QWidget):
@@ -2082,6 +2087,7 @@ class MixMasterWindow(QWidget):
                     .AdjustToMinimumContentsLengthWithIcon)
                 field.setMinimumContentsLength(8)
                 field.setMinimumWidth(80)
+                field.setMinimumHeight(30)
                 field.setSizePolicy(QSizePolicy.Policy.Expanding,
                                     QSizePolicy.Policy.Fixed)
             elif isinstance(field, QLabel):

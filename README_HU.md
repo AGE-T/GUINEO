@@ -76,7 +76,7 @@ táblázat összefoglalja a közeli fázisokat.
 10. [Szereplők (Characters)](#szereplők)
 11. [Hangprofilok (Voice Profiles)](#hangprofilok)
 12. [Narrációs blokkok és szerkesztőmódok](#narrációs-blokkok)
-13. [Vezérlőpult — Friendly és Advanced mód](#vezérlőpult)
+13. [Vezérlőpult](#vezérlőpult)
 14. [Hanggenerálás](#hanggenerálás)
 15. [Hosszú generálás (Long Generation)](#hosszú-generálás)
 16. [Batch Generation — két munkafolyamat, egy rendszer](#batch-generation)
@@ -227,8 +227,8 @@ a teljes beállítás.
   ALL CHARACTERS, ALL HISTORY), alul rögzített **Assemble Audio** gomb.
 - **Középen**: a szövegszerkesztő (Plain Text / Narration Blocks / Preview
   módok) és alatta a hullámforma-lejátszó (transzport).
-- **Jobb panel**: **FRIENDLY** és **ADVANCED** fül — hang, érzelem, stílus,
-  prozódia, hangeffektek és generálási paraméterek.
+- **Jobb panel**: hang, érzelem, stílus, prozódia, hangeffektek és
+  generálási beállítások egy nézetben, alul a **GENERATE** gombbal.
 - **Felül**: bal sarokban a hivatalos **GUINEO logó** (fehér szójel),
   navigációs menük (File, Edit, View, Project, Help), undo/redo,
   mentés, export és a GENERATE gomb.
@@ -340,24 +340,21 @@ ekkor szó szerint küldi el a rendszer (megerősítő ablakkal).
 <a id="vezérlőpult"></a>
 ## Vezérlőpult
 
-A jobb panel két fülön működik:
+A jobb panel egyetlen nézet, fentről lefelé:
 
-**FRIENDLY** — egyszerűsített vezérlés két allapon:
-
-- **VOICE**: a kiválasztott hang, csere gomb; **EMOTION & STYLE** chipek
-  (8 elsődleges érzelem + továbbiak: Öröm, Szomorúság, Harag, Nyugalom,
-  Félelem, Suttogás, Lelkesedés…); **PROSODY**: Beszédtempó, Hangmagasság
-  (alacsony/normál/magas), Kifejezés (visszafogott/naturális/animált).
-- **GENERATION**: **AI Freedom** csúszka 5 fokozattal (Strict → Wild:
-  a temperature/top_p/top_k előre kalibrált kombinációi), véletlenszám-mag
-  (seed), **ALLOW SFX** kapcsoló, hangeffekt- és szünetbeszúró gombok.
-
-**ADVANCED** — teljes, szakértői vezérlés: teljes 21 elemű érzelomrács,
-stílusok (Singing / Whispering / Shouting), prozódia (5 sebességfokozat,
-hangmagasság, kifejezés), inline szünetek, hangeffektek, generálási
-paraméterek (temperature, top_p, top_k, max_new_tokens, seed, csend
-hozzáfűzése, normalizálás, automatikus lejátszás), referenciahang és
-élő **prompt előnézet**.
+- **Project setup…**: az egész projekt beállító varázslója.
+- **VOICE**: a jelenet hangja; a *Browse…* gombbal kereshetsz és
+  belehallgathatsz. Figyelmeztet, ha a jelenetnek nincs hangja.
+- **EMOTION**: Neutral és 8 gyakori érzelem, a másik 13 a *More emotions*
+  alatt. **STYLE**: Singing / Whispering / Shouting.
+- **PROSODY**: öt sebességfokozat, hangmagasság, kifejezés.
+- **INSERT AT CURSOR**: szünetek és hangeffektek; a *Use sound effects*
+  kikapcsolja az effekteket, de nem törli őket.
+- **GENERATION**: **AI freedom** (Recommended, Strict → Wild),
+  véletlenszám-mag (seed), automatikus lejátszás. A nyers értékek
+  (temperature, top_p, top_k, max tokens, csend a végén, normalizálás) a
+  *Fine-tune* alatt vannak.
+- **DETAILS**: referenciahang és élő **prompt előnézet**.
 
 **Tokenrendszer** (a Token Guide — Help menü — részletes magyar leírást ad):
 a vezérlők `<|kategória:tag|>` alakú tokeneket inline illesztenek a
