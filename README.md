@@ -131,7 +131,9 @@ and an internet connection for the first run.
 2. Install **Python 3.11** from
    [python.org](https://www.python.org/downloads/release/python-3119/) —
    tick “Add Python to PATH” during installation.
-3. Double-click **`launch.bat`**.
+3. Double-click **`GUINEO.exe`** (or `launch.bat`, which does the same in a
+   console window). The exe must stay in the GUINEO folder; for the desktop,
+   create a shortcut to it. It is not signed, so Windows may ask once.
 
 The first run performs the entire setup automatically:
 
@@ -198,7 +200,7 @@ folders). From then on, use `update.bat`.
 
 A complete round trip in five minutes:
 
-1. **Launch** `launch.bat`. On first start the application offers to load
+1. **Launch** `GUINEO.exe`. On first start the application offers to load
    the model (about 10–30 seconds, ~10 GB of VRAM). If you skip it, it
    loads automatically when you press **Generate**.
 2. **Type something** in the editor (a short Hungarian sample text is

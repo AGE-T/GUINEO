@@ -6277,3 +6277,13 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - transformers felső határ: <5.40 (a modell kódja azzal már nem futna).
 - Tesztek: tests/test_native_engine.py (13), a kapcsolódó fájlok, 5 verify,
   valódi generálás az Engine-en át.
+
+2026-12-23 — GUINEO.exe indító
+- Dupla kattintással indul, konzolablak nélkül. Ugyanazt teszi, mint a
+  launch.bat: Python 3.11 keresése, bootstrap.py, app. Kis ablak mutatja,
+  hol tart; hiba esetén a részleteket és a naplót is.
+- A Python, a csomagok és a modellek nincsenek benne. A launch.bat megmaradt.
+- Forrás: tools/launcher/ (C#, a Windows saját fordítójával). Módosítás után:
+  venv\Scripts\python.exe tools\launcher\build.py
+- Tesztek: tests/test_launcher_exe.py (3); kézzel: siker, hiba, megszakítás,
+  dupla indítás, rossz mappa, és a valódi app indítása.

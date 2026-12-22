@@ -138,7 +138,10 @@ internetkapcsolat az első futtatáshoz.
 2. Telepítsd a **Python 3.11**-et a
    [python.org](https://www.python.org/downloads/release/python-3119/)
    oldalról — a telepítőben jelöld be az „Add Python to PATH" opciót.
-3. Kattints duplán a **`launch.bat`** fájlra.
+3. Kattints duplán a **`GUINEO.exe`** fájlra (a `launch.bat` ugyanezt teszi,
+   konzolablakban). Az exe maradjon a GUINEO mappában; az asztalra
+   parancsikont készíts róla. Nincs aláírva, ezért a Windows egyszer
+   rákérdezhet.
 
 Az első futtatás automatikusan elvégzi a teljes beállítást:
 
@@ -209,7 +212,7 @@ adatmappát). Ettől kezdve az `update.bat`-ot használd.
 
 Egy teljes kört 5 percben:
 
-1. **Indítsd el** a `launch.bat`-ot. Az első induláskor az alkalmazás felajánlja
+1. **Indítsd el** a `GUINEO.exe`-t. Az első induláskor az alkalmazás felajánlja
    a modell betöltését (kb. 10–30 másodperc, ~10 GB VRAM). Ha most nem töltöd
    be, a **Generate** megnyomásakor automatikusan betöltődik.
 2. **Írj a szerkesztőbe** egy kis szöveget (első indításnál már van ott egy
