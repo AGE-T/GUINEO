@@ -332,6 +332,9 @@ With **Raw Mode** you own the prompt yourself: tokens are sent literally
 
 The right panel is one view, top to bottom:
 
+- **Applies to** shows what a change of emotion, style and prosody
+  affects: the whole scene or the selected block. If you select a few
+  words, *Make a block* turns them into a block of their own.
 - **Project setup…** opens the setup wizard for the whole project.
 - **VOICE**: the voice of the Scene; *Browse…* picks one with search and
   listening. A warning shows when the Scene has no voice.

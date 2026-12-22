@@ -420,20 +420,17 @@ class TestHonestDisplay(_MWHarness, unittest.TestCase):
         self.assertEqual(self._emotion_buttons().get_selected(), "Affection")
         self.assertIn("<|emotion:affection|>", self._prompt())
 
-    def test_source_indicator_shows_block_vs_global(self):
-        """The emotion source indicator tells the user which scope a
-        click will edit ('Block Override' vs 'Global Default')."""
+    def test_scope_strip_shows_block_vs_scene(self):
+        """The scope strip tells the user what a click will edit."""
+        strip = self._panel()._scope
         self._paste_and_detect()
         self._select_block(0)
-        # block has NO override -> source is the global:
+        self.assertEqual(strip.state, strip.BLOCK)
+        self.assertIn("follows the scene", strip._note.full_text)
+        self._emotion_buttons()._buttons["Awe"].click()
+        self.assertIn("emotion", strip._note.full_text)
         self._deselect_block()
-        self._select_block(0)
-        # (indicator set by _on_block_selected; block.emotion is None)
-        self._blocks()[0].emotion = "Awe"
-        self._select_block(0)  # re-select to refresh indicator
-        # indicator text is not directly asserted (internal label), the
-        # behaviour is covered by the display tests above.
-        self._blocks()[0].emotion = None
+        self.assertEqual(strip.state, strip.SCENE)
 
 
 # ===========================================================================

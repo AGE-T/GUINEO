@@ -3,6 +3,7 @@ SpeechStudio — Right Panel (P3.50: one panel, no tabs).
 
 RightPanel paints the surface (background, border, rounded corners):
     header       title, source of the shown value, "apply to other scenes"
+    scope strip  what a change applies to (scene / block)
     scroll area  ControlsView: setup, voice, emotion, style, prosody,
                  insert, generation, details
     footer       Generate, always in view
@@ -17,7 +18,7 @@ transparent and there is exactly one scroll area.
 from __future__ import annotations
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QSizePolicy,
     QScrollArea, QLabel, QFrame, QToolButton,
@@ -65,6 +66,9 @@ class RightPanel(QWidget):
     # Apply settings to scenes (SCENE_SETTINGS_APPLY_DESIGN.md).
     apply_to_scenes_requested = Signal()
     setup_wizard_requested = Signal()
+    # Scope strip: back to the whole Scene / make a block of the selection.
+    scope_clear_requested = Signal()
+    make_block_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -100,8 +104,7 @@ class RightPanel(QWidget):
             f"color: {Colors.text_primary}; background: transparent;")
         tab_layout.addWidget(title)
         tab_layout.addStretch()
-        # Where the shown value comes from: "Inline Token", "Block
-        # Override", "Global Default" (set_source_indicator).
+        # Where the shown voice comes from (set_source_indicator).
         self._source_label = QLabel("")
         self._source_label.setFont(Typography.metadata_sm())
         self._source_label.setStyleSheet(
@@ -131,6 +134,13 @@ class RightPanel(QWidget):
             self.apply_to_scenes_requested.emit)
         tab_layout.addWidget(self._apply_scenes_btn)
         layout.addWidget(header)
+
+        # --- What a change applies to ---
+        self._scope = ScopeStrip()
+        self._scope.clear_requested.connect(self.scope_clear_requested.emit)
+        self._scope.make_block_requested.connect(
+            self.make_block_requested.emit)
+        layout.addWidget(self._scope)
 
         # --- The controls ---
         self._controls = ControlsView()
@@ -286,13 +296,19 @@ class RightPanel(QWidget):
         """Update the source indicator label (Section 16/38).
 
         Args:
-            property_name: e.g. "emotion", "style", "pitch"
-            source: "Inline Token", "Block Override", "Global Default", or ""
+            property_name: e.g. "voice"
+            source: e.g. "Character: Anna", or "" (the scope of emotion,
+                style and prosody is on the scope strip)
         """
         if source:
             self._source_label.setText("{0}: {1}".format(property_name.capitalize(), source))
         else:
             self._source_label.setText("")
+
+    def set_scope(self, info: Optional[dict]) -> None:
+        """Show what a change applies to (display only). None = the whole
+        Scene; else NarrationEditor.block_scope_info()."""
+        self._scope.show_scope(info)
 
     def set_block_scope(self, block_id: Optional[str]) -> None:
         """Tell the Right Panel which Narration Block is currently selected.
@@ -303,6 +319,131 @@ class RightPanel(QWidget):
         global default as usual.
         """
         self._active_block_id = block_id
+
+
+class ScopeStrip(QFrame):
+    """APPLIES TO: whole Scene / a block / a block with a text selection.
+
+    It only shows the scope and never decides it. The height is the same
+    in every state, so the controls below do not move.
+    """
+
+    clear_requested = Signal()
+    make_block_requested = Signal()
+
+    SCENE, BLOCK, PARTIAL = "scene", "block", "partial"
+    _COLORS = {  # text, background, border
+        SCENE: ("#B8B8B8", "transparent", Colors.border_subtle),
+        BLOCK: ("#d0bcff", "rgba(208, 188, 255, 0.10)",
+                "rgba(208, 188, 255, 0.45)"),
+        PARTIAL: ("#F59E0B", "rgba(245, 158, 11, 0.10)",
+                  "rgba(245, 158, 11, 0.45)"),
+    }
+    _OWN = {"delivery": "expression"}   # the panel's word for it
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("ScopeStrip")
+        self.setFixedHeight(56)
+        self.setToolTip(
+            "What a change of emotion, style and prosody applies to.\n"
+            "The voice and the generation settings always belong to the "
+            "Scene.")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(15, 6, 12, 6)
+        row.setSpacing(10)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        self._title = _ElidedLabel()
+        self._note = _ElidedLabel()
+        col.addWidget(self._title)
+        col.addWidget(self._note)
+        row.addLayout(col, 1)
+        self._btn = QPushButton()
+        self._btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn.setFixedHeight(28)
+        self._btn.clicked.connect(self._on_button)
+        row.addWidget(self._btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.state = None
+        self.show_scope(None)
+
+    def show_scope(self, info: Optional[dict]) -> None:
+        if info is None:
+            state = self.SCENE
+            title = "Applies to: Whole scene"
+            note = "Blocks with their own setting keep it."
+        elif info["partial"]:
+            state = self.PARTIAL
+            title = "Applies to: {0} \u2014 all of it".format(info["name"])
+            note = "Not only to the selected words."
+            self._btn.setText("Make a block")
+            self._btn.setToolTip(
+                "Make a separate block of the selected words, then change "
+                "only that. (Esc drops the selection.)")
+        else:
+            state = self.BLOCK
+            title = "Applies to: {0} \u00b7 \u201c{1}\u201d".format(
+                info["name"], info["snippet"])
+            own = ", ".join(self._OWN.get(p, p) for p in info["own"])
+            note = ("Own settings: " + own if own
+                    else "No own settings, follows the scene.")
+            self._btn.setText("Whole scene")
+            self._btn.setToolTip("Change the whole scene instead (Esc).")
+        self._title.set_full_text(title)
+        self._note.set_full_text(note)
+        self._btn.setVisible(state != self.SCENE)
+        if state == self.state:
+            return
+        self.state = state
+        text, bg, border = self._COLORS[state]
+        self.setStyleSheet(
+            "QFrame#ScopeStrip {{ background: {0}; border: none; "
+            "border-bottom: 1px solid {1}; }}".format(bg, border))
+        self._title.setStyleSheet(
+            "color: {0}; background: transparent; font-size: 12px; "
+            "font-weight: 600;".format(text))
+        self._note.setStyleSheet(
+            "color: #A0A0A0; background: transparent; font-size: 11px;")
+        self._btn.setStyleSheet(
+            "QPushButton {{ background: transparent; color: {0}; "
+            "border: 1px solid {1}; border-radius: 8px; padding: 0px 10px; "
+            "font-size: 12px; }}"
+            "QPushButton:hover, QPushButton:focus {{ border-color: {0}; }}"
+            .format(text, border))
+
+    def _on_button(self) -> None:
+        if self.state == self.PARTIAL:
+            self.make_block_requested.emit()
+        else:
+            self.clear_requested.emit()
+
+
+class _ElidedLabel(QLabel):
+    """One line that ends in "…" instead of widening the panel."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored,
+                           QSizePolicy.Policy.Fixed)
+        self.full_text = ""
+
+    def set_full_text(self, text: str) -> None:
+        self.full_text = text
+        self._elide()
+
+    def _elide(self) -> None:
+        self.setText(self.fontMetrics().elidedText(
+            self.full_text, Qt.TextElideMode.ElideRight, self.width()))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._elide()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self._elide()
 
 
 class ControlsView(QWidget):

@@ -160,6 +160,7 @@ class MainWindow(QMainWindow):
         # a block Character's Voice (display-only override; scene saves
         # ignore it and any manual selection clears it).
         self._voice_display_overridden = False
+        self._voice_before_display = None   # the Scene's own voice meanwhile
         # P3.5 Final Correction: last-viewed History entry id, used to
         # optionally highlight a row in the History context list.
         self._last_viewed_history_id: Optional[str] = None
@@ -549,6 +550,13 @@ class MainWindow(QMainWindow):
         self._voice_icon_timer.timeout.connect(self._refresh_scene_voice_icons)
         self._editor.blocks_changed.connect(self._voice_icon_timer.start)
         self._editor.block_selected.connect(self._on_block_selected)
+        # Scope strip of the right panel (P3_47_3_SCOPE_INDICATOR.md).
+        self._editor.text_selection_changed.connect(self._refresh_scope_strip)
+        self._editor.blocks_changed.connect(self._refresh_scope_strip)
+        self._control_panel.scope_clear_requested.connect(
+            self._on_scope_clear)
+        self._control_panel.make_block_requested.connect(
+            self._editor.create_block_from_selection)
         # Text check fixes (PRONUNCIATION_AND_TEXT_CHECK_DESIGN §2.2).
         self._editor.dictionary_add_requested.connect(
             self._on_dictionary_add)
@@ -1425,15 +1433,11 @@ class MainWindow(QMainWindow):
                     break
             if block:
                 self._control_panel.set_block_scope(block_id)
-                # Show source indicators
-                self._control_panel.set_source_indicator(
-                    "emotion", "Block Override" if block.emotion else "Global Default")
                 # P3.39: update the panel display through the single honest
                 # re-assertion path (block's effective values — signal-silent).
                 self._refresh_panel_from_state()
         else:
             self._control_panel.set_block_scope(None)
-            self._control_panel.set_source_indicator("", "")
             # Restore global values (P3.39: single honest re-assertion path)
             self._refresh_panel_from_state()
 
@@ -1452,6 +1456,10 @@ class MainWindow(QMainWindow):
         override (§17: the dropdown is a display and fallback/override
         mechanism — the Character still wins for generation per §15).
         """
+        if self._voice_display_overridden:
+            # Back to the Scene's own voice. Without this the Character's
+            # voice stayed in the dropdown and was saved as the Scene's.
+            self._show_voice(self._voice_before_display)
         self._voice_display_overridden = False
         self._control_panel.set_source_indicator("voice", "")
         if not block_id or self._active_project is None:
@@ -1467,12 +1475,29 @@ class MainWindow(QMainWindow):
         if char is None or not char.voice_profile_id:
             return
         # Display the Character Voice (no signals — display only).
-        self._control_panel.blockSignals(True)
-        self._control_panel.set_selected_voice_id(char.voice_profile_id)
-        self._control_panel.blockSignals(False)
+        self._voice_before_display = self._control_panel.get_selected_voice_id()
+        self._show_voice(char.voice_profile_id)
         self._control_panel.set_source_indicator(
             "voice", "Character: {0}".format(char.name))
         self._voice_display_overridden = True
+
+    def _show_voice(self, voice_id) -> None:
+        """Display a voice on the panel (dropdown and card), no signals."""
+        self._control_panel.blockSignals(True)
+        try:
+            self._control_panel.set_selected_voice_id(voice_id)
+            self._control_panel.set_voice_info(
+                self._engine.get_voice(voice_id)
+                if self._engine is not None and voice_id else None)
+        finally:
+            self._control_panel.blockSignals(False)
+
+    def _scene_voice_id(self):
+        """The voice of the open Scene, also while the panel shows the
+        voice of the selected block's Character."""
+        if getattr(self, "_voice_display_overridden", False):
+            return self._voice_before_display
+        return self._control_panel.get_selected_voice_id()
 
     def _on_emotion_changed(self, emotion: str) -> None:
         # P3.25 (audit SS-H02): with a Narration Block selected, a control
@@ -1591,6 +1616,21 @@ class MainWindow(QMainWindow):
                 self._control_panel.blockSignals(False)
         except Exception as exc:
             logger.warning("P3.39: panel display re-assert failed: %s", exc)
+        self._refresh_scope_strip()
+
+    def _refresh_scope_strip(self) -> None:
+        """Show on the right panel what a change applies to. Display only:
+        same conditions as _block_scope_valid_id, but nothing is cleared
+        here."""
+        block_id = getattr(self._control_panel, "_active_block_id", None)
+        blocks_mode = self._editor._mode == self._editor.MODE_BLOCKS
+        self._control_panel.set_scope(
+            self._editor.block_scope_info(block_id)
+            if block_id and blocks_mode else None)
+
+    def _on_scope_clear(self) -> None:
+        """Strip button "Whole scene"."""
+        self._editor.clear_block_selection()
 
     def _block_scope_valid_id(self):
         """P3.26: validate the control panel's block scope BEFORE a
@@ -1736,6 +1776,9 @@ class MainWindow(QMainWindow):
         self._control_panel.update_reference_audio(voice)
         warnings = self._engine.validate_voice_profile(voice_id)
         self._control_panel.set_reference_validation(warnings)
+        # An explicit pick is the Scene's voice from here on.
+        self._voice_display_overridden = False
+        self._control_panel.set_source_indicator("voice", "")
         # Update the dropdown selection via the PUBLIC API (blocks signals
         # internally so voice_changed does not re-fire into this handler).
         self._control_panel.set_selected_voice_id(voice_id)
@@ -2676,7 +2719,7 @@ class MainWindow(QMainWindow):
             speed=self._speed,
             pitch=self._pitch,
             delivery=self._delivery,
-            voice_id=self._control_panel.get_selected_voice_id(),
+            voice_id=self._scene_voice_id(),
             parameters=self._control_panel.get_parameters(),
             project=self._current_project,
         )
@@ -3171,6 +3214,8 @@ class MainWindow(QMainWindow):
             self._control_panel.set_speed(preset.speed or "Normal")
             self._control_panel.set_pitch(preset.pitch or "Normal")
             self._control_panel.set_delivery(preset.delivery or "Normal")
+            self._voice_display_overridden = False
+            self._control_panel.set_source_indicator("voice", "")
             # Voice selection: only restore if the voice still exists.
             # If the voice is missing, leave the combo at "(No voice)".
             if not voice_missing:
@@ -3244,7 +3289,7 @@ class MainWindow(QMainWindow):
                 return
         preset = Preset(
             name=name,
-            voice_id=self._control_panel.get_selected_voice_id(),
+            voice_id=self._scene_voice_id(),
             emotion=self._emotion,
             style=self._style,
             speed=self._speed,
@@ -4126,7 +4171,7 @@ class MainWindow(QMainWindow):
                 return
 
         params = self._control_panel.get_parameters()
-        voice_id = self._control_panel.get_selected_voice_id()
+        voice_id = self._scene_voice_id()
         # Detect Raw Mode: if ON, the user wrote literal Higgs tokens and
         # we must NOT prepend global emotion/style/prosody tokens.
         raw_mode = self._editor.is_raw_mode()
@@ -5344,7 +5389,7 @@ class MainWindow(QMainWindow):
         # Same splitter pass as Generate Long (same parameters source,
         # same globals, same raw-mode and SFX policy).
         params = self._control_panel.get_parameters()
-        default_voice_id = self._control_panel.get_selected_voice_id()
+        default_voice_id = self._scene_voice_id()
         raw_mode = self._editor.is_raw_mode()
         from engine.narration_splitter import NarrationSplitter
         splitter = NarrationSplitter()
@@ -7047,6 +7092,8 @@ class MainWindow(QMainWindow):
         try:
             if not getattr(self, "_voice_display_overridden", False):
                 scene.voice_profile_id = self._control_panel.get_selected_voice_id()
+            elif self._voice_before_display:
+                scene.voice_profile_id = self._voice_before_display
         except Exception as exc:
             logger.error("Scene state save: failed to persist voice "
                          "selection for '%s': %s", scene.name, exc)
@@ -7910,7 +7957,7 @@ class MainWindow(QMainWindow):
         voice_id = None
         try:
             if self._control_panel is not None:
-                voice_id = self._control_panel.get_selected_voice_id()
+                voice_id = self._scene_voice_id()
         except Exception:
             voice_id = None
         self._save_current_scene_state()
@@ -8501,7 +8548,7 @@ class MainWindow(QMainWindow):
             import json as _json
             from datetime import datetime
             text = self._editor.get_text() if self._editor else ""
-            voice_id = self._control_panel.get_selected_voice_id() \
+            voice_id = self._scene_voice_id() \
                 if self._control_panel else None
             params = self._control_panel.get_parameters() \
                 if self._control_panel else None
@@ -9640,7 +9687,8 @@ class MainWindow(QMainWindow):
         # exit fullscreen or close the search bar.
         #
         # Priority: (1) stop a running generation, (2) exit fullscreen,
-        # (3) close the search bar, (4) default behaviour. Modal dialogs
+        # (3) close the search bar, (4) in Blocks mode drop the text
+        # selection, then the block scope, (5) default behaviour. Modal dialogs
         # run their own event loops and reject/close themselves on Esc
         # before this handler is ever reached.
         if key == Qt.Key.Key_Escape:
@@ -9654,6 +9702,10 @@ class MainWindow(QMainWindow):
             search_bar = getattr(self._editor, "_search_bar", None)
             if search_bar is not None and search_bar.isVisible():
                 self._editor._on_toggle_search()
+                return
+            if self._block_scope_valid_id() and (
+                    self._editor.clear_text_selection()
+                    or self._editor.clear_block_selection()):
                 return
             # Nothing to dismiss — fall through to default handling.
             super().keyPressEvent(event)

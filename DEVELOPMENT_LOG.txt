@@ -6235,3 +6235,16 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   (assets/icons/qss), az egész appban.
 - Mix & Master jobb panel: nagyobb térközök, 356 px széles.
 - Tesztek: tests/test_right_panel.py (11), a kapcsolódó fájlok, 5 verify.
+
+2026-12-22 — „Mire hat” sáv a jobb panelen (P3.47 #3)
+- A fejléc alatti sáv mutatja, mire hat az érzelem / stílus / prozódia:
+  egész jelenet, blokk (saját beállításaival), vagy blokk, amelyben szöveg
+  van kijelölve (borostyán: az egész blokkra hat). Gombok: Whole scene,
+  Make a block. Esc: előbb a kijelölés, aztán a blokk.
+- A pontosan egy blokkot lefedő kijelölés már azt a blokkot választja, nem
+  a következőt.
+- Hiba javítva: egy szereplős blokk után a szereplő hangja a legördülőben
+  maradt, és a jelenet hangjaként mentődhetett / generálódhatott.
+- A P3.45.5 hívásszám-teszt elvárása frissítve (a folytatás funkció óta
+  elavult volt).
+- Tesztek: tests/test_scope_strip.py (9), a kapcsolódó fájlok, 5 verify.

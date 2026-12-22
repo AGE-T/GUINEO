@@ -455,9 +455,10 @@ class TestSlotMaterialisationDocs(unittest.TestCase):
         self.assertIn("never on Re-detect", src)
 
     def test_sole_production_call_site_is_generate_long(self):
-        """The docstring claim is pinned to reality: exactly ONE
-        production call of materialize_expected_slots exists, in the
-        Generate Long structure event (ui/main_window.py)."""
+        """The docstring claim is pinned to reality: the structure is
+        WRITTEN by one production call of materialize_expected_slots, the
+        Generate Long structure event (ui/main_window.py). The second call
+        there only compares (Generate All Scenes resume)."""
         call_sites = []
         for layer in ("ui", "engine"):
             base = os.path.join(REPO, layer)
@@ -481,9 +482,9 @@ class TestSlotMaterialisationDocs(unittest.TestCase):
                                 call_sites.append(
                                     os.path.relpath(path, REPO))
         self.assertEqual(
-            call_sites, ["ui" + os.sep + "main_window.py"],
-            "materialize_expected_slots must have exactly one "
-            "production call site — the Generate Long structure event "
+            call_sites, ["ui" + os.sep + "main_window.py"] * 2,
+            "materialize_expected_slots: one writing and one "
+            "comparing call site — the Generate Long structure event "
             "(got {0})".format(call_sites))
 
 

@@ -3631,7 +3631,7 @@ tools/verify_*.py PASS (functional integrity 80/80).
 ### Deferred
 
 P3.47 #3 (Selection / Whole Block scope indicator): the user decided to
-postpone it (2026-12-11). Design and prototype are kept in
+postpone it (2026-12-11). **Implemented 2026-12-22.** Design and prototype are kept in
 `docs/design/P3_47_3_SCOPE_INDICATOR.md` and
 `docs/design/P3_47_3_scope_prototype.png`. Finding recorded there: a
 text selection never had its own scope; changes always apply to the
@@ -3775,3 +3775,7 @@ későbbre"). Recommended order: 1+2 before a long book run, then 3, 4, 5.
   launcher console killed the app.
 - **Tests deleted the user's `logs/`** on every run (`tests/conftest.py`).
 - Tests: `tests/test_fixes_1222.py`, `TestAlreadyConfigured`.
+- **Character voice saved as the Scene voice**: selecting a block with a
+  Character and then another block left the Character's voice in the
+  dropdown; saving or Generate Long then used it for the Scene. Fixed with
+  the scope strip (`tests/test_scope_strip.py`).

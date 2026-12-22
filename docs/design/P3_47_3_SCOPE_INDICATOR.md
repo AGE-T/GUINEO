@@ -1,7 +1,20 @@
 # P3.47 #3 — "Applies to" scope indicator (design, awaiting approval)
 
-Status: DRAFT — not implemented. Needs the user's approval of this
-document and of the prototype `P3_47_3_scope_prototype.png` first.
+Status: IMPLEMENTED 2026-12-22 (approved by the user). As built:
+
+- `ScopeStrip` in `ui/panels/right_panel.py`, under the panel header, with
+  the same height in every state so the controls never move.
+- One button per state: *Whole scene* (block) or *Make a block* (text
+  selected in the block). Esc drops the text selection first, then the
+  block scope.
+- The block state also lists the block's own settings. The tooltip says
+  that the voice and the generation settings always belong to the Scene.
+- A selection that ends exactly at the end of a block now belongs to that
+  block, not to the next one.
+- Found on the way and fixed: after a block with a Character, the
+  Character's voice stayed in the dropdown and could be saved as the
+  Scene's voice (`_scene_voice_id`, `_voice_before_display`).
+- Tests: `tests/test_scope_strip.py`.
 
 > 2026-12-22: the Friendly / Advanced tabs are gone. If this is built, the
 > strip goes under the panel header.

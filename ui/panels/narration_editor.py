@@ -1077,6 +1077,8 @@ class NarrationEditor(QWidget):
     text_changed = Signal(str)
     blocks_changed = Signal()
     block_selected = Signal(str)  # block_id ("" when deselected)
+    text_selection_changed = Signal()  # P3.50: feeds the scope strip
+    _keep_block_scope = False
     generate_long_requested = Signal()
     # P3.49: "Generate All Scenes" (Scene chain) button next to Generate Long.
     generate_all_scenes_requested = Signal()
@@ -1343,6 +1345,8 @@ class NarrationEditor(QWidget):
         self._editor.document().contentsChange.connect(
             self._on_contents_change)
         self._editor.cursorPositionChanged.connect(self._on_cursor_moved)
+        self._editor.selectionChanged.connect(
+            self.text_selection_changed.emit)
         self._editor.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._editor.customContextMenuRequested.connect(self._on_context_menu)
         layout.addWidget(self._editor, 1)
@@ -1660,9 +1664,13 @@ class NarrationEditor(QWidget):
             position, removed, added, self._editor.toPlainText())
 
     def _on_cursor_moved(self) -> None:
-        if self._mode != self.MODE_BLOCKS:
+        if self._mode != self.MODE_BLOCKS or self._keep_block_scope:
             return
-        pos = self._editor.textCursor().position()
+        cursor = self._editor.textCursor()
+        pos = cursor.position()
+        if cursor.hasSelection() and pos == cursor.selectionEnd():
+            pos -= 1    # the block of the last SELECTED character, not the
+            #             next one (a block selected exactly = that block)
         block = self._block_manager.get_block_at_offset(pos)
         if block and block.id != self._selected_block_id:
             self._selected_block_id = block.id
@@ -1829,6 +1837,58 @@ class NarrationEditor(QWidget):
             w = w.rstrip(".")
         return w
 
+
+    # Scope strip (P3_47_3_SCOPE_INDICATOR.md) ---------------------------
+    def block_scope_info(self, block_id: str) -> Optional[dict]:
+        """What the strip says about a block: its name, first words, own
+        settings, and whether only a part of it is selected."""
+        blocks = self._block_manager.blocks
+        n, block = next(((i, b) for i, b in enumerate(blocks, 1)
+                         if b.id == block_id), (0, None))
+        if block is None:
+            return None
+        text = self._editor.toPlainText()
+        cursor = self._editor.textCursor()
+        s, e = cursor.selectionStart(), cursor.selectionEnd()
+        lo, hi = max(s, block.start_offset), min(e, block.end_offset)
+        whole = text[block.start_offset:block.end_offset].strip()
+        picked = text[s:e].strip()
+        return {
+            "name": block.label or "Block {0}".format(n),
+            "snippet": " ".join(whole[:60].split()),
+            "own": [p for p in ("emotion", "style", "speed", "pitch",
+                                "delivery")
+                    if getattr(block, p) is not None],
+            "partial": bool(text[lo:hi].strip()) and picked != whole,
+        }
+
+    def clear_text_selection(self) -> bool:
+        """Drop the text selection. False when there was none."""
+        cursor = self._editor.textCursor()
+        if not cursor.hasSelection():
+            return False
+        cursor.clearSelection()
+        self._keep_block_scope = True     # the caret stays, so does the block
+        try:
+            self._editor.setTextCursor(cursor)
+        finally:
+            self._keep_block_scope = False
+        return True
+
+    def clear_block_selection(self) -> bool:
+        """Back to the whole Scene. False when no block was selected."""
+        if not self._selected_block_id:
+            return False
+        self._selected_block_id = None
+        self._update_properties_panel()
+        self._render_block_visuals()
+        self.block_selected.emit("")
+        return True
+
+    def create_block_from_selection(self) -> None:
+        if self._mode == self.MODE_BLOCKS \
+                and self._editor.textCursor().selectedText().strip():
+            self._create_block_from_selection()
 
     def _create_block_from_selection(self) -> None:
         cursor = self._editor.textCursor()

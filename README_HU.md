@@ -342,6 +342,9 @@ ekkor szó szerint küldi el a rendszer (megerősítő ablakkal).
 
 A jobb panel egyetlen nézet, fentről lefelé:
 
+- Az **Applies to** sáv mutatja, mire hat az érzelem, a stílus és a
+  prozódia: az egész jelenetre vagy a kijelölt blokkra. Ha pár szót jelölsz
+  ki, a *Make a block* gomb külön blokkot csinál belőlük.
 - **Project setup…**: az egész projekt beállító varázslója.
 - **VOICE**: a jelenet hangja; a *Browse…* gombbal kereshetsz és
   belehallgathatsz. Figyelmeztet, ha a jelenetnek nincs hangja.
