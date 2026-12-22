@@ -86,6 +86,27 @@ ASSEMBLE_BUTTON_QSS = """
 """
 
 
+# P3.51: "Open" on a project row (left panel and the top project list).
+OPEN_BUTTON_QSS = """
+    QPushButton#RowOpenButton {
+        background: rgba(208, 188, 255, 0.14);
+        color: #D0BCFF;
+        border: 1px solid #D0BCFF;
+        border-radius: 8px;
+        padding: 0px;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    QPushButton#RowOpenButton:hover, QPushButton#RowOpenButton:focus {
+        background: rgba(208, 188, 255, 0.28);
+    }
+    QPushButton#RowOpenButton:disabled {
+        background: transparent;
+        color: #6B7280;
+        border-color: #444444;
+    }
+"""
+
 # Additional SVG icons for Library section
 SVG_RECORD_VOICE_OVER = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 9c0-1.66 1.34-3 3-3s3 1.34 3 3-1.34 3-3 3-3-1.34-3-3zM3 19c0-3.31 5.37-6 9-6 1.61 0 3.11.42 4.35 1.15C14.87 14.71 14 16.23 14 18c0 .69.12 1.35.34 1.97C13.29 20.62 12.04 21 9 21c-3.63 0-9-2.69-9-6zm17.7-4.41l-1.41 1.41-2.79-2.79-2.79 2.79-1.41-1.41 2.79-2.79L12.3 9.7l1.41-1.41 2.79 2.79 2.79-2.79 1.41 1.41-2.79 2.79 2.79 2.79z"/></svg>'
 SVG_HISTORY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>'
@@ -318,6 +339,9 @@ class _SceneRow(QWidget):
     clicked_signal = Signal(str)  # emits entity_id
     # P3.34: dedicated Rename Scene affordance (ALL SCENES context rows).
     rename_requested = Signal(str)  # emits entity_id
+    # P3.51: a row that opens ANOTHER project (openable=True) is only
+    # selected by a click; its Open button, a double click or Enter opens.
+    open_selected = Signal(object)  # emits self
 
     # P3.44.4: row-action icon scale constants. The status badge and the
     # rename pencil sit on the RIGHT of 44px rows — previously both
@@ -328,6 +352,7 @@ class _SceneRow(QWidget):
     _STATUS_ICON_PX = 20    # status badge icon + box
     _RENAME_ICON_PX = 20    # rename pencil icon
     _RENAME_BTN_PX = ROW_ACTION_BTN_PX  # rename pencil button (28x28)
+    _OPEN_BTN_W = 64        # "Open" of a selected project row
 
     # P3.11: Scene status → icon name + color mapping.
     # Uses the canonical IconRegistry (Material Symbols Outlined SVGs).
@@ -365,8 +390,13 @@ class _SceneRow(QWidget):
                  subtitle: str = "", status: str = "",
                  character_id: str = "", renameable: bool = False,
                  voice_state: str = "", voice_name: str = "",
-                 voice_tip: str = ""):
+                 voice_tip: str = "", openable: bool = False,
+                 current: bool = False):
         super().__init__(parent)
+        self._openable = bool(openable)
+        self._current = bool(current)       # the project that is open now
+        self._selected = False
+        self._open_btn = None
         # WA_StyledBackground: ensures the stylesheet background-color is
         # actually painted on the widget.
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -532,6 +562,18 @@ class _SceneRow(QWidget):
             layout.addWidget(btn, 0)
             self._rename_btn = btn
 
+        if self._openable:
+            btn = QPushButton("Open")
+            btn.setObjectName("RowOpenButton")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFixedSize(self._OPEN_BTN_W, 28)
+            btn.setStyleSheet(OPEN_BUTTON_QSS)
+            btn.clicked.connect(
+                lambda: self.clicked_signal.emit(self._scene_id))
+            btn.hide()
+            layout.addWidget(btn, 0)
+            self._open_btn = btn
+
         self._update_style()
 
     def resizeEvent(self, event):
@@ -560,6 +602,8 @@ class _SceneRow(QWidget):
         if self._rename_btn is not None:
             # P3.44.4: 28px pencil button + 6px spacing.
             available -= self._RENAME_BTN_PX + 6
+        if self._selected and self._open_btn is not None:
+            available -= self._OPEN_BTN_W + 6
         if available < 40:
             available = 40
         elided = fm.elidedText(self._scene_name, Qt.TextElideMode.ElideRight, available)
@@ -572,6 +616,35 @@ class _SceneRow(QWidget):
             self.setToolTip(tip)
         elif self._subtitle:
             self.setToolTip(self._subtitle)
+        if self._openable and not self.is_current:
+            tip = self._scene_name
+            if self._subtitle:
+                tip += "  ·  " + self._subtitle
+            self.setToolTip(tip + "\n" + (
+                self._open_lock or "Double-click or press Open to switch."))
+
+    # P3.51 — project rows
+    _open_lock = ""
+
+    @property
+    def is_current(self) -> bool:
+        return self._current or self._is_active
+
+    def set_selected(self, on: bool) -> None:
+        self._selected = bool(on) and self._openable and not self.is_current
+        if self._open_btn is not None:
+            self._open_btn.setVisible(self._selected)
+        self._elide_text()
+        self._update_style()
+
+    def set_open_lock(self, reason: str) -> None:
+        """Why no other project can be opened now ("" = it can)."""
+        self._open_lock = reason
+        if self._open_btn is not None:
+            self._open_btn.setEnabled(not reason)
+            self._open_btn.setToolTip(
+                reason or "Open this project")
+            self._elide_text()
 
     def _update_style(self):
         # P3.34: the font-size lives IN THE STYLESHEET — the app-wide
@@ -596,7 +669,7 @@ class _SceneRow(QWidget):
             if self._sub_label is not None:
                 self._sub_label.setStyleSheet(
                     "color: #d0bcff; font-size: 12px; opacity: 0.8; border: none; background: transparent;")
-        elif self._is_hovered or self.hasFocus():
+        elif self._selected or self._is_hovered or self.hasFocus():
             self.setStyleSheet("""
                 _SceneRow {
                     background-color: rgba(53, 53, 52, 0.5);
@@ -627,17 +700,35 @@ class _SceneRow(QWidget):
 
     def set_active(self, active: bool):
         self._is_active = active
+        if active and self._selected:
+            self.set_selected(False)
         self._update_style()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        if self._openable:
+            self.open_selected.emit(self)
+        else:
+            self.clicked_signal.emit(self._scene_id)
+
+    def mouseDoubleClickEvent(self, event):
+        if not self._openable:
+            super().mouseDoubleClickEvent(event)
+        elif (event.button() == Qt.MouseButton.LeftButton
+                and not self.is_current):
             self.clicked_signal.emit(self._scene_id)
 
     # P3.47 #4 — keyboard access
     def keyPressEvent(self, event):
         key = event.key()
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.clicked_signal.emit(self._scene_id)
+            if not self._openable:
+                self.clicked_signal.emit(self._scene_id)
+            elif key == Qt.Key.Key_Space:
+                self.open_selected.emit(self)
+            elif not self.is_current:
+                self.clicked_signal.emit(self._scene_id)
             event.accept()
             return
         if key == Qt.Key.Key_F2 and self._rename_btn is not None:
@@ -1063,6 +1154,9 @@ class Sidebar(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._project_lock = ""           # P3.51 (set_locks)
+        self._scene_lock = ""
+        self._lock_tips = {}
         # CRITICAL: WA_StyledBackground makes QWidget paint its own stylesheet
         # background. Without this, the stylesheet background-color is ignored
         # and the widget appears transparent — the ambient bleeds through.
@@ -1127,6 +1221,7 @@ class Sidebar(QWidget):
             }
             QPushButton:hover { opacity: 0.9; }
             QPushButton:pressed { opacity: 0.8; }
+            QPushButton:disabled { background: #3A3A3A; color: #777777; }
         """)
         self._new_project_btn.clicked.connect(self.new_project_requested.emit)
         layout.addWidget(self._new_project_btn)
@@ -1529,8 +1624,10 @@ class Sidebar(QWidget):
         }
         if context in tooltips:
             self._add_scene_btn.setVisible(True)
-            self._add_scene_btn.setEnabled(True)
-            self._add_scene_btn.setToolTip(tooltips[context])
+            lock = (self._project_lock if context == "Projects"
+                    else self._scene_lock)
+            self._add_scene_btn.setEnabled(not lock)
+            self._add_scene_btn.setToolTip(lock or tooltips[context])
         else:
             # History or unknown — hide the button
             self._add_scene_btn.setVisible(False)
@@ -1737,7 +1834,11 @@ class Sidebar(QWidget):
                             renameable=(current_context == "Scenes"),
                             voice_state=entry.get("voice_state", ""),
                             voice_name=entry.get("voice_name", ""),
-                            voice_tip=entry.get("voice_tip", ""))
+                            voice_tip=entry.get("voice_tip", ""),
+                            openable=(current_context == "Projects"
+                                      or bool(entry.get("other_project"))))
+            row.open_selected.connect(self._select_open_row)
+            self._lock_row(row)
             # P3.5 Final Correction: apply active state derived from
             # authoritative MainWindow state.
             if active_id is not None and entity_id == active_id:
@@ -1804,6 +1905,46 @@ class Sidebar(QWidget):
                 row.set_active(row._scene_id == entity_id if isinstance(row, _SceneRow)
                                else row._character_id == entity_id)
 
+    # P3.51 -------------------------------------------------------------
+    def _open_rows(self) -> list:
+        rows = []
+        for lay in (self._context_list_layout, self._scene_list_layout):
+            for i in range(lay.count()):
+                w = lay.itemAt(i).widget()
+                if isinstance(w, _SceneRow):
+                    rows.append(w)
+        return rows
+
+    def _select_open_row(self, row) -> None:
+        for r in self._open_rows():
+            if r is not row and r._selected:
+                r.set_selected(False)
+        row.set_selected(True)
+
+    def _lock_row(self, row) -> None:
+        row.set_open_lock(self._project_lock)
+        if row._rename_btn is not None:
+            row._rename_btn.setEnabled(not self._scene_lock)
+            row._rename_btn.setToolTip(self._scene_lock or "Rename Scene")
+        row.setCursor(Qt.CursorShape.ForbiddenCursor
+                      if self._scene_lock and not row._openable
+                      and self._current_recents_context == "Scenes"
+                      else Qt.CursorShape.PointingHandCursor)
+
+    def set_locks(self, project: str = "", scene: str = "") -> None:
+        """What cannot be done now, and why ("" = free): ``project`` =
+        switch or create projects and assemble; ``scene`` = switch,
+        create or rename Scenes and Characters."""
+        self._project_lock, self._scene_lock = project, scene
+        for btn in (self._new_project_btn, self._assemble_btn):
+            if btn not in self._lock_tips:
+                self._lock_tips[btn] = btn.toolTip()
+            btn.setEnabled(not project)
+            btn.setToolTip(project or self._lock_tips[btn])
+        self._update_add_button_for_context(self._current_recents_context)
+        for row in self._open_rows():
+            self._lock_row(row)
+
     def set_recents(self, entries: list, context: str = "") -> None:
         """P3.4: Replace the Recents list with the given entries.
 
@@ -1864,8 +2005,14 @@ class Sidebar(QWidget):
                 character_id = entry.get("character_id", "")
                 # P3.6: Use the new _SceneRow with subtitle support.
                 row = _SceneRow(entity_id, display_name, self,
-                                subtitle=subtitle, character_id=character_id)
+                                subtitle=subtitle, character_id=character_id,
+                                openable=(context_now == "Projects"
+                                          or bool(entry.get(
+                                              "other_project"))),
+                                current=bool(entry.get("current")))
                 row._recent_key = key
+                row.open_selected.connect(self._select_open_row)
+                self._lock_row(row)
                 # P3.4: Connect to context-aware recent_item_clicked signal
                 # instead of the legacy scene_selected signal.
                 row.clicked_signal.connect(

@@ -180,6 +180,15 @@ class RightPanel(QWidget):
         foot.addWidget(self._generate_btn)
         layout.addWidget(footer)
 
+        # P3.51: dims the settings while they are locked. Clicks and the
+        # wheel go through (the controls below are disabled).
+        self._lock_veil = QFrame(self)
+        self._lock_veil.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._lock_veil.setStyleSheet(
+            "background: rgba(20, 20, 20, 0.62); border: none;")
+        self._lock_veil.hide()
+
         # --- Signals of the controls → this wrapper ---
         c = self._controls
         for name in ("emotion_changed", "style_changed", "speed_changed",
@@ -279,6 +288,28 @@ class RightPanel(QWidget):
 
     def batch_update(self):
         return self._controls.batch_update()
+
+    def set_locked(self, reason: str = "") -> None:
+        """P3.51: the Scene is being generated, so its settings cannot
+        change ("" frees them). Scrolling and reading still work."""
+        locked = bool(reason)
+        self._controls.setEnabled(not locked)
+        self._scope.setEnabled(not locked)
+        self._lock_veil.setToolTip(reason)
+        self._lock_veil.setVisible(locked)
+        self._place_veil()
+
+    def _place_veil(self) -> None:
+        if self._lock_veil.isVisibleTo(self):
+            top = self._scope.geometry().top()
+            self._lock_veil.setGeometry(
+                0, top, self.width(),
+                self._scroll.geometry().bottom() - top + 1)
+            self._lock_veil.raise_()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._place_veil()
 
     def set_generate_enabled(self, enabled):
         self._generate_btn.setEnabled(enabled)

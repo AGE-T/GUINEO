@@ -282,6 +282,8 @@ class MixMasterWindow(QWidget):
         bar.addWidget(self._place_btn)
         bar.addWidget(self._clear_music_btn)
         bar.addSpacing(12)
+        self._generation_lock = ""        # P3.51 (set_generation_lock)
+        self._lock_tips = {}
         self._render_btn = QPushButton("Render all")
         self._render_btn.setObjectName("ToolButton")
         self._render_btn.setToolTip(
@@ -1334,7 +1336,23 @@ class MixMasterWindow(QWidget):
         return snapshot(chapters), opts, RenderStore(
             project_render_dir(self._app_root, self._project))
 
+    def set_generation_lock(self, reason: str = "") -> None:
+        """P3.51: no render or export while audio is generated (the
+        chapters may still change). Listening goes on; a render that
+        already runs can be stopped."""
+        if reason == self._generation_lock:
+            return
+        self._generation_lock = reason
+        for btn in (self._render_btn, self._export_btn):
+            if btn not in self._lock_tips:
+                self._lock_tips[btn] = btn.toolTip()
+            btn.setToolTip(reason or self._lock_tips[btn])
+        self._export_btn.setEnabled(not reason)
+        self._render_btn.setEnabled(not reason or self.rendering_all)
+
     def toggle_render_all(self) -> None:
+        if self._generation_lock and not self.rendering_all:
+            return
         if self.rendering_all:
             self.stop_render_all()
             self._render_btn.setEnabled(False)
@@ -1389,7 +1407,7 @@ class MixMasterWindow(QWidget):
 
     def _show_rendering(self, on: bool) -> None:
         self._render_btn.setText("Stop render" if on else "Render all")
-        self._render_btn.setEnabled(True)
+        self._render_btn.setEnabled(on or not self._generation_lock)
 
     def _on_render_progress(self, run: int, done: int, total: int) -> None:
         if run != self._render_run or self._render_stop is None or \

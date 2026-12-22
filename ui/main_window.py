@@ -70,6 +70,7 @@ class MainWindow(QMainWindow):
     _model_load_for_gen_signal = Signal(object, str)  # ModelStatus, text
     _generation_finished_signal = Signal(object)   # GenerationResult
     _generation_failed_signal = Signal(object)     # GenerationResult
+    _generation_state_signal = Signal()            # P3.51: refresh the locks
     _wizard_sample_signal = Signal(str, object)    # style key, result
     _playback_position_signal = Signal(float, float)  # position_sec, duration_sec
     _playback_finished_signal = Signal()
@@ -201,6 +202,11 @@ class MainWindow(QMainWindow):
         self._model_status_signal.connect(self._refresh_model_status)
         self._wizard_sample_signal.connect(self._on_wizard_sample_done)
         self._generation_failed_signal.connect(self._on_generation_failed_ui)
+        # Queued: GENERATION_STARTED is emitted inside the worker pool's
+        # lock, where asking "is it generating?" would wait forever.
+        self._generation_state_signal.connect(
+            self._refresh_generation_lock,
+            Qt.ConnectionType.QueuedConnection)
         self._playback_position_signal.connect(self._on_playback_position)
         self._playback_finished_signal.connect(self._on_playback_finished)
         self._history_changed_signal.connect(self._refresh_sidebar)
@@ -663,6 +669,9 @@ class MainWindow(QMainWindow):
         self._waveform.pause_requested.connect(self._on_pause)
         self._waveform.stop_requested.connect(self._on_stop_playback)
         self._waveform.seek_requested.connect(self._on_seek)
+        self._waveform.offer_accepted.connect(self._on_new_audio_accepted)
+        self._project_scene_bar.generation_banner.stop_requested.connect(
+            self._on_banner_stop)
         self._waveform.volume_changed.connect(self._on_volume_changed)
 
     # ------------------------------------------------------------------
@@ -1398,10 +1407,11 @@ class MainWindow(QMainWindow):
         Preview: Generate OFF, Generate Long OFF
         Raw Mode: Generate ON, Generate Long ON
         """
-        self._top_nav.set_generate_enabled(can_generate)
-        self._control_panel.set_generate_enabled(can_generate)
+        free = not self._generation_state()[0]      # P3.51
+        self._top_nav.set_generate_enabled(can_generate and free)
+        self._control_panel.set_generate_enabled(can_generate and free)
         # Generate Long button in the editor mode bar
-        self._editor._generate_long_btn.setEnabled(can_generate_long)
+        self._editor._generate_long_btn.setEnabled(can_generate_long and free)
         self._editor._generate_long_btn.setVisible(can_generate_long)
         logger.info("Generate capability: generate=%s, generate_long=%s",
                     can_generate, can_generate_long)
@@ -1759,6 +1769,8 @@ class MainWindow(QMainWindow):
         set_selected_voice_id(voice_id) that does the right thing
         (blocks signals so the cascade stops here).
         """
+        if self._edit_blocks("change the voice of this Scene"):
+            return
         if self._engine is None:
             return
         voice = self._engine.get_voice(voice_id)
@@ -1855,7 +1867,8 @@ class MainWindow(QMainWindow):
         dialog = VoiceLibraryDialog(
             self._engine, self,
             dependency_scanner=self._find_voice_dependencies,
-            reference_clearer=self._clear_voice_references)
+            reference_clearer=self._clear_voice_references,
+            delete_blocked=self._busy_reason)
         dialog.voice_selected.connect(self._on_sidebar_voice_selected)
         dialog.exec()
         # The engine's VOICE_CHANGED notification already refreshed the
@@ -2080,7 +2093,10 @@ class MainWindow(QMainWindow):
         recent_entries = []
         if context == "Projects":
             for r in self._recents_manager.get_recent_projects():
-                recent_entries.append({"id": r.entity_id, "name": r.display_name})
+                recent_entries.append({
+                    "id": r.entity_id, "name": r.display_name,
+                    "current": (self._active_project is not None
+                                and r.entity_id == self._active_project.id)})
         elif context == "Scenes":
             for r in self._recents_manager.get_recent_scenes():
                 name = r.display_name
@@ -2098,7 +2114,9 @@ class MainWindow(QMainWindow):
                             subtitle = p.name
                             if self._active_project and r.project_id != self._active_project.id:
                                 name += " (other project)"
-                recent_entries.append({"id": r.entity_id, "name": name, "subtitle": subtitle})
+                recent_entries.append({
+                    "id": r.entity_id, "name": name, "subtitle": subtitle,
+                    "other_project": self._is_other_project(r.project_id)})
         elif context == "Characters":
             for r in self._recents_manager.get_recent_characters():
                 name = r.display_name
@@ -2114,7 +2132,9 @@ class MainWindow(QMainWindow):
                         if p:
                             subtitle = p.name
                 recent_entries.append({"id": r.entity_id, "name": name, "subtitle": subtitle,
-                                       "character_id": r.entity_id})
+                                       "character_id": r.entity_id,
+                                       "other_project":
+                                       self._is_other_project(r.project_id)})
         elif context == "History":
             for r in self._recents_manager.get_recent_history():
                 recent_entries.append({"id": r.entity_id, "name": r.display_name, "subtitle": r.subtitle})
@@ -2261,6 +2281,11 @@ class MainWindow(QMainWindow):
                     })
         return entries
 
+    def _is_other_project(self, project_id) -> bool:
+        """P3.51: would opening this Recents entry switch projects?"""
+        return bool(project_id and self._active_project is not None
+                    and project_id != self._active_project.id)
+
     def _on_recent_item_clicked(self, context: str, entity_id: str) -> None:
         """P3.4 Finalization: Handle a click on a Recent item.
 
@@ -2288,6 +2313,8 @@ class MainWindow(QMainWindow):
                 self._update_recents()
             QMessageBox.information(self, APP_NAME,
                 "This project is no longer available.\nIt may have been deleted.")
+            return
+        if self._busy_blocks("switch projects"):  # P3.51
             return
         self._load_native_project(project)
 
@@ -2337,6 +2364,8 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, APP_NAME,
                 "The project for this scene is no longer available.")
             return
+        if self._busy_blocks("switch projects"):  # P3.51
+            return
         # Load the project
         self._load_native_project(project)
         # Now switch to the specific scene
@@ -2385,6 +2414,10 @@ class MainWindow(QMainWindow):
                     char_name = c.name
                     break
         if not project_id:
+            return
+        if ((self._active_project is None
+                or self._active_project.id != project_id)
+                and self._busy_blocks("switch projects")):  # P3.51
             return
         # Track the selected character for active-state highlighting
         # (authoritative state — drives the row highlight).
@@ -2585,12 +2618,16 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     def _on_undo(self) -> None:
         """Undo the last edit in the prompt editor."""
+        if self._edit_blocks("undo"):
+            return
         editor = self._editor._editor  # NarrationEditor's internal QPlainTextEdit
         if editor.document().isUndoAvailable():
             editor.document().undo()
 
     def _on_redo(self) -> None:
         """Redo the last undone edit in the prompt editor."""
+        if self._edit_blocks("redo"):
+            return
         editor = self._editor._editor  # NarrationEditor's internal QPlainTextEdit
         if editor.document().isRedoAvailable():
             editor.document().redo()
@@ -2822,6 +2859,7 @@ class MainWindow(QMainWindow):
 
     def _on_stop(self) -> None:
         """User pressed Stop (Esc)."""
+        self._generation_state_signal.emit()
         if self._engine is not None:
             self._engine.cancel_generation()
             self._status_bar.set_generating(False)
@@ -2833,6 +2871,8 @@ class MainWindow(QMainWindow):
             self._status_bar.showMessage("Generation stopped", 3000)
 
     def _on_clear(self) -> None:
+        if self._edit_blocks("clear the text"):
+            return
         self._editor.clear_text()
         self._waveform.clear()
 
@@ -2956,6 +2996,7 @@ class MainWindow(QMainWindow):
         self._toolbar.set_stop_enabled(True)
         self._control_panel.set_generate_enabled(False)
         self._status_bar.showMessage("Generating...", 0)
+        self._generation_state_signal.emit()
 
     def _on_generation_finished(self, event) -> None:
         """Called when generation finishes (may be on worker thread).
@@ -2966,6 +3007,7 @@ class MainWindow(QMainWindow):
 
     def _on_generation_finished_ui(self, result) -> None:
         """Handle generation completion on the UI thread."""
+        self._generation_state_signal.emit()
         self._status_bar.set_generating(False)
         # Re-derive Generate capability from the current editor mode
         # (NOT blindly re-enable). In Narration Blocks mode, Generate
@@ -2978,7 +3020,7 @@ class MainWindow(QMainWindow):
         if result and result.success:
             self._status_bar.set_generation_time(
                 result.generation_time, result.realtime_factor)
-            self._waveform.set_audio_info(
+            loaded = self._show_new_audio(
                 result.output_duration, result.output_sample_rate,
                 result.output_path)
             # Update the status bar's sample rate + format badges.
@@ -2986,7 +3028,8 @@ class MainWindow(QMainWindow):
             params = result.parameters
             if params:
                 self._status_bar.set_output_format(params.output_format)
-            if params and params.auto_play and result.output_path:
+            if (loaded and params and params.auto_play
+                    and result.output_path):
                 self._engine.play_audio(result.output_path)
             self._refresh_sidebar()
             self._status_bar.showMessage(
@@ -3061,6 +3104,7 @@ class MainWindow(QMainWindow):
 
     def _on_generation_failed_ui(self, result) -> None:
         """Handle generation failure on the UI thread."""
+        self._generation_state_signal.emit()
         self._status_bar.set_generating(False)
         # Re-derive Generate capability from the current editor mode
         # (NOT blindly re-enable). In Narration Blocks mode, Generate
@@ -3162,6 +3206,8 @@ class MainWindow(QMainWindow):
               "(No voice)".
         """
         if self._preset_manager is None:
+            return
+        if self._edit_blocks("apply a preset"):
             return
         # Block preset application while a batch is running — modifying the
         # control panel state mid-generation can cause a freeze because the
@@ -4052,10 +4098,8 @@ class MainWindow(QMainWindow):
 
     # ---- progress + lock --------------------------------------------
     def _on_chain_progress(self, index: int, total: int, name: str) -> None:
-        if getattr(self, "_chain_label", None) is not None:
-            self._chain_label.setText(
-                "Generate All Scenes  {0} / {1}  \u00b7  {2}".format(
-                    index, total, name))
+        self._chain_progress = (index, total, name)
+        self._refresh_generation_lock()
 
     def _on_chain_stop(self) -> None:
         chain = getattr(self, "_scene_chain", None)
@@ -4068,43 +4112,198 @@ class MainWindow(QMainWindow):
             "Stopping after the current part…", 5000)
 
     def _set_chain_lock(self, on: bool) -> None:
-        """Progress strip in the status bar + locks while the chain runs."""
-        from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
-        if on and getattr(self, "_chain_strip", None) is None:
-            strip = QFrame()
-            strip.setObjectName("SceneChainStrip")
-            strip.setStyleSheet(
-                "QFrame#SceneChainStrip { background: rgba(249,115,22,0.14);"
-                " border: 1px solid #F97316; border-radius: 6px; }")
-            lay = QHBoxLayout(strip)
-            lay.setContentsMargins(8, 0, 4, 0)
-            lay.setSpacing(8)
-            self._chain_label = QLabel("Generate All Scenes")
-            self._chain_label.setStyleSheet(
-                "color: #F97316; font-weight: 600; background: transparent;"
-                " border: none;")
-            lay.addWidget(self._chain_label)
-            self._chain_stop_btn = QPushButton("Stop chain")
-            self._chain_stop_btn.clicked.connect(self._on_chain_stop)
-            lay.addWidget(self._chain_stop_btn)
-            self._status_bar.addPermanentWidget(strip)
-            self._chain_strip = strip
-        if getattr(self, "_chain_strip", None) is not None:
-            self._chain_strip.setVisible(on)
-        # Editing a Scene mid-chain would change what the next save
-        # writes; the text stays readable.
+        """The chain started or ended: strip and locks follow."""
+        if on:
+            self._chain_progress = None
+        self._chain_strip = self._project_scene_bar.generation_banner
+        self._refresh_generation_lock()
+
+    # ------------------------------------------------------------------
+    # P3.51 — what is locked while audio is generated
+    # (docs/design/P3_51_GENERATION_LOCKS.md)
+    # ------------------------------------------------------------------
+    # Menu actions locked during any generation / only during the chain.
+    _BUSY_ACTIONS = (
+        "generate", "generate_long", "generate_all_scenes", "new_project",
+        "open_project", "import_book", "reimport_book", "export_project",
+        "assemble_scenes", "setup_wizard", "load_scene", "benchmark")
+    _CHAIN_ACTIONS = ("new_scene", "pronunciation")
+    _LOCK_POLL_MS = 400
+
+    def _generation_state(self):
+        """(kind, ids of the Scenes being generated); kind is "chain",
+        "batch", "single" or "" (free; a voice sample locks nothing)."""
+        if self._chain_running():
+            return "chain", set()
+        bm = getattr(self, "_batch_manager", None)
+        if bm is not None and bm.is_running is True:
+            return "batch", {
+                j.scene_id for j in bm.jobs
+                if getattr(j, "scene_id", None)
+                and getattr(j.status, "value", "") not in (
+                    "completed", "failed", "skipped")}
+        eng = getattr(self, "_engine", None)
+        if eng is not None and getattr(eng, "is_generating", False) is True:
+            req = getattr(eng, "current_request", None)
+            if getattr(req, "preview", False) is True:
+                return "", set()
+            return "single", {getattr(req, "scene_id", None)} - {None}
+        return "", set()
+
+    def _busy_reason(self) -> str:
+        kind = self._generation_state()[0]
+        if kind == "chain":
+            return ("Generate All Scenes is running. Stop it or wait for it "
+                    "to finish.")
+        return ("Audio is being generated. Stop it or wait for it to finish."
+                if kind else "")
+
+    def _busy_blocks(self, action: str) -> bool:
+        """True (and a status note) when a running generation of any kind
+        forbids ``action``."""
+        if self._chain_blocks(action):
+            return True
+        if self._generation_state()[0] in ("", "chain"):
+            return False                    # chain: its own Scene switch
+        self._status_bar.showMessage(
+            "Audio is being generated \u2014 cannot {0} now. Stop it or wait "
+            "for it to finish.".format(action), 6000)
+        return True
+
+    def _edit_blocks(self, action: str) -> bool:
+        """True (and a status note) when the open Scene is read-only."""
+        if self._chain_blocks(action):
+            return True
+        kind, ids = self._generation_state()
+        if kind in ("", "chain") or self._active_scene is None \
+                or self._active_scene.id not in ids:
+            return False
+        self._status_bar.showMessage(
+            "This Scene is being generated \u2014 cannot {0} now.".format(
+                action), 6000)
+        return True
+
+    def _refresh_generation_lock(self) -> None:
+        """Bring the locks, the strip and the buttons in line with what
+        is being generated. Runs on every start and end, on every Scene
+        switch, and on a timer while something runs, so that no lost
+        event can leave the window locked."""
+        kind, ids = self._generation_state()
+        scene = self._active_scene
+        edit = kind == "chain" or (scene is not None and scene.id in ids)
+        key = (kind, edit)
+        if key != getattr(self, "_lock_key", ("", False)):
+            self._lock_key = key
+            self._apply_generation_lock(kind, edit)
+        self._update_generation_banner(kind)
+        timer = getattr(self, "_lock_timer", None)
+        if timer is None:
+            timer = self._lock_timer = QTimer(self)
+            timer.setInterval(self._LOCK_POLL_MS)
+            timer.timeout.connect(self._refresh_generation_lock)
+        if kind and not timer.isActive():
+            timer.start()
+        elif not kind and timer.isActive():
+            timer.stop()
+
+    def _apply_generation_lock(self, kind: str, edit: bool) -> None:
+        reason = self._busy_reason()
+        chain = reason if kind == "chain" else ""
+        for names, why in ((self._BUSY_ACTIONS, reason),
+                           (self._CHAIN_ACTIONS, chain),
+                           (("clear",), reason if edit else "")):
+            for name in names:
+                act = self._menu_bar.get_action(name)
+                if act is not None:
+                    act.setEnabled(not why)
+                    act.setToolTip(why)
+        self._project_scene_bar.set_locks(reason, chain, reason)
+        self._sidebar.set_locks(reason, chain)
+        self._top_nav.set_assemble_lock(reason)
+        ed_reason = ("" if not edit else chain or
+                     "This Scene is being generated, so it is read-only.")
+        self._editor.set_locked(ed_reason)
+        self._control_panel.set_locked(ed_reason)
+        self._editor._generate_all_btn.setEnabled(not kind)
+        # The three Generate buttons follow the editor mode AND the lock.
+        self._editor.refresh_generate_capability()
+        win = getattr(self, "_mix_window", None)
+        if win is not None:
+            win.set_generation_lock(reason)
+        if not kind:
+            self._generation_stopping = False
+
+    def _update_generation_banner(self, kind: str) -> None:
+        banner = self._project_scene_bar.generation_banner
+        if not kind:
+            banner.show_state("")
+            return
+        bm = self._batch_manager
+        part = scene_id = ""
+        paused = False
+        if bm is not None and bm.is_running is True:
+            jobs, i = bm.jobs, bm.current_index
+            if i is not None and i < len(jobs):
+                part = "part {0} of {1}".format(i + 1, len(jobs))
+                scene_id = getattr(jobs[i], "scene_id", None) or ""
+            paused = bm.is_paused is True
+        elif kind == "single":
+            req = getattr(self._engine, "current_request", None)
+            scene_id = getattr(req, "scene_id", None) or ""
+        bits = []
+        if kind == "chain":
+            index, total, name = (getattr(self, "_chain_progress", None)
+                                  or (0, 0, ""))
+            bits.append("All Scenes {0} / {1}".format(index, total)
+                        if total else "All Scenes")
+        else:
+            bits.append("Generating")
+            scene = self._scene_owner(scene_id)[1] if scene_id else None
+            name = scene.name if scene is not None else ""
+        if name:
+            bits.append(name if len(name) <= 36 else name[:35] + "\u2026")
+        if part:
+            bits.append(part)
+        if paused:
+            bits.append("paused")
+        banner.show_state(
+            "  \u00b7  ".join(bits), name,
+            getattr(self, "_generation_stopping", False) is True)
+
+    def _on_banner_stop(self) -> None:
+        kind = self._generation_state()[0]
+        self._generation_stopping = bool(kind)
+        if kind == "chain":
+            self._on_chain_stop()
+        elif kind == "batch":
+            self._batch_manager.stop()
+            self._status_bar.showMessage(
+                "Stopping after the current part\u2026", 5000)
+        elif kind == "single":
+            self._on_stop()
+        self._refresh_generation_lock()
+
+    # ---- the player keeps what is being listened to -------------------
+    def _show_new_audio(self, duration, sample_rate, path,
+                        label: str = "New part ready") -> bool:
+        """Load finished audio into the player, or offer it with a button
+        when something is playing or paused. True when it was loaded."""
         try:
-            self._editor._editor.setReadOnly(on)
+            listening = (self._engine is not None and
+                         self._engine.get_playback_state()
+                         in ("playing", "paused"))
         except Exception:
-            pass
-        for btn_name in ("_generate_long_btn", "_generate_all_btn"):
-            btn = getattr(self._editor, btn_name, None)
-            if btn is not None:
-                btn.setEnabled(not on)
-        try:
-            self._top_nav.set_generate_enabled(not on)
-        except Exception:
-            pass
+            listening = False
+        if listening:
+            self._waveform.offer_audio(duration, sample_rate, path, label)
+            return False
+        self._waveform.set_audio_info(duration, sample_rate, path)
+        return True
+
+    def _on_new_audio_accepted(self) -> None:
+        if self._engine is not None:
+            self._engine.stop_playback()
+        self._waveform.take_offer()
 
     def _on_generate_long_narration(self) -> None:
         """Split text into safe parts and generate via Batch."""
@@ -5816,8 +6015,8 @@ class MainWindow(QMainWindow):
                 logger.warning(
                     "Could not add history entry for scene combine: %s", exc)
 
-            self._waveform.set_audio_info(
-                combined_duration, 24000, combined_rel)
+            self._show_new_audio(combined_duration, 24000, combined_rel,
+                                 "Combined audio ready")
             self._status_bar.showMessage(
                 "Scene combined: {0} parts → {1} ({2:.1f}s) — Scene output "
                 "→ Combined v{3:02d}".format(
@@ -6266,8 +6465,8 @@ class MainWindow(QMainWindow):
                 logger.warning("Could not read combined duration: %s", exc)
 
             # Load the combined audio into the waveform player.
-            self._waveform.set_audio_info(
-                combined_duration, 24000, combined_rel)
+            self._show_new_audio(combined_duration, 24000, combined_rel,
+                                 "Combined audio ready")
             if is_dialogue:
                 self._status_bar.showMessage(
                     "Dialogue: {0} parts concatenated ({1:.1f}s) + {2} stems".format(
@@ -6418,6 +6617,8 @@ class MainWindow(QMainWindow):
         the edit icon) is available immediately afterwards — no second
         creation path is introduced.
         """
+        if self._chain_blocks("create a Scene"):
+            return
         if self._active_project is None:
             QMessageBox.information(self, APP_NAME,
                 "No active project.\n\nCreate or open a project first.")
@@ -6525,6 +6726,8 @@ class MainWindow(QMainWindow):
         The Character is created on the ACTIVE PROJECT only (no global
         Characters) and persisted through the existing ProjectManager.
         """
+        if self._chain_blocks("create a Character"):
+            return
         if self._active_project is None:
             QMessageBox.information(self, APP_NAME,
                 "No active project.\n\nCharacters belong to a Project — "
@@ -6574,6 +6777,9 @@ class MainWindow(QMainWindow):
         The row reverts on rejection (the list is rebuilt from the
         authoritative Project).
         """
+        if self._chain_blocks("rename a Character"):
+            self._sidebar.refresh_character_rows_voices()
+            return
         if self._active_project is None:
             return
         char = self._active_project.get_character(character_id)
@@ -6619,6 +6825,9 @@ class MainWindow(QMainWindow):
         precedence resolves during generation:
             Block Character > Scene Voice > UI Voice.
         """
+        if self._chain_blocks("change a Character's voice"):
+            self._sidebar.refresh_character_rows_voices()
+            return
         if self._active_project is None:
             return
         char = self._active_project.get_character(character_id)
@@ -6659,6 +6868,8 @@ class MainWindow(QMainWindow):
             disappears from it)
           - the Project is saved
         """
+        if self._busy_blocks("delete a Character"):
+            return
         if self._active_project is None:
             return
         char = self._active_project.get_character(character_id)
@@ -6726,6 +6937,8 @@ class MainWindow(QMainWindow):
         SECONDARY details editor (description / role / tags) for the
         given Character. The basic name + Voice Profile workflow lives
         inline in the CHARACTERS panel."""
+        if self._chain_blocks("edit a Character"):
+            return
         if self._active_project is None:
             return
         # Ensure the Character is the highlighted one when the dialog
@@ -6739,6 +6952,8 @@ class MainWindow(QMainWindow):
     def _on_project_switch(self, project_id: str) -> None:
         """P3.15: Switch to a different Project from the top bar dropdown."""
         if self._project_manager is None or not project_id:
+            return
+        if self._busy_blocks("switch projects"):  # P3.51
             return
         project = self._project_manager.get_project(project_id)
         if project is not None:
@@ -6877,6 +7092,8 @@ class MainWindow(QMainWindow):
 
     def _on_scene_move_up(self) -> None:
         """P3.21: Move the active Scene up in the sort order."""
+        if self._chain_blocks("move Scenes"):
+            return
         if self._active_project is None or self._active_scene is None:
             return
         scenes = self._get_sorted_scenes()
@@ -6896,6 +7113,8 @@ class MainWindow(QMainWindow):
 
     def _on_scene_move_down(self) -> None:
         """P3.21: Move the active Scene down in the sort order."""
+        if self._chain_blocks("move Scenes"):
+            return
         if self._active_project is None or self._active_scene is None:
             return
         scenes = self._get_sorted_scenes()
@@ -6971,6 +7190,8 @@ class MainWindow(QMainWindow):
         label + its dropdown menus) — persistence flows through the
         normal Project save (the entity is the source of truth).
         """
+        if self._chain_blocks("rename Scenes"):
+            return
         from PySide6.QtWidgets import QInputDialog
         # ---- Resolve the target Scene (+ its Project) ----
         scene = None
@@ -7254,6 +7475,8 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             logger.warning("Scene state load: block selection restore "
                            "failed for '%s': %s", scene.name, exc)
+        # P3.51: is the Scene that is open now the one being generated?
+        self._refresh_generation_lock()
         # Update prompt preview
         self._update_prompt_preview()
         logger.info("P2: Loaded scene state: '%s' (text=%d chars, blocks=%d)",
@@ -7309,6 +7532,8 @@ class MainWindow(QMainWindow):
         the unified Voice Profiles screen uses (shared helpers).
         """
         if self._engine is None or not voice_id:
+            return
+        if self._busy_blocks("delete a voice"):
             return
         voice = self._engine.get_voice(voice_id)
         if voice is None:
@@ -7676,6 +7901,8 @@ class MainWindow(QMainWindow):
         """Open the benchmark dialog."""
         if self._engine is None:
             return
+        if self._busy_blocks("run the benchmark"):
+            return
         from ui.panels.benchmark_dialog import BenchmarkDialog
         dialog = BenchmarkDialog(self._engine, self)
         dialog.raise_()
@@ -7697,6 +7924,8 @@ class MainWindow(QMainWindow):
         entry = self._engine._history.get_entry(entry_id)
         if entry is None:
             return
+        if self._edit_blocks("load a history entry"):
+            return
         # Load the prompt text
         self._editor.set_text(entry.prompt)
         # Load the generation parameters
@@ -7706,6 +7935,8 @@ class MainWindow(QMainWindow):
 
     def _on_history_delete(self, entry_id: str) -> None:
         """Delete a history entry."""
+        if self._busy_blocks("delete audio"):
+            return
         if self._engine is None:
             return
         reply = QMessageBox.question(
@@ -7758,7 +7989,7 @@ class MainWindow(QMainWindow):
         Project (default) or appends them to the current one. The
         Project is saved once; nothing is generated.
         """
-        if self._chain_blocks("import a book"):  # P3.49
+        if self._busy_blocks("import a book"):  # P3.49, P3.51
             return
         from PySide6.QtWidgets import QDialog, QFileDialog
         from engine.book_sources import SOURCE_FILTER, load_book
@@ -8012,7 +8243,7 @@ class MainWindow(QMainWindow):
         the current scene state first, then switches to the new project.
         The new Project is saved to disk via ProjectManager.
         """
-        if self._chain_blocks("create a project"):  # P3.49
+        if self._busy_blocks("create a project"):  # P3.49, P3.51
             return
         from PySide6.QtWidgets import QInputDialog
         name, ok = QInputDialog.getText(
@@ -8111,7 +8342,7 @@ class MainWindow(QMainWindow):
         - The first Scene becomes active
         - Editor, controls, and sidebar are restored from the Scene state
         """
-        if self._chain_blocks("open a project"):  # P3.49
+        if self._busy_blocks("open a project"):  # P3.49, P3.51
             return
         from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
@@ -8589,6 +8820,8 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, APP_NAME,
                 "No active project.\n\nCreate or open a project first.")
             return
+        if self._busy_blocks("export the project"):
+            return
         from ui.panels.export_project_dialog import ExportProjectDialog
         voice_lookup = None
         if self._engine is not None:
@@ -8653,6 +8886,7 @@ class MainWindow(QMainWindow):
             win.file_mastered.connect(self._on_master_file_done)
             win.set_mastering_check(self._mastering_blocked)
             self._mix_window = win
+            win.set_generation_lock(self._busy_reason())
         elif win.timeline is not None:
             win.set_project(self._active_project)
         win.show()
@@ -8829,6 +9063,8 @@ class MainWindow(QMainWindow):
         self._sync_pronunciation()
 
     def _on_pronunciation_dialog(self) -> None:
+        if self._chain_blocks("change the pronunciation dictionary"):
+            return
         from engine.pronunciation import (
             load_my_dictionary, my_dictionary_path, project_settings,
             save_my_dictionary,
@@ -9217,18 +9453,13 @@ class MainWindow(QMainWindow):
         """A new combined file exists: show it in the bottom player (no
         auto-play, never while something is playing) and refresh the
         Mix & Master timeline. User request 2026-12-13."""
-        try:
-            playing = (self._engine is not None
-                       and self._engine.get_playback_state() == "playing")
-        except Exception:
-            playing = False
-        if abs_path and os.path.isfile(abs_path) and not playing:
+        if abs_path and os.path.isfile(abs_path):
             try:
                 import soundfile as sf
                 info = sf.info(abs_path)
-                self._waveform.set_audio_info(
+                self._show_new_audio(
                     info.frames / float(info.samplerate or 1),
-                    info.samplerate, abs_path)
+                    info.samplerate, abs_path, "Combined audio ready")
             except Exception:
                 logger.debug("Could not load combined file into player",
                              exc_info=True)
@@ -9433,6 +9664,8 @@ class MainWindow(QMainWindow):
         scene's jobs (resetting their status to PENDING so they can be
         regenerated, but preserving output paths for already-completed lines).
         """
+        if self._busy_blocks("load a dialogue scene"):
+            return
         from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getOpenFileName(
             self, "Load Dialogue Scene",

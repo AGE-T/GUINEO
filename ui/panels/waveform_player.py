@@ -41,6 +41,7 @@ from PySide6.QtGui import (
     QColor, QFont, QPainter, QPainterPath, QBrush, QPen, QPolygonF,
 )
 from PySide6.QtWidgets import (
+    QPushButton,
     QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
     QSlider, QSizePolicy, QVBoxLayout, QWidget,
 )
@@ -806,6 +807,19 @@ class TransportIsland(QFrame):
         layout.addWidget(self.play, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.stop, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.waveform, 1, Qt.AlignmentFlag.AlignVCenter)
+        # P3.51: finished audio waits here while something else is heard.
+        self.new_audio = QPushButton("New part ready")
+        self.new_audio.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.new_audio.setFixedHeight(32)
+        self.new_audio.setStyleSheet(
+            "QPushButton { background: rgba(16, 185, 129, 0.16);"
+            " color: #6EE7B7; border: 1px solid #10B981;"
+            " border-radius: 10px; padding: 0px 14px; font-size: 13px;"
+            " font-weight: 600; }"
+            "QPushButton:hover, QPushButton:focus {"
+            " background: rgba(16, 185, 129, 0.30); }")
+        self.new_audio.hide()
+        layout.addWidget(self.new_audio, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.volume, 0, Qt.AlignmentFlag.AlignVCenter)
 
 
@@ -828,6 +842,7 @@ class WaveformPlayer(QWidget):
     stop_requested = Signal()
     seek_requested = Signal(float)
     volume_changed = Signal(float)
+    offer_accepted = Signal()   # P3.51: "New part ready" pressed
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -859,6 +874,9 @@ class WaveformPlayer(QWidget):
         # Wire signals.
         self._island.play.toggledSignal.connect(self._on_play_pause_toggled)
         self._island.stop.stopSignal.connect(self._on_stop_clicked)
+        self._offer = None      # (duration, sample rate, path)
+        self._island.new_audio.clicked.connect(
+            lambda: self.offer_accepted.emit())
         self._island.volume.slider.valueChanged.connect(
             lambda v: self.volume_changed.emit(v / 100.0)
         )
@@ -990,6 +1008,8 @@ class WaveformPlayer(QWidget):
     def set_audio_info(self, duration: float, sample_rate: int,
                        output_path: str = "") -> None:
         """Load new audio. Resets transport to IDLE state."""
+        if self._offer is not None and self._offer[2] == output_path:
+            self._clear_offer()
         self._duration = duration
         self._current_path = output_path
         self._position_sec = 0.0
@@ -1010,6 +1030,29 @@ class WaveformPlayer(QWidget):
         self._visual_pos = 0.0
         self._playback_state = "stopped"
         self._island.play.set_playing(False)
+
+    # P3.51: new audio never replaces what is being listened to ----------
+    def offer_audio(self, duration: float, sample_rate: int, path: str,
+                    text: str = "New part ready") -> None:
+        """Show a button for finished audio (the newest one wins)."""
+        self._offer = (duration, sample_rate, path)
+        self._island.new_audio.setText(text)
+        self._island.new_audio.setToolTip(
+            "Load {0} into the player".format(os.path.basename(path)))
+        self._island.new_audio.show()
+
+    def take_offer(self) -> bool:
+        """Load the offered audio. False when there is none."""
+        if self._offer is None:
+            return False
+        duration, sample_rate, path = self._offer
+        self._clear_offer()
+        self.set_audio_info(duration, sample_rate, path)
+        return True
+
+    def _clear_offer(self) -> None:
+        self._offer = None
+        self._island.new_audio.hide()
 
     def set_play_position(self, position_sec: float) -> None:
         """Update playhead from REAL audio engine position.
@@ -1075,6 +1118,7 @@ class WaveformPlayer(QWidget):
         return self._island.volume.slider.value() / 100.0
 
     def clear(self) -> None:
+        self._clear_offer()
         self._current_path = ""
         self._island.waveform.set_caption("")
         self._duration = 0.0

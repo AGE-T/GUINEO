@@ -168,7 +168,15 @@ class Engine:
         def _do_generate():
             return self._execute_generation(request)
 
-        return self._worker_pool.submit_generation(_do_generate)
+        future = self._worker_pool.submit_generation(_do_generate)
+        self._current_request = request
+        return future
+
+    @property
+    def current_request(self) -> Optional[GenerationRequest]:
+        """The request that is being generated now, or None."""
+        return (getattr(self, "_current_request", None)
+                if self.is_generating else None)
 
     def set_pronunciation(self, entries) -> int:
         """Set the merged pronunciation entries for the next generations

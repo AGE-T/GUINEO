@@ -6248,3 +6248,17 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - A P3.45.5 hívásszám-teszt elvárása frissítve (a folytatás funkció óta
   elavult volt).
 - Tesztek: tests/test_scope_strip.py (9), a kapcsolódó fájlok, 5 verify.
+
+2026-12-22 — Zárolás generálás közben, projekt megnyitása gombbal (P3.51)
+- Hiba javítva: Generate All Scenes közben a felső projektlistából, a
+  Recentsből és a bal listából át lehetett lépni másik projektbe.
+- Projekt: egy kattintás csak kijelöl; Open gomb, dupla kattintás vagy Enter
+  vált. A jelenetek maradtak egykattintásosak.
+- Generálás közben a projektváltás, törlés, varázsló, Assemble, render és
+  export zárolt; az épp készülő jelenet csak olvasható. A többi jelenet
+  Batch közben szabad, All Scenes közben zárolt.
+- Sáv a projektsorban: mi készül, hányadik rész, Stop gomb.
+- Lejátszó: ami szól (vagy szünetel), azt új rész nem cseréli le; „New part
+  ready” gomb tölti be.
+- Tesztek: tests/test_generation_locks.py (15), a kapcsolódó fájlok, 5
+  verify. Valódi modellel nem próbálva.

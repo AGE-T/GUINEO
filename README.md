@@ -327,6 +327,15 @@ the top):
 With **Raw Mode** you own the prompt yourself: tokens are sent literally
 (with a confirmation dialog).
 
+### Projects, and working during generation
+
+Click a project to select it; **Open**, a double click or Enter switches to
+it. While audio is generated, a strip at the top shows the Scene, the part and
+a **Stop** button. The Scene being generated is read-only, and switching
+projects, deleting, assembling, rendering and exporting wait until it ends.
+During *Generate All Scenes* the other Scenes are locked too. You can listen
+all the time: when a new part is finished, *New part ready* loads it.
+
 <a id="control-panel"></a>
 ## Control panel
 

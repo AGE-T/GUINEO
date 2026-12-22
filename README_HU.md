@@ -337,6 +337,15 @@ A középső szerkesztőnek három módja van (a váltás fent, rádiógombokkal
 A **Raw Mode** kapcsolóval a promptot te is irányíthatod: a tokeneket
 ekkor szó szerint küldi el a rendszer (megerősítő ablakkal).
 
+### Projektek, és munka generálás közben
+
+Egy kattintás kijelöli a projektet; az **Open** gomb, a dupla kattintás vagy
+az Enter vált rá. Generálás közben fent egy sáv mutatja a jelenetet, a részt
+és a **Stop** gombot. Az épp készülő jelenet csak olvasható; a projektváltás,
+a törlés, az összefűzés, a render és az export megvárja a végét. *Generate All
+Scenes* közben a többi jelenet is zárolt. Hallgatni végig lehet: ha elkészült
+egy új rész, a *New part ready* gomb tölti be.
+
 <a id="vezérlőpult"></a>
 ## Vezérlőpult
 

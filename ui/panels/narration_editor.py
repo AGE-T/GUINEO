@@ -1096,6 +1096,8 @@ class NarrationEditor(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._locked = False              # P3.51 (set_locked)
+        self._lock_tips = {}
         self._block_manager = NarrationBlockManager()
         self._optimizer = PromptOptimizer()
         self._builder = PromptBuilder()
@@ -1683,7 +1685,35 @@ class NarrationEditor(QWidget):
             self._render_block_visuals()
             self.block_selected.emit("")
 
+    # P3.51: read-only while this Scene is being generated ---------------
+    def set_locked(self, reason: str = "") -> None:
+        """``reason`` locks the text, the blocks and the mode; "" frees
+        them. Loading another Scene still works (programmatic)."""
+        locked = bool(reason)
+        if locked == self._locked:
+            return
+        self._locked = locked
+        self._editor.setReadOnly(locked)
+        self._properties_panel.setEnabled(not locked)
+        for w in (self._plain_btn, self._blocks_btn, self._preview_btn,
+                  self._raw_mode_cb, self._analyze_btn):
+            if locked:
+                self._lock_tips[w] = w.toolTip()
+                w.setToolTip(reason)
+            else:
+                w.setToolTip(self._lock_tips.pop(w, ""))
+            w.setEnabled(not locked)
+
+    @property
+    def is_locked(self) -> bool:
+        return self._locked
+
     def _on_context_menu(self, pos) -> None:
+        if self._locked:
+            menu = self._editor.createStandardContextMenu()
+            menu.exec(self._editor.mapToGlobal(pos))
+            menu.deleteLater()
+            return
         from PySide6.QtWidgets import QMenu
         cursor = self._editor.textCursor()
         selected_text = cursor.selectedText()
@@ -1886,6 +1916,8 @@ class NarrationEditor(QWidget):
         return True
 
     def create_block_from_selection(self) -> None:
+        if self._locked:
+            return
         if self._mode == self.MODE_BLOCKS \
                 and self._editor.textCursor().selectedText().strip():
             self._create_block_from_selection()
@@ -3127,6 +3159,10 @@ class NarrationEditor(QWidget):
         ``on_text_changed()`` handles single-edit offset adjustment
         correctly.
         """
+        if self._locked:
+            self._search_bar.set_status(
+                "This Scene is being generated: read-only.")
+            return
         cursor = self._editor.textCursor()
         replaced = False
 
@@ -3170,6 +3206,10 @@ class NarrationEditor(QWidget):
 
     def _on_replace_all(self, text: str, new_text: str,
                         case_sensitive: bool) -> None:
+        if self._locked:
+            self._search_bar.set_status(
+                "This Scene is being generated: read-only.")
+            return
         if not text:
             return
         content = self._editor.toPlainText()

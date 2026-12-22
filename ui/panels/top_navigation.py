@@ -418,6 +418,7 @@ class TopNavigation(QWidget):
         file_menu.addAction(mb.get_action("export_preset"))
         file_menu.addSeparator()
         file_menu.addAction(mb.get_action("exit"))
+        file_menu.setToolTipsVisible(True)     # P3.51: why an item is locked
         self._nav_buttons["File"].setMenu(file_menu)
 
         # ---- Edit menu (generation actions moved here) ----
@@ -428,6 +429,7 @@ class TopNavigation(QWidget):
         edit_menu.addAction(mb.get_action("stop"))
         edit_menu.addAction(mb.get_action("replay"))
         edit_menu.addAction(mb.get_action("clear"))
+        edit_menu.setToolTipsVisible(True)     # P3.51: why an item is locked
         self._nav_buttons["Edit"].setMenu(edit_menu)
 
         # ---- View menu ----
@@ -442,6 +444,7 @@ class TopNavigation(QWidget):
         view_menu.addAction(mb.get_action("fullscreen"))
         view_menu.addSeparator()
         view_menu.addAction(mb.get_action("show_prompt_blocks"))
+        view_menu.setToolTipsVisible(True)     # P3.51: why an item is locked
         self._nav_buttons["View"].setMenu(view_menu)
 
         # ---- Project menu (tools actions moved here) ----
@@ -463,6 +466,7 @@ class TopNavigation(QWidget):
         project_menu.addAction(mb.get_action("preset_manager"))
         project_menu.addSeparator()
         project_menu.addAction(mb.get_action("open_outputs"))
+        project_menu.setToolTipsVisible(True)     # P3.51: why an item is locked
         self._nav_buttons["Project"].setMenu(project_menu)
 
         # ---- Help menu (settings, benchmark moved here) ----
@@ -480,6 +484,7 @@ class TopNavigation(QWidget):
         help_menu.addAction(mb.get_action("settings"))
         help_menu.addAction(mb.get_action("benchmark"))
         # P3.20: Developer Mode removed from Help menu.
+        help_menu.setToolTipsVisible(True)     # P3.51: why an item is locked
         self._nav_buttons["Help"].setMenu(help_menu)
 
     def _show_menu(self, menu: QMenu, nav_name: str) -> None:
@@ -542,6 +547,13 @@ class TopNavigation(QWidget):
     def connect_redo(self, callback: Callable) -> None:
         """Connect the Redo button click to a callback."""
         self._redo_btn.clicked.connect(callback)
+
+    def set_assemble_lock(self, reason: str = "") -> None:
+        """P3.51: ``reason`` greys the Assemble icon out ("" frees it)."""
+        if not hasattr(self, "_assemble_tip"):
+            self._assemble_tip = self._assemble_btn.toolTip()
+        self._assemble_btn.setEnabled(not reason)
+        self._assemble_btn.setToolTip(reason or self._assemble_tip)
 
     def set_generate_enabled(self, enabled: bool) -> None:
         """Enable/disable the Generate button."""

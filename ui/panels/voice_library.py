@@ -91,8 +91,11 @@ class VoiceLibraryDialog(QDialog):
 
     def __init__(self, engine, parent=None,
                  dependency_scanner: Optional[Callable[[str], List[str]]] = None,
-                 reference_clearer: Optional[Callable[[str], None]] = None):
+                 reference_clearer: Optional[Callable[[str], None]] = None,
+                 delete_blocked: Optional[Callable[[], str]] = None):
         super().__init__(parent)
+        # P3.51: why nothing can be deleted now ("" = it can).
+        self._delete_blocked = delete_blocked
         self._engine = engine
         self._dependency_scanner = dependency_scanner
         self._reference_clearer = reference_clearer
@@ -605,6 +608,10 @@ class VoiceLibraryDialog(QDialog):
         voice_id = self._selected_voice_id
         voice = self._engine.get_voice(voice_id)
         if voice is None:
+            return
+        reason = self._delete_blocked() if self._delete_blocked else ""
+        if reason:
+            QMessageBox.information(self, "Delete Voice Profile", reason)
             return
 
         dependencies: List[str] = []
