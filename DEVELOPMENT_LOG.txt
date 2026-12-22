@@ -6167,3 +6167,17 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Eredmény: 24 perces fejezet egy szálon 41 → 30 s; 4 szálon (mérve:
   6 szál 4×) a könyv kb. 3–4 perc renderelés.
 - Ellenőrzés: export + Mix fix tesztek (29) zöldek numpy és scipy úton.
+
+2026-12-22 — Mix & Master utómunka: tesztek és architektúra-lista
+- Beragadó tesztek oka: a MainWindow indulás után 1 s-mal modális
+  „Load the model now?” kérdést nyit; ha a modell a lemezen van, egy
+  későbbi teszt eseményciklusa erre várt. Csak a teszteket érinti. A
+  tesztek most lebontják az ablakot, ezzel az időzítője is megszűnik.
+- Két elavult teszt (test_mastering, test_music_mix) az új, darabos
+  „Mixed” lejátszást ellenőrzi, hamis hangkimenettel (nem szól hang).
+- engine.mix_window_preview felvéve az UI→engine engedélyezett listára
+  (verify_architecture.py és architecture_manifest.yaml).
+- Helyesbítés az „Export gyorsítása” bejegyzéshez: az app a venv-ből fut,
+  ott nincs scipy, tehát a numpy út él. Mérve (venv, 4×60 s szelet):
+  1 szál 9,4 s, 4 szál 3,9 s → a könyv renderelése kb. 8 perc, nem 3–4.
+- Ellenőrzés: a 7 kapcsolódó tesztfájl és az 5 verify eszköz zöld.

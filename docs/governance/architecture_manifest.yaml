@@ -73,6 +73,8 @@ apply, undo — added 2026-12-15),
 `engine.eq` (pure master EQ: biquads, response curve, no Qt) and
 `engine.master_file` (Master… on already assembled audio, no Qt —
 both added 2026-12-15 with Mix & Master T5),
+`engine.mix_window_preview` (Mixed playback in short windows rendered
+ahead of the playhead, no Qt / model access — added 2026-12-18),
 `engine.project_setup` (pure setup wizard: presets, plan, apply, undo —
 added 2026-12-15), `engine.pronunciation` (pure pronunciation
 dictionary) and `engine.text_check` (pure text check before generation —

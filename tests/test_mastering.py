@@ -254,6 +254,27 @@ class _Qt(_Tmp):
         return cond()
 
 
+class _FakeOutput:
+    """Stands in for sounddevice.OutputStream: no sound, the test pulls the
+    audio through the player's callback."""
+
+    def __init__(self, channels=1, callback=None, **_kw):
+        self.channels, self.callback = channels, callback
+
+    def start(self):
+        pass
+
+    stop = close = start
+
+
+def _pull(player, seconds):
+    """What the player sends to the device in the next ``seconds``."""
+    from engine.mix_window_preview import SR as PSR
+    out = np.zeros((int(seconds * PSR), player._stream.channels), np.float32)
+    player._callback(out, len(out), None, None)
+    return out
+
+
 class TestWindowMaster(_Qt):
 
     def setUp(self):
@@ -321,18 +342,38 @@ class TestWindowMaster(_Qt):
         self.assertAlmostEqual(rep["after"]["integrated"], -16.0, delta=0.5)
         self.assertIn("True peak", self.win._meters.text())
 
-    def test_mixed_play_renders_balanced_preview(self):
+    def test_mixed_play_streams_balanced_preview(self):
+        from engine.mix_window_preview import SR as sr
+        p = patch("sounddevice.OutputStream", _FakeOutput)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(self.win._stop_window_player)
         plays = []
         self.win.play_requested.connect(lambda p, o: plays.append((p, o)))
-        self.win.play_from(0.5)
-        self.assertTrue(self.pump_until(lambda: plays))
-        path, offset = plays[-1]
-        self.assertTrue(path.startswith(os.path.join(self.tmp, "mix")))
-        y, sr = sf.read(path)
+        self.assertTrue(self.win.play_from(0.0))
+        player = self.win._wplayer
+        self.assertTrue(self.pump_until(lambda: player._done_rendering))
+        y = _pull(player, 6.5)[:, 0]
+        self.assertEqual(player.state, "playing", player.error)
+        self.assertAlmostEqual(player.position_s, 6.5, places=3)
+        # Short windows only: no whole-chapter file, nothing for the
+        # bottom player.
+        self.assertEqual(plays, [])
+        self.assertFalse(os.path.isdir(os.path.join(self.tmp, "mix")))
         # Voice balance: both voices end up close to each other.
         a = L.integrated_loudness(y[:3 * sr], sr)
         b = L.integrated_loudness(y[int(3.5 * sr):], sr)
         self.assertLess(abs(a - b), 1.0)
+
+
+def _drop_window(win):
+    """Delete a MainWindow with its pending startup timer: the modal "Load
+    the model now?" question would block a later test's event loop when the
+    model is on disk."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    win.close()
+    win.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 class TestMainWindowMasterSave(_Qt):
@@ -342,6 +383,7 @@ class TestMainWindowMasterSave(_Qt):
         from engine.models import Project, Scene
         from ui.main_window import MainWindow
         win = MainWindow(Engine(app_root=self.tmp))
+        self.addCleanup(_drop_window, win)
         saved = []
         win._project_manager = type(
             "PM", (), {"save_project": lambda _s, p: saved.append(p),

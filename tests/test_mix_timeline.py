@@ -293,6 +293,16 @@ class TestWindow(_Qt):
         self.assertEqual(len(win.timeline.peaks_for("s1")), 150)
 
 
+def _drop_window(win):
+    """Delete a MainWindow with its pending startup timer: the modal "Load
+    the model now?" question would block a later test's event loop when the
+    model is on disk."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    win.close()
+    win.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 class TestMainWindowWiring(_Qt):
 
     def setUp(self):
@@ -310,6 +320,7 @@ class TestMainWindowWiring(_Qt):
         self.project.add_scene(Scene(name="01 – A", sort_order=0,
                                      text="Szöveg."))
         self.win._load_native_project(self.project)
+        self.addCleanup(_drop_window, self.win)
 
     def tearDown(self):
         mw = getattr(self.win, "_mix_window", None)

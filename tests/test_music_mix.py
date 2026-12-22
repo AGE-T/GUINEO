@@ -248,6 +248,27 @@ class _Qt(_Tmp):
         return cond()
 
 
+class _FakeOutput:
+    """Stands in for sounddevice.OutputStream: no sound, the test pulls the
+    audio through the player's callback."""
+
+    def __init__(self, channels=1, callback=None, **_kw):
+        self.channels, self.callback = channels, callback
+
+    def start(self):
+        pass
+
+    stop = close = start
+
+
+def _pull(player, seconds):
+    """What the player sends to the device in the next ``seconds``."""
+    from engine.mix_window_preview import SR as PSR
+    out = np.zeros((int(seconds * PSR), player._stream.channels), np.float32)
+    player._callback(out, len(out), None, None)
+    return out
+
+
 class TestMusicLane(_Qt):
 
     def test_drag_moves_clip_with_snap_and_emits(self):
@@ -360,16 +381,37 @@ class TestWindowMusic(_Qt):
     def test_ab_preview_paths(self):
         m1 = _tone(os.path.join(self.tmp, "one.wav"), 3.0)
         self.win.add_music_files([m1])
+        p = patch("sounddevice.OutputStream", _FakeOutput)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(self.win._stop_window_player)
         plays = []
         self.win.play_requested.connect(lambda p, o: plays.append((p, o)))
+        # Mixed: the window player, from the playhead.
         self.win.play_from(1.0)
-        self.assertTrue(self.pump_until(lambda: plays))
-        self.assertTrue(plays[-1][0].startswith(os.path.join(self.tmp, "mix")))
-        self.assertEqual(plays[-1][1], 1.0)
+        player = self.win._wplayer
+        self.assertEqual(player.offset, 1.0)
+        self.assertTrue(player.source.track["clips"])
+        self.assertTrue(self.pump_until(lambda: player._done_rendering))
+        self.assertGreater(float(np.abs(_pull(player, 0.5)).max()), 0.01)
+        self.assertEqual(plays, [])
         self.win.stop()
+        self.assertIsNone(self.win._wplayer)
+        self.assertEqual(player.state, "stopped")
+        # Speech only: the file itself through the bottom player.
         self.win._with_music.setChecked(False)
         self.win.play_from(1.0)
         self.assertEqual(plays[-1], (self.speech, 1.0))
+
+
+def _drop_window(win):
+    """Delete a MainWindow with its pending startup timer: the modal "Load
+    the model now?" question would block a later test's event loop when the
+    model is on disk."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    win.close()
+    win.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 class TestMainWindowSave(_Qt):
@@ -379,6 +421,7 @@ class TestMainWindowSave(_Qt):
         from engine.models import Project, Scene
         from ui.main_window import MainWindow
         win = MainWindow(Engine(app_root=self.tmp))
+        self.addCleanup(_drop_window, win)
         saved = []
         win._project_manager = type(
             "PM", (), {"save_project": lambda _s, p: saved.append(p),
