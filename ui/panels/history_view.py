@@ -126,7 +126,8 @@ class HistoryViewDialog(QDialog):
         self._project_filter = QComboBox()
         self._project_filter.addItem("(all)", None)
         self._project_filter.setStyleSheet(self._combo_style())
-        self._project_filter.currentIndexChanged.connect(self._apply_filters)
+        self._project_filter.currentIndexChanged.connect(
+            self._on_project_filter_changed)
         filter_row.addWidget(self._project_filter)
 
         filter_row.addWidget(QLabel("Scene:"))
@@ -219,18 +220,37 @@ class HistoryViewDialog(QDialog):
     # Filtering
     # ------------------------------------------------------------------
     def _populate_filters(self) -> None:
-        """Populate the Project and Scene filter dropdowns from entries."""
-        projects = set()
-        scenes = set()
-        for e in self._entries:
-            if e.project:
-                projects.add(e.project)
-            if e.scene_name:
-                scenes.add(e.scene_name)
-        for p in sorted(projects):
-            self._project_filter.addItem(p, p)
-        for s in sorted(scenes):
-            self._scene_filter.addItem(s, s)
+        """Fill the Project list from the entries, then the Scene list."""
+        self._fill_filter(self._project_filter,
+                          {e.project for e in self._entries if e.project})
+        self._populate_scene_filter()
+
+    def _populate_scene_filter(self) -> None:
+        """Only the Scenes of the selected Project (all when none is)."""
+        project = self._project_filter.currentData()
+        self._fill_filter(self._scene_filter, {
+            e.scene_name for e in self._entries
+            if e.scene_name and (project is None or e.project == project)})
+
+    @staticmethod
+    def _fill_filter(combo: QComboBox, names) -> None:
+        """Replace the list; the choice stays when it is still in it,
+        otherwise "(all)"."""
+        chosen = combo.currentData()
+        blocked = combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem("(all)", None)
+            for name in sorted(names):
+                combo.addItem(name, name)
+            combo.setCurrentIndex(
+                max(0, combo.findData(chosen)) if chosen else 0)
+        finally:
+            combo.blockSignals(blocked)
+
+    def _on_project_filter_changed(self) -> None:
+        self._populate_scene_filter()
+        self._apply_filters()
 
     def _apply_filters(self) -> None:
         """Apply the current filter selections and refresh the table."""
@@ -439,8 +459,8 @@ class HistoryViewDialog(QDialog):
             parent = parent.parent()
         # Remove from our local list and refresh
         self._entries = [e for e in self._entries if e.id != entry.id]
-        self._apply_filters()
         self._populate_filters()
+        self._apply_filters()
 
     # ------------------------------------------------------------------
     # Styles
