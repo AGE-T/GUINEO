@@ -12,7 +12,24 @@ happens on your machine — no cloud, no telemetry.
 
 [🇭🇺 Magyar dokumentáció](README_HU.md) ·
 [GitHub repository](https://github.com/AGE-T/GUINEO) ·
-[Releases](https://github.com/AGE-T/GUINEO/releases)
+[Releases](https://github.com/AGE-T/GUINEO/releases) ·
+[**☕ Support**](#support)
+
+<table align="center">
+<tr><td align="center">
+
+<h3>☕ Do you like GUINEO? Buy me a coffee!</h3>
+
+GUINEO is free and made in my spare time. Your support helps me keep improving it.
+
+<a href="https://revolut.me/hojsz?currency=EUR&amp;amount=500&amp;note=5eur"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee%20%285%20%E2%82%AC%29-0666EB?style=for-the-badge&amp;logo=revolut&amp;logoColor=white" alt="Revolut" height="42"/></a>
+&nbsp;
+<a href="https://ko-fi.com/thomashoysgameaudio"><img src="https://img.shields.io/badge/Support%20me%20on%20Ko--fi-FF5E5B?style=for-the-badge&amp;logo=kofi&amp;logoColor=white" alt="Ko-fi" height="42"/></a>
+
+<sub>Revolut opens with 5 € filled in and you can change the amount. No Revolut account needed: a bank card, Apple Pay or Google Pay works too.</sub>
+
+</td></tr>
+</table>
 
 ---
 
@@ -859,18 +876,21 @@ phase history in [`DEVELOPMENT_LOG.txt`](DEVELOPMENT_LOG.txt).
 
 ---
 
+<a id="support"></a>
 ## ☕ Support
 
+<table align="center">
+<tr><td align="center">
 
-If you find this project helpful and want to support my work, feel free to buy
-me a coffee!
+<h3>☕ Do you like GUINEO? Buy me a coffee!</h3>
 
-[Support me on Ko-fi](https://ko-fi.com/thomashoysgameaudio)
-([image](https://camo.githubusercontent.com/12ddacd4b1ffd5473ce102384087761260706d10e6ee9d4c4d4bcf84c9608dcc/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f537570706f72745f6f6e5f4b6f2d2d66692d4631363036313f7374796c653d666f722d7468652d6261646765266c6f676f3d6b6f2d6669266c6f676f436f6c6f723d7768697465))
+GUINEO is free and made in my spare time. Your support helps me keep improving it.
 
-Or click the button below:
+<a href="https://revolut.me/hojsz?currency=EUR&amp;amount=500&amp;note=5eur"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee%20%285%20%E2%82%AC%29-0666EB?style=for-the-badge&amp;logo=revolut&amp;logoColor=white" alt="Revolut" height="42"/></a>
+&nbsp;
+<a href="https://ko-fi.com/thomashoysgameaudio"><img src="https://img.shields.io/badge/Support%20me%20on%20Ko--fi-FF5E5B?style=for-the-badge&amp;logo=kofi&amp;logoColor=white" alt="Ko-fi" height="42"/></a>
 
-[Ko-fi Support](https://ko-fi.com/thomashoysgameaudio)
-([image](https://camo.githubusercontent.com/201ef269611db7eb6b5d08e9f756ab8980df3014b64492770bdf13a6ed924641/68747470733a2f2f6b6f2d66692e636f6d2f696d672f676974687562627574746f6e5f736d2e737667))
+<sub>Revolut opens with 5 € filled in and you can change the amount. No Revolut account needed: a bank card, Apple Pay or Google Pay works too.</sub>
 
-https://ko-fi.com/thomashoysgameaudio
+</td></tr>
+</table>

@@ -83,14 +83,7 @@ ANIMATION_PATH = os.path.join(_ROOT, "assets", "animations", "model_load.webp")
 _ANIMATION_SHA256 = "b09f7b721b4c20853f2fa2fa8edb60164478fda273a0a878708b3f46220f0e07"
 
 KOFI_URL = "https://ko-fi.com/thomashoysgameaudio"
-KOFI_BADGE_URL = ("https://camo.githubusercontent.com/12ddacd4b1ffd5473ce1023840877"
-                  "61260706d10e6ee9d4c4d4bcf84c9608dcc/68747470733a2f2f696d672e7368"
-                  "69656c64732e696f2f62616467652f537570706f72745f6f6e5f4b6f2d2d6669"
-                  "2d4631363036313f7374796c653d666f722d7468652d6261646765266c6f67"
-                  "6f3d6b6f2d6669266c6f676f436f6c6f723d7768697465")
-KOFI_BUTTON_URL = ("https://camo.githubusercontent.com/201ef269611db7eb6b5d08e9f756a"
-                   "b8980df3014b64492770bdf13a6ed924641/68747470733a2f2f6b6f2d6669"
-                   "2e636f6d2f696d672f676974687562627574746f6e5f736d2e737667")
+REVOLUT_URL = "https://revolut.me/hojsz?"
 
 
 def _read(path):
@@ -222,17 +215,13 @@ class TestDocumentation(unittest.TestCase):
                          "documentation placed after the EN support section")
         # The EN support section follows the last technical section …
         self.assertGreater(support_pos, text.rindex("## Troubleshooting"))
-        # … and the document ends with the Ko-fi URL.
-        self.assertTrue(text.rstrip().endswith(KOFI_URL))
-
-    def test_kofi_links_preserved(self):
-        """All supplied Ko-fi links are preserved verbatim, in BOTH
-        language files."""
-        for url in (KOFI_URL, KOFI_BADGE_URL, KOFI_BUTTON_URL):
-            for path in (README_PATH, README_HU_PATH):
-                self.assertIn(url, _read(path),
-                              "Ko-fi link missing from %s: %s"
-                              % (os.path.basename(path), url))
+        # 2026-12-23 (user): the links are also near the top, as buttons.
+        for path in (README_PATH, README_HU_PATH):
+            text = _read(path)
+            top = text[:text.index("\n---\n")]
+            for part in (top, text[text.rindex("## ☕"):]):
+                self.assertIn(KOFI_URL, part)
+                self.assertIn(REVOLUT_URL, part)
 
     def test_logo_reference_and_asset_valid(self):
         for path in (README_PATH, README_HU_PATH):

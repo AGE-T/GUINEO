@@ -13,7 +13,24 @@ V3)** modelljére építve. Minden feldolgozás a saját gépeden történik —
 
 [🇬🇧 English documentation](README.md) ·
 [GitHub-tároló](https://github.com/AGE-T/GUINEO) ·
-[Kiadások](https://github.com/AGE-T/GUINEO/releases)
+[Kiadások](https://github.com/AGE-T/GUINEO/releases) ·
+[**☕ Támogatás**](#support)
+
+<table align="center">
+<tr><td align="center">
+
+<h3>☕ Tetszik a GUINEO? Hívj meg egy kávéra!</h3>
+
+A GUINEO ingyenes, és a szabadidőmben készül. A támogatásod segít, hogy tovább fejlődjön.
+
+<a href="https://revolut.me/hojsz?currency=EUR&amp;amount=500&amp;note=5eur"><img src="https://img.shields.io/badge/Megh%C3%ADvlak%20egy%20k%C3%A1v%C3%A9ra%20%285%20%E2%82%AC%29-0666EB?style=for-the-badge&amp;logo=revolut&amp;logoColor=white" alt="Revolut" height="42"/></a>
+&nbsp;
+<a href="https://ko-fi.com/thomashoysgameaudio"><img src="https://img.shields.io/badge/T%C3%A1mogat%C3%A1s%20Ko--fi--n-FF5E5B?style=for-the-badge&amp;logo=kofi&amp;logoColor=white" alt="Ko-fi" height="42"/></a>
+
+<sub>A Revolut 5 €-val előre kitöltve nyílik meg, az összeg átírható. Revolut-fiók nem kell hozzá: bankkártya, Apple Pay vagy Google Pay is jó.</sub>
+
+</td></tr>
+</table>
 
 ---
 
@@ -862,21 +879,21 @@ fájlban.
 
 ---
 
+<a id="support"></a>
 ## ☕ Támogatás / Support
 
+<table align="center">
+<tr><td align="center">
 
-Ha hasznosnak találod a projektet és szeretnéd támogatni a munkámat,
-meghívhatsz egy kávéra!
+<h3>☕ Tetszik a GUINEO? Hívj meg egy kávéra!</h3>
 
-If you find this project helpful and want to support my work, feel free to buy
-me a coffee!
+A GUINEO ingyenes, és a szabadidőmben készül. A támogatásod segít, hogy tovább fejlődjön.
 
-[Support me on Ko-fi](https://ko-fi.com/thomashoysgameaudio)
-([image](https://camo.githubusercontent.com/12ddacd4b1ffd5473ce102384087761260706d10e6ee9d4c4d4bcf84c9608dcc/68747470733a2f2f696d672e736869656c64732e696f2f62616467652f537570706f72745f6f6e5f4b6f2d2d66692d4631363036313f7374796c653d666f722d7468652d6261646765266c6f676f3d6b6f2d6669266c6f676f436f6c6f723d7768697465))
+<a href="https://revolut.me/hojsz?currency=EUR&amp;amount=500&amp;note=5eur"><img src="https://img.shields.io/badge/Megh%C3%ADvlak%20egy%20k%C3%A1v%C3%A9ra%20%285%20%E2%82%AC%29-0666EB?style=for-the-badge&amp;logo=revolut&amp;logoColor=white" alt="Revolut" height="42"/></a>
+&nbsp;
+<a href="https://ko-fi.com/thomashoysgameaudio"><img src="https://img.shields.io/badge/T%C3%A1mogat%C3%A1s%20Ko--fi--n-FF5E5B?style=for-the-badge&amp;logo=kofi&amp;logoColor=white" alt="Ko-fi" height="42"/></a>
 
-Vagy kattints az alábbi gombra:
+<sub>A Revolut 5 €-val előre kitöltve nyílik meg, az összeg átírható. Revolut-fiók nem kell hozzá: bankkártya, Apple Pay vagy Google Pay is jó.</sub>
 
-[Ko-fi Support](https://ko-fi.com/thomashoysgameaudio)
-([image](https://camo.githubusercontent.com/201ef269611db7eb6b5d08e9f756ab8980df3014b64492770bdf13a6ed924641/68747470733a2f2f6b6f2d66692e636f6d2f696d672f676974687562627574746f6e5f736d2e737667))
-
-https://ko-fi.com/thomashoysgameaudio
+</td></tr>
+</table>
