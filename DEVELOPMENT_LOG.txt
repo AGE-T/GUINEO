@@ -6355,3 +6355,13 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   menük, a billentyűparancsok, a beállítások és a hibaelhárítás.
 - docs/screenshots: a főablak képe cserélve, három új kép. A képeken
   bemutató projekt látszik (The Lighthouse Keeper), nem valódi munka.
+
+================================================================
+  KESKENY SZERKESZTŐ: OLVASHATÓ GOMBSOR (2026-12-24)
+================================================================
+- A szerkesztő feletti gombsor keskeny ablakban nem vágja le a feliratokat,
+  hanem lépésenként rövidíti őket (végül csak ikon + súgóbuborék); széles
+  ablakban visszajön a teljes felirat. (ui/panels/narration_editor.py)
+- A bal oldali lista kivett sorai azonnal eltűnnek, nem marad ott a "No items"
+  felirat. (ui/panels/project_scene_sidebar.py)
+- Teszt: tests/test_narrow_editor_toolbar.py.

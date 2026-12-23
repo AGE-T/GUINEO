@@ -662,7 +662,7 @@ class TestMainWindowChain(unittest.TestCase):
         act = self.win._menu_bar.get_action("generate_all_scenes")
         self.assertIsNotNone(act)
         self.assertEqual(act.shortcut().toString(), "Ctrl+Shift+G")
-        self.assertIn("All Scenes", self.win._editor._generate_all_btn.text())
+        self.assertIn("All Scenes", self.win._editor._generate_all_btn.accessibleName())
 
     def test_sidebar_voice_states(self):
         win = self.win

@@ -16,7 +16,7 @@ decorations; a search/replace bar is available via the spyglass button.
 from __future__ import annotations
 from typing import Optional, List
 
-from PySide6.QtCore import Qt, Signal, QRegularExpression, QTimer, QRect
+from PySide6.QtCore import QEvent, Qt, Signal, QRegularExpression, QTimer, QRect
 from PySide6.QtGui import (
     QFont, QColor, QSyntaxHighlighter, QTextCharFormat,
     QTextCursor, QTextFormat, QPainter, QPen, QBrush, QFontMetrics,
@@ -1068,7 +1068,111 @@ QPushButton#PrimaryAction:disabled, QPushButton#SecondaryAction:disabled,
 QPushButton#ToolButton:disabled {
     background: #2A2A2A; color: #666666; border: 1px solid #3A3A3A;
 }
+QPushButton#ModeSegment[tight="true"] { padding: 0 6px; }
+QPushButton#ToolButton[iconOnly="true"], QPushButton#PrimaryAction[iconOnly="true"],
+QPushButton#SecondaryAction[iconOnly="true"] { padding: 0 5px; }
 """
+
+
+class _EditorToolbar(QWidget):
+    """The editor's button bar. When it gets too narrow for the full
+    labels it shortens them step by step instead of clipping them."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._steps = ()
+        self._full = {}
+        self._fit_key = None
+        self._tight = False
+
+    def set_steps(self, steps) -> None:
+        """``steps``: tuples of ``(button, short text)``, in the order in
+        which they are applied."""
+        self._steps = steps
+        self._full = {b: b.text() for step in steps for b, _t in step}
+        for btn, text in self._full.items():
+            btn.setAccessibleName(text.strip())
+
+    def minimumSizeHint(self):
+        # The labels follow the width, so they must not hold the window
+        # open at the width of the full labels.
+        hint = super().minimumSizeHint()
+        hint.setWidth(0)
+        return hint
+
+    def _needed_width(self) -> int:
+        lay = self.layout()
+        m = lay.contentsMargins()
+        widths = []
+        for i in range(lay.count()):
+            w = lay.itemAt(i).widget()
+            if w is not None and not w.isHidden():
+                hint = w.sizeHint().width()
+                widths.append(max(w.minimumWidth(),
+                                  min(hint, w.maximumWidth())))
+        # One more gap for the stretch between the two groups.
+        return (sum(widths) + lay.spacing() * len(widths)
+                + m.left() + m.right())
+
+    def fit(self) -> None:
+        lay = self.layout()
+        if lay is None or not self._steps:
+            return
+        if (self.width(), self._needed_width()) == self._fit_key:
+            return                  # nothing changed since the last fit
+        texts = dict(self._full)
+        for step in ((),) + tuple(self._steps):
+            texts.update(step)
+            for btn, text in texts.items():
+                self._set_label(btn, text)
+            self._set_tight(False)
+            if self._needed_width() <= self.width():
+                break
+        else:
+            self._set_tight(True)   # last resort: smaller gaps
+        self._fit_key = (self.width(), self._needed_width())
+
+    def _set_tight(self, on: bool) -> None:
+        if on == self._tight:
+            return
+        self._tight = on
+        self.layout().setSpacing(4 if on else 8)
+        self.layout().setContentsMargins(4 if on else 8, 8,
+                                         4 if on else 8, 8)
+        for btn in self.findChildren(QPushButton, "ModeSegment"):
+            self._restyle(btn, "tight", on)
+
+    @staticmethod
+    def _restyle(btn, name: str, value: bool) -> None:
+        btn.setProperty(name, value)
+        btn.style().unpolish(btn)
+        btn.style().polish(btn)
+        btn.updateGeometry()
+        parent = btn.parentWidget()
+        parent.layout().invalidate()
+        parent.updateGeometry()
+
+    @classmethod
+    def _set_label(cls, btn, text: str) -> None:
+        if btn.text() == text:
+            return
+        btn.setText(text)
+        cls._restyle(btn, "iconOnly", not text)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.fit()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._fit_key = None        # the fonts are final only now
+        self.fit()
+
+    def event(self, ev) -> bool:
+        result = super().event(ev)
+        if ev.type() == QEvent.Type.LayoutRequest:
+            self.fit()              # a button was shown or hidden
+        return result
 
 
 class NarrationEditor(QWidget):
@@ -1162,7 +1266,8 @@ class NarrationEditor(QWidget):
         # two generate actions. Behaviour and attribute names unchanged.
         from PySide6.QtCore import QSize
         from ui.icon_registry import IconRegistry
-        bar = QWidget()
+        bar = _EditorToolbar()
+        self._toolbar = bar
         bar.setObjectName("EditorToolbar")
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         bar.setStyleSheet(EDITOR_TOOLBAR_QSS)
@@ -1271,6 +1376,7 @@ class NarrationEditor(QWidget):
         if _icon("refresh"):
             self._analyze_btn.setIcon(_icon("refresh"))
             self._analyze_btn.setIconSize(QSize(16, 16))
+        self._analyze_btn.setToolTip("Re-detect the narration blocks")
         self._analyze_btn.setVisible(False)
         self._analyze_btn.clicked.connect(self._on_analyze_again)
         mode_bar.addWidget(self._analyze_btn)
@@ -1312,6 +1418,16 @@ class NarrationEditor(QWidget):
         self._generate_all_btn.clicked.connect(
             self.generate_all_scenes_requested.emit)
         mode_bar.addWidget(self._generate_all_btn)
+
+        # Narrow editor: shorter labels, step by step (the tools first,
+        # they have an icon and a tooltip).
+        bar.set_steps((
+            ((self._raw_mode_cb, ""), (self._analyze_btn, "")),
+            ((self._plain_btn, "Text"), (self._blocks_btn, "Blocks")),
+            ((self._generate_long_btn, " Long"),
+             (self._generate_all_btn, " All")),
+            ((self._generate_long_btn, ""), (self._generate_all_btn, "")),
+        ))
 
         layout.addWidget(bar)
 

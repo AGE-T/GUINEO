@@ -1711,6 +1711,9 @@ class Sidebar(QWidget):
         while self._context_list_layout.count() > 1:  # keep the stretch
             item = self._context_list_layout.takeAt(0)
             if item.widget():
+                # Hidden at once: deleteLater() only runs in the event
+                # loop, until then a removed "No items" stayed painted.
+                item.widget().hide()
                 item.widget().deleteLater()
 
         if not entries:
