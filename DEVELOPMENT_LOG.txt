@@ -6343,4 +6343,6 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - A GUINEO.exe, a launch.bat és az update.bat először a python\ mappát keresi.
 - Készítés (csak commitolt fájlokból, a ZIP-pel és az ellenőrzőösszegekkel
   együtt): venv\Scripts\python.exe tools\installer\build.py P3.52
-- Tesztek: tests/test_installer.py.
+- Hiba javítva: ha a mappa nevében a Windows kódlapján kívüli betű volt (pl.
+  ő, ű a felhasználónévben), a natív motor nem találta meg a modellt.
+- Tesztek: tests/test_installer.py, tests/test_native_engine.py.

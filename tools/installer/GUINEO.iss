@@ -115,6 +115,5 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and
      DirExists(ExpandConstant('{app}')) then
-    SuppressibleMsgBox(FmtMessage(CustomMessage('DataKept'),
-      [ExpandConstant('{app}')]), mbInformation, MB_OK, IDOK);
+    SuppressibleMsgBox(FmtMessage(CustomMessage('DataKept'), [ExpandConstant('{app}')]), mbInformation, MB_OK, IDOK);
 end;

@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 # In the repository and the ZIP, but of no use to someone who installs it.
 NOT_INSTALLED = re.compile(
-    r"^(tests/|docs/(?!screenshots/)|\.git|launch\.sh$|requirements-dev\.txt$|"
+    r"^(tests/|research/|spec/|docs/(?!screenshots/)|\.git|launch\.sh$|requirements-dev\.txt$|"
     r"DEVELOPMENT_LOG\.txt$|poc_|qrhi_|"
     r"tools/(?!guineo_update\.py$))")
 # Parts of Python that GUINEO never uses.

@@ -54,6 +54,17 @@ _SIGNATURES = {
 }
 
 
+def use_utf8_paths():
+    """audio.cpp reads paths in the C runtime's code page. The default one
+    cannot hold every folder name (a user called Győző), UTF-8 can.
+    LC_CTYPE only: number formats stay as they are."""
+    if os.name != "nt":
+        return None
+    crt = C.CDLL("ucrtbase")
+    crt.setlocale.restype, crt.setlocale.argtypes = _S, [C.c_int, _S]
+    return crt.setlocale(2, b".UTF-8")
+
+
 class Native:
     def __init__(self, library: str, model: str, backend: str):
         folder = os.path.dirname(os.path.abspath(library))
@@ -61,6 +72,7 @@ class Native:
         # ggml-cuda.dll is a plugin loaded by plain name: Windows looks for
         # its cuBLAS / cudart in the program folder (python.exe) and PATH.
         os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+        use_utf8_paths()
         lib = C.CDLL(os.path.abspath(library))
         self.f = {}
         for name, (res, args) in _SIGNATURES.items():

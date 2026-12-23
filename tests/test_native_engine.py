@@ -4,6 +4,7 @@ child-process protocol and the installer. No GPU, no real model."""
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -242,6 +243,27 @@ class TestInstaller(unittest.TestCase):
         os.remove(os.path.join(self.src, "lib.zip"))    # not needed again
         native_pin.install(self.root, [self.src])
         self.assertEqual(native_pin.problems(self.root), [])
+
+
+@unittest.skipUnless(os.name == "nt", "Windows code pages")
+class TestFolderNames(unittest.TestCase):
+    def test_c_runtime_opens_a_path_outside_the_code_page(self):
+        """An install under C:\\Users\\Győző: the engine must find its model."""
+        code = (
+            "import ctypes, sys\n"
+            "from engine.native_worker import use_utf8_paths\n"
+            "assert use_utf8_paths()\n"
+            "fopen = ctypes.CDLL('ucrtbase').fopen\n"
+            "fopen.restype = ctypes.c_void_p\n"
+            "sys.exit(0 if fopen(sys.argv[1].encode('utf-8'), b'rb') else 1)")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "Győző 日本.gguf")
+            with open(path, "wb") as f:
+                f.write(b"x")
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            done = subprocess.run([sys.executable, "-c", code, path],
+                                  cwd=root, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 if __name__ == "__main__":
