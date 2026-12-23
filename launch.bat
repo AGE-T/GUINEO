@@ -60,7 +60,7 @@ exit /b 1
 
 :found_python
 REM --- Run the bootstrap ---
-%PYTHON% bootstrap.py
+%PYTHON% bootstrap.py %*
 if %errorlevel% neq 0 (
     echo.
     echo [GUINEO] Bootstrap failed. See logs\bootstrap.log for details.

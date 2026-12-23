@@ -172,6 +172,14 @@ def main():
     )
     increment_build()
 
+    # The native engine does not need torch: 3 s less at every start.
+    from engine.version import pytorch_engine_expected
+    if pytorch_engine_expected():
+        try:
+            import torch  # noqa: F401
+        except Exception as exc:
+            logger.warning("PyTorch could not be imported: %s", exc)
+
     logger.info("=" * 60)
     logger.info(get_startup_log_header())
     logger.info(get_full_version_string())

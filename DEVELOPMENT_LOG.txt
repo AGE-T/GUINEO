@@ -6287,3 +6287,15 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   venv\Scripts\python.exe tools\launcher\build.py
 - Tesztek: tests/test_launcher_exe.py (3); kézzel: siker, hiba, megszakítás,
   dupla indítás, rossz mappa, és a valódi app indítása.
+
+2026-12-23 — Gyorsabb indulás
+- 18,5 mp helyett 2,6 mp a dupla kattintástól az ablakig (RTX 5070, i9-9900).
+- bootstrap.py: sikeres teljes ellenőrzés után megjegyzi, mitől függött
+  (venv/guineo_ready.json: requirements, bootstrap, model_pin, csomagok,
+  venv, NVIDIA driver). Ha semmi nem változott, és az app legutóbb eljutott
+  az ablakáig, a pip- és PyTorch-lépések kimaradnak. A modellfájlokat minden
+  indításkor ellenőrzi.
+- Az app natív motorral nem tölti be induláskor a PyTorchot; a kártya nevét
+  a driver adja (nvml.dll). PyTorch motorral a sorrend a régi.
+- Teljes ellenőrzés kézzel: launch.bat --full
+- Tesztek: tests/test_fast_start.py (9), a kapcsolódó fájlok, 5 verify.

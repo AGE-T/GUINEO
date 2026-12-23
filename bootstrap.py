@@ -1195,6 +1195,98 @@ def start_application(logger):
 
 
 # ---------------------------------------------------------------------------
+# Fast start: skip the slow checks when nothing they look at has changed
+# ---------------------------------------------------------------------------
+# A full bootstrap takes ~11 s even when there is nothing to do: pip twice,
+# torch imported twice. After a successful one its inputs are remembered;
+# while they are the same, only the folders and the model files (0.3 s) are
+# checked. "bootstrap.py --full" always runs everything.
+READY_FILE = os.path.join(VENV_DIR, "guineo_ready.json")
+# What SpeechStudio.py prints once its window is open (logs/startup.log).
+APP_IS_UP_TEXT = "main window shown"
+
+
+def environment_fingerprint():
+    """Everything the skipped steps depend on, or None if the full
+    bootstrap has to run on every start."""
+    import hashlib
+
+    def stat_of(path):
+        try:
+            info = os.stat(path)
+            return [info.st_size, int(info.st_mtime)]
+        except OSError:
+            return None
+
+    files = {}
+    for path in (REQUIREMENTS_FILE, os.path.abspath(__file__),
+                 os.path.join(APP_ROOT, "engine", "model_pin.py"),
+                 os.path.join(VENV_DIR, "pyvenv.cfg")):
+        try:
+            with open(path, "rb") as handle:
+                files[os.path.basename(path)] = hashlib.sha256(
+                    handle.read()).hexdigest()
+        except OSError:
+            return None
+    try:
+        packages = sorted(n for n in os.listdir(
+            os.path.join(VENV_DIR, "Lib", "site-packages"))
+            if n.endswith(".dist-info"))
+    except OSError:
+        return None                      # not a Windows venv
+    # The NVIDIA driver: another version replaces this file.
+    driver = stat_of(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                  "System32", "nvcuda.dll"))
+    if driver and not any(n.startswith("torch-") and "+cu" in n
+                          for n in packages):
+        return None      # CPU torch next to a GPU: ensure_torch keeps trying
+    return {"root": APP_ROOT, "python": platform.python_version(),
+            "venv_python": stat_of(get_venv_python()), "files": files,
+            "packages": packages, "driver": driver}
+
+
+def remember_ready(logger):
+    import json
+    try:
+        state = environment_fingerprint()
+        if state is None:
+            if os.path.exists(READY_FILE):
+                os.remove(READY_FILE)
+            return
+        with open(READY_FILE, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=1)
+    except OSError as exc:
+        logger.warning("The next start will check everything again: %s", exc)
+
+
+def can_start_fast(logger):
+    """True if the last full bootstrap still holds and the last start of
+    the app got as far as its window."""
+    import json
+    try:
+        with open(READY_FILE, "r", encoding="utf-8") as handle:
+            if json.load(handle) != environment_fingerprint():
+                logger.info("Something changed since the last full check.")
+                return False
+    except (OSError, ValueError):
+        return False
+    try:
+        with open(os.path.join(LOGS_DIR, "startup.log"), "r",
+                  encoding="utf-8", errors="replace") as handle:
+            if APP_IS_UP_TEXT not in handle.read():
+                logger.info("The last start did not finish.")
+                return False
+    except OSError:
+        return False
+    problems = (model_pin.check_model_dir(MODEL_LOCAL_DIR, record=True)
+                + model_pin.check_codec_dir(CODEC_LOCAL_DIR, record=True))
+    if problems:
+        logger.info("Model files need attention: %s",
+                    _pinned_problem_text(problems))
+    return not problems
+
+
+# ---------------------------------------------------------------------------
 # Venv dependency sanity check (stage 2 only)
 # ---------------------------------------------------------------------------
 def _verify_venv_dependencies(logger):
@@ -1240,6 +1332,12 @@ def main():
             # --- Stage 1: Environment validation ---
             verify_python_version(logger)
 
+            if "--full" not in sys.argv[1:] and can_start_fast(logger):
+                logger.info("Nothing changed since the last full check.")
+                ensure_folders(logger)
+                start_application(logger)
+                return 0
+
             # --- Stage 2: Virtual environment ---
             ensure_virtualenv(logger)
 
@@ -1251,6 +1349,7 @@ def main():
 
             # --- Re-launch inside the venv for Hugging Face operations ---
             relaunch_in_venv(logger)
+            remember_ready(logger)
             return 0
 
         # ---------------------------------------------------------------

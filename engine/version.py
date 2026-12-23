@@ -7,6 +7,7 @@ import os
 import json
 import platform
 import subprocess
+import sys
 from typing import Optional
 
 # GUINEO is the user-facing product name (P3.37 rebrand). The internal
@@ -110,17 +111,19 @@ def get_python_version() -> str:
 def get_platform_string() -> str:
     return platform.platform()
 
-def get_torch_version() -> str:
+def _installed_version(package: str) -> str:
+    """From the package metadata: importing torch takes seconds."""
+    from importlib import metadata
     try:
-        import torch; return torch.__version__
-    except Exception:
+        return metadata.version(package)
+    except metadata.PackageNotFoundError:
         return "not installed"
 
+def get_torch_version() -> str:
+    return _installed_version("torch")
+
 def get_transformers_version() -> str:
-    try:
-        import transformers; return transformers.__version__
-    except Exception:
-        return "not installed"
+    return _installed_version("transformers")
 
 def get_qt_version() -> str:
     try:
@@ -130,7 +133,13 @@ def get_qt_version() -> str:
 
 def get_cuda_version() -> str:
     try:
-        import torch
+        torch = sys.modules.get("torch")
+        if torch is None:
+            from engine.native_engine import gpu_name
+            build = get_torch_version().partition("+cu")[2]
+            if not gpu_name():
+                return "unavailable"
+            return build[:-1] + "." + build[-1] if build else "available"
         if torch.cuda.is_available():
             return torch.version.cuda or "available"
         return "unavailable"
@@ -139,7 +148,10 @@ def get_cuda_version() -> str:
 
 def get_gpu_name() -> str:
     try:
-        import torch
+        torch = sys.modules.get("torch")
+        if torch is None:
+            from engine.native_engine import gpu_name
+            return gpu_name() or "none"
         if torch.cuda.is_available():
             return torch.cuda.get_device_name(0)
         return "none"
@@ -162,17 +174,25 @@ def native_engine_installed() -> bool:
     from engine import native_pin
     return native_pin.is_installed(_APP_ROOT)
 
-def get_engine_name() -> str:
-    """The speech engine setting and whether the native one is installed."""
+def _engine_setting() -> str:
     try:
         with open(os.path.join(_APP_ROOT, "settings", "settings.json"), "r",
                   encoding="utf-8") as f:
-            choice = json.load(f).get("performance", {}).get("engine", "auto")
-        return "{0} (native {1})".format(
-            choice, "installed" if native_engine_installed()
-            else "not installed")
+            return json.load(f).get("performance", {}).get("engine", "auto")
     except Exception:
         return "auto"
+
+def get_engine_name() -> str:
+    """The speech engine setting and whether the native one is installed."""
+    return "{0} (native {1})".format(
+        _engine_setting(), "installed" if native_engine_installed()
+        else "not installed")
+
+def pytorch_engine_expected() -> bool:
+    """True if the model will run in PyTorch. The entry point then imports
+    torch before Qt, the order the app has always used."""
+    from engine.native_engine import will_be_used
+    return not will_be_used(_APP_ROOT, _engine_setting())
 
 def get_debug_info() -> str:
     lines = [

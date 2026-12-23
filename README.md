@@ -144,7 +144,9 @@ The first run performs the entire setup automatically:
 
 **The first download takes time** (10–60 minutes depending on your
 connection) but is **resumable** — if it is interrupted, simply run
-`launch.bat` again. Every subsequent start is fast and needs no internet.
+`launch.bat` again. Every subsequent start is fast and needs no internet:
+while nothing has changed, the package checks are skipped. `launch.bat --full`
+runs them all again.
 
 **Optional, much faster generation (NVIDIA):** close GUINEO and run
 `install_native_engine.bat`. It downloads the native C++ engine and its model

@@ -527,7 +527,17 @@ class ModelManager:
 
         # NEVER import torch here (see docstring).
         torch = sys.modules.get("torch")
-        if torch is not None:
+        if torch is None:
+            # Nothing loaded yet and the native engine is next: the app does
+            # not import torch then, the driver knows the GPU.
+            if native_engine.will_be_used(
+                    native_engine.app_root_for(self._model_path),
+                    self._engine_setting()):
+                status.cuda_available = True
+                status.gpu_name = native_engine.gpu_name()
+                status.gpu_count = 1
+                status.vram_total_mb = native_engine.gpu_memory_mb()[1]
+        else:
             try:
                 status.cuda_available = bool(torch.cuda.is_available())
                 if status.cuda_available:

@@ -152,7 +152,8 @@ Az első futtatás automatikusan elvégzi a teljes beállítást:
 
 **Az első letöltés időigényes** (az internetkapcsolattól függően 10–60 perc),
 de **folytatható**: ha megszakad, egyszerűen futtasd újra a `launch.bat`-ot.
-Utána minden indítás gyors, és nem kell internet.
+Utána minden indítás gyors, és nem kell internet: amíg semmi nem változott,
+a csomagok ellenőrzése kimarad. A `launch.bat --full` újra mindent ellenőriz.
 
 **Választható, jóval gyorsabb generálás (NVIDIA):** zárd be a GUINEO-t, és
 futtasd az `install_native_engine.bat` fájlt. Letölti a natív C++ motort és a

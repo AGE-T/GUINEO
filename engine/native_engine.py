@@ -29,28 +29,54 @@ def app_root_for(model_path: str) -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(model_path)))
 
 
+def _nvml():
+    """(library, first GPU), OSError if there is no NVIDIA driver or GPU.
+    nvml.dll comes with the driver; a query takes under a millisecond."""
+    try:
+        nvml, handle = ctypes.CDLL("nvml.dll"), ctypes.c_void_p()
+        if not _nvml_ready:
+            if nvml.nvmlInit_v2() != 0:
+                raise OSError("nvmlInit failed")
+            _nvml_ready.append(True)
+        if nvml.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(handle)):
+            raise OSError("no NVIDIA GPU")
+        return nvml, handle
+    except AttributeError as exc:
+        raise OSError(str(exc)) from exc
+
+
+def gpu_name():
+    """The first NVIDIA GPU, "" if there is none. Does not need torch."""
+    try:
+        nvml, handle = _nvml()
+        name = ctypes.create_string_buffer(96)
+        if nvml.nvmlDeviceGetName(handle, name, 96):
+            return ""
+        return name.value.decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def will_be_used(app_root, choice):
+    """True if loading the model is going to start the native engine."""
+    return (choice != "pytorch" and native_pin.is_installed(app_root)
+            and bool(gpu_name()))
+
+
 def gpu_memory_mb():
     """(used, total) of the first NVIDIA GPU in MiB, (0, 0) if unknown.
-
-    The model is in another process, so torch cannot tell. nvml.dll comes
-    with the driver; a query takes well under a millisecond.
-    """
+    The model is in another process, so torch cannot tell."""
     class _Memory(ctypes.Structure):
         _fields_ = [("total", ctypes.c_ulonglong),
                     ("free", ctypes.c_ulonglong),
                     ("used", ctypes.c_ulonglong)]
     try:
-        nvml = ctypes.CDLL("nvml.dll")
-        if not _nvml_ready:
-            if nvml.nvmlInit_v2() != 0:
-                return 0.0, 0.0
-            _nvml_ready.append(True)
-        handle, memory = ctypes.c_void_p(), _Memory()
-        if (nvml.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(handle)) or
-                nvml.nvmlDeviceGetMemoryInfo(handle, ctypes.byref(memory))):
+        nvml, handle = _nvml()
+        memory = _Memory()
+        if nvml.nvmlDeviceGetMemoryInfo(handle, ctypes.byref(memory)):
             return 0.0, 0.0
         return memory.used / 1048576.0, memory.total / 1048576.0
-    except (OSError, AttributeError):
+    except OSError:
         return 0.0, 0.0
 
 

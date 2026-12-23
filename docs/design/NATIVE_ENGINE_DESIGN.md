@@ -248,4 +248,4 @@ Both engines shorten texts far above 30 s (849 characters gave 23-42 s native, 2
 ~54 s). That is the model, not the engine; the splitter keeps parts at about 30 s.
 
 Open points: Vulkan is not packaged; the codec in the GGUF is 16-bit while the PyTorch path uses the 32-bit one,
-audible difference not measured; `SpeechStudio.py` still imports torch at start for the log header.
+audible difference not measured.
