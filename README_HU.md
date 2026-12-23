@@ -19,9 +19,9 @@ V3)** modelljére építve. Minden feldolgozás a saját gépeden történik —
 <table align="center">
 <tr><td align="center">
 
-<h3>☕ Tetszik a GUINEO? Hívj meg egy kávéra!</h3>
+<h3>☕ Tetszik a GUINEO?</h3>
 
-A GUINEO ingyenes, és a szabadidőmben készül. A támogatásod segít, hogy tovább fejlődjön.
+Ha hasznosnak találod a projektet és szeretnéd támogatni a munkámat, meghívhatsz egy kávéra!
 
 <a href="https://revolut.me/hojsz?currency=EUR&amp;amount=500&amp;note=5eur"><img src="https://img.shields.io/badge/Megh%C3%ADvlak%20egy%20k%C3%A1v%C3%A9ra%20%285%20%E2%82%AC%29-0666EB?style=for-the-badge&amp;logo=revolut&amp;logoColor=white" alt="Revolut" height="42"/></a>
 &nbsp;
@@ -885,9 +885,9 @@ fájlban.
 <table align="center">
 <tr><td align="center">
 
-<h3>☕ Tetszik a GUINEO? Hívj meg egy kávéra!</h3>
+<h3>☕ Tetszik a GUINEO?</h3>
 
-A GUINEO ingyenes, és a szabadidőmben készül. A támogatásod segít, hogy tovább fejlődjön.
+Ha hasznosnak találod a projektet és szeretnéd támogatni a munkámat, meghívhatsz egy kávéra!
 
 <a href="https://revolut.me/hojsz?currency=EUR&amp;amount=500&amp;note=5eur"><img src="https://img.shields.io/badge/Megh%C3%ADvlak%20egy%20k%C3%A1v%C3%A9ra%20%285%20%E2%82%AC%29-0666EB?style=for-the-badge&amp;logo=revolut&amp;logoColor=white" alt="Revolut" height="42"/></a>
 &nbsp;

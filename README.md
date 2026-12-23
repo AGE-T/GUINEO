@@ -18,9 +18,9 @@ happens on your machine — no cloud, no telemetry.
 <table align="center">
 <tr><td align="center">
 
-<h3>☕ Do you like GUINEO? Buy me a coffee!</h3>
+<h3>☕ Do you like GUINEO?</h3>
 
-GUINEO is free and made in my spare time. Your support helps me keep improving it.
+If you find this project helpful and want to support my work, feel free to buy me a coffee!
 
 <a href="https://revolut.me/hojsz?currency=EUR&amp;amount=500&amp;note=5eur"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee%20%285%20%E2%82%AC%29-0666EB?style=for-the-badge&amp;logo=revolut&amp;logoColor=white" alt="Revolut" height="42"/></a>
 &nbsp;
@@ -882,9 +882,9 @@ phase history in [`DEVELOPMENT_LOG.txt`](DEVELOPMENT_LOG.txt).
 <table align="center">
 <tr><td align="center">
 
-<h3>☕ Do you like GUINEO? Buy me a coffee!</h3>
+<h3>☕ Do you like GUINEO?</h3>
 
-GUINEO is free and made in my spare time. Your support helps me keep improving it.
+If you find this project helpful and want to support my work, feel free to buy me a coffee!
 
 <a href="https://revolut.me/hojsz?currency=EUR&amp;amount=500&amp;note=5eur"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee%20%285%20%E2%82%AC%29-0666EB?style=for-the-badge&amp;logo=revolut&amp;logoColor=white" alt="Revolut" height="42"/></a>
 &nbsp;
