@@ -254,81 +254,13 @@ class SettingsDialog(QDialog):
         # persisted but never read by the engine. Removed to avoid dead controls.
         # The engine manages model lifecycle internally.
 
-        # --- Model Precision (WORKING — read by model_manager.py) ---
-        from PySide6.QtWidgets import QButtonGroup, QRadioButton, QGroupBox, QVBoxLayout
+        from engine.version import get_engine_name
+        engine_label = QLabel(get_engine_name())
+        engine_label.setWordWrap(True)
+        layout.addRow("Speech engine:", engine_label)
 
-        # --- Speech engine (read by model_manager.py at model load) ---
-        from engine.version import native_engine_installed
-        engine_group = QGroupBox("Speech Engine")
-        engine_layout = QVBoxLayout(engine_group)
-        self._engine_group = QButtonGroup(self)
-        self._engine_buttons = {}
-        for key, label, tip in (
-                ("auto", "Automatic (Recommended)",
-                 "The native engine when it is installed and can start,\n"
-                 "otherwise PyTorch."),
-                ("native", "Native, 16-bit (Fast)",
-                 "audio.cpp, written in C++. The same model at the same\n"
-                 "precision, several times faster. NVIDIA GPU only."),
-                ("pytorch", "PyTorch (Original)",
-                 "The original engine. Slower; also runs without an NVIDIA "
-                 "GPU.")):
-            button = QRadioButton(label)
-            button.setToolTip(tip)
-            self._engine_group.addButton(button)
-            engine_layout.addWidget(button)
-            self._engine_buttons[key] = button
-        engine_note = QLabel(
-            ("The native engine is installed."
-             if native_engine_installed() else
-             "The native engine is not installed. To add it, close GUINEO "
-             "and run install_native_engine.bat (9.3 GB download).")
-            + "\nA change takes effect after restarting GUINEO. The same "
-              "seed gives a different take in each engine.")
-        engine_note.setWordWrap(True)
-        engine_note.setStyleSheet("color: %s;" % Palette.TEXT_SECONDARY)
-        engine_layout.addWidget(engine_note)
-        layout.addRow("", engine_group)
-
-        precision_group = QGroupBox("Model Precision (PyTorch engine only)")
-        precision_layout = QVBoxLayout(precision_group)
-        self._precision_group = QButtonGroup(self)
-        self._precision_group.setExclusive(True)
-
-        self._precision_bf16 = QRadioButton("bfloat16 (Recommended)")
-        self._precision_bf16.setToolTip(
-            "Recommended by BosonAI.\n"
-            "Native checkpoint precision.\n"
-            "Best balance between stability, speed and VRAM.")
-        self._precision_group.addButton(self._precision_bf16)
-        precision_layout.addWidget(self._precision_bf16)
-
-        self._precision_fp16 = QRadioButton("float16 (Experimental)")
-        self._precision_fp16.setToolTip(
-            "Experimental.\n"
-            "May exhibit reduced numerical stability on long generations.\n"
-            "Same VRAM usage as bfloat16.")
-        self._precision_group.addButton(self._precision_fp16)
-        precision_layout.addWidget(self._precision_fp16)
-
-        self._precision_fp32 = QRadioButton("float32 (Maximum precision)")
-        self._precision_fp32.setToolTip(
-            "Maximum numerical precision.\n"
-            "Requires approximately twice the VRAM.\n"
-            "Expected to be slower.\n"
-            "Mainly useful for debugging and research.")
-        self._precision_group.addButton(self._precision_fp32)
-        precision_layout.addWidget(self._precision_fp32)
-
-        precision_note = QLabel("Changes take effect after reloading the model.")
-        precision_note.setStyleSheet("color: %s;" % Palette.TEXT_SECONDARY)
-        precision_layout.addWidget(precision_note)
-
-        layout.addRow("", precision_group)
-
-        info = QLabel("These settings affect memory usage and performance.\n"
-                      "Keeping the model loaded speeds up repeated generations\n"
-                      "but uses ~10 GB of VRAM continuously.")
+        info = QLabel("The model stays loaded between generations; it\n"
+                      "uses ~10 GB of VRAM continuously.")
         info.setStyleSheet("color: %s;" % Palette.TEXT_SECONDARY)
         info.setWordWrap(True)
         layout.addRow("", info)
@@ -421,17 +353,6 @@ class SettingsDialog(QDialog):
         self._concat_randomize.setChecked(s.get("audio", "concatenate_randomize", True))
 
         # Performance (P3.16B: _keep_model + _release_tensors removed — dead)
-        self._engine_buttons.get(
-            s.get("performance", "engine", "auto"),
-            self._engine_buttons["auto"]).setChecked(True)
-        precision = s.get("performance", "model_precision", "bfloat16")
-        if precision == "float16":
-            self._precision_fp16.setChecked(True)
-        elif precision == "float32":
-            self._precision_fp32.setChecked(True)
-        else:
-            self._precision_bf16.setChecked(True)
-
         # Developer (P3.16B: _dev_startup removed — dead)
         # Appearance (P3.16B: _sidebar_collapsed removed — dead)
         self._app_theme.setCurrentText(s.get("application", "theme", "dark"))
@@ -472,16 +393,6 @@ class SettingsDialog(QDialog):
         s.set("audio", "concatenate_randomize", self._concat_randomize.isChecked())
 
         # Performance (P3.16B: keep_model + release_tensors removed — dead)
-        for key, button in self._engine_buttons.items():
-            if button.isChecked():
-                s.set("performance", "engine", key)
-        if self._precision_fp16.isChecked():
-            s.set("performance", "model_precision", "float16")
-        elif self._precision_fp32.isChecked():
-            s.set("performance", "model_precision", "float32")
-        else:
-            s.set("performance", "model_precision", "bfloat16")
-
         # Window (P3.16B: sidebar_collapsed removed — dead)
         s.set("window", "sidebar_width", self._sidebar_width.value())
         s.set("window", "control_panel_width", self._control_width.value())
@@ -514,9 +425,7 @@ class SettingsDialog(QDialog):
                 "output_device": None})
             self._settings.set_section("performance", {
                 "keep_model_loaded": True,
-                "release_tensors_after_generation": True,
-                "model_precision": "bfloat16",
-                "engine": "auto"})
+                "release_tensors_after_generation": True})
             self._settings.set_section("window", {
                 "width": 1400, "height": 900, "sidebar_width": 440,
                 "control_panel_width": 440, "sidebar_collapsed": False,

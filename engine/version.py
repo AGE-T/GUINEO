@@ -111,88 +111,29 @@ def get_python_version() -> str:
 def get_platform_string() -> str:
     return platform.platform()
 
-def _installed_version(package: str) -> str:
-    """From the package metadata: importing torch takes seconds."""
-    from importlib import metadata
-    try:
-        return metadata.version(package)
-    except metadata.PackageNotFoundError:
-        return "not installed"
-
-def get_torch_version() -> str:
-    return _installed_version("torch")
-
-def get_transformers_version() -> str:
-    return _installed_version("transformers")
-
 def get_qt_version() -> str:
     try:
         import PySide6; return PySide6.__version__
     except Exception:
         return "not installed"
 
-def get_cuda_version() -> str:
-    try:
-        torch = sys.modules.get("torch")
-        if torch is None:
-            from engine.native_engine import gpu_name
-            build = get_torch_version().partition("+cu")[2]
-            if not gpu_name():
-                return "unavailable"
-            return build[:-1] + "." + build[-1] if build else "available"
-        if torch.cuda.is_available():
-            return torch.version.cuda or "available"
-        return "unavailable"
-    except Exception:
-        return "unknown"
-
 def get_gpu_name() -> str:
-    try:
-        torch = sys.modules.get("torch")
-        if torch is None:
-            from engine.native_engine import gpu_name
-            return gpu_name() or "none"
-        if torch.cuda.is_available():
-            return torch.cuda.get_device_name(0)
-        return "none"
-    except Exception:
-        return "unknown"
+    from engine.native_engine import gpu_name
+    return gpu_name() or "none"
 
 def get_model_name() -> str:
-    return "multimodalart/higgs-audio-v3-tts-4b-transformers"
-
-def get_model_precision() -> str:
-    try:
-        settings_path = os.path.join(_APP_ROOT, "settings", "settings.json")
-        with open(settings_path, "r") as f:
-            data = json.load(f)
-        return data.get("performance", {}).get("model_precision", "bfloat16")
-    except Exception:
-        return "bfloat16"
+    from engine import native_pin
+    return native_pin.MODEL_ID
 
 def native_engine_installed() -> bool:
     from engine import native_pin
     return native_pin.is_installed(_APP_ROOT)
 
-def _engine_setting() -> str:
-    try:
-        with open(os.path.join(_APP_ROOT, "settings", "settings.json"), "r",
-                  encoding="utf-8") as f:
-            return json.load(f).get("performance", {}).get("engine", "auto")
-    except Exception:
-        return "auto"
-
 def get_engine_name() -> str:
-    """The speech engine setting and whether the native one is installed."""
-    return "{0} (native {1})".format(
-        _engine_setting(), "installed" if native_engine_installed()
+    from engine import native_pin
+    return "audio.cpp {0} ({1})".format(
+        native_pin.VERSION, "installed" if native_engine_installed()
         else "not installed")
-
-def pytorch_engine_expected() -> bool:
-    """True if the model will run in PyTorch. The entry point then imports
-    torch before Qt, the order the app has always used."""
-    from engine.native_engine import will_be_used
-    return not will_be_used(_APP_ROOT, _engine_setting())
 
 def get_debug_info() -> str:
     lines = [
@@ -203,20 +144,16 @@ def get_debug_info() -> str:
         "",
         "OS: {0}".format(get_platform_string()),
         "Python: {0}".format(get_python_version()),
-        "PyTorch: {0}".format(get_torch_version()),
-        "Transformers: {0}".format(get_transformers_version()),
         "Qt: {0}".format(get_qt_version()),
-        "CUDA: {0}".format(get_cuda_version()),
         "GPU: {0}".format(get_gpu_name()),
         "",
         "Model: {0}".format(get_model_name()),
-        "Precision: {0}".format(get_model_precision()),
         "Engine: {0}".format(get_engine_name()),
         "App Root: {0}".format(_APP_ROOT),
     ]
     return "\n".join(lines)
 
 def get_startup_log_header() -> str:
-    return "{0} {1} | Python {2} | {3} | GPU: {4} | Model: {5} | Precision: {6}".format(
+    return "{0} {1} | Python {2} | {3} | GPU: {4} | Model: {5}".format(
         APP_NAME, get_full_version_string(), get_python_version(),
-        get_platform_string(), get_gpu_name(), get_model_name(), get_model_precision())
+        get_platform_string(), get_gpu_name(), get_model_name())

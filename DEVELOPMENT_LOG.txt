@@ -6318,3 +6318,18 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Hiba javítva: a Scene szűrő minden projekt jeleneteit mutatta.
 - Hiba javítva: bejegyzés törlése után a szűrőlisták megduplázódtak.
 - Tesztek: tests/test_history_filters.py (4).
+
+2026-12-23 — A PyTorch kivezetése
+- A generálás csak a natív motorban (audio.cpp) fut; a PyTorch, a
+  Transformers és a huggingface_hub már nem települ. Tartalék motor nincs,
+  NVIDIA kártya kell (GTX 16xx / RTX 20xx vagy újabb, 580+ driver).
+- Az első indítás a natív motort és a modelljét tölti le (9,3 GB),
+  folytatható letöltéssel és SHA-256 ellenőrzéssel. Az
+  install_native_engine.bat megszűnt.
+- Megszűnt beállítások: Speech Engine, Model Precision. Megszűnt a CPU MODE
+  jelzés.
+- Új környezet mérete: 751 MB (volt kb. 4 GB).
+- Régi telepítésben törölhető: models/higgs-audio-v3 és
+  models/higgs-audio-v2-tokenizer.
+- Próba: tiszta telepítés üres mappában, valódi generálás hanggal és hang
+  nélkül. Tesztek: a 45 érintett fájl, 5 verify.

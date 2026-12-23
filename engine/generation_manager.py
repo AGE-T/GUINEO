@@ -104,11 +104,8 @@ class GenerationManager:
                 "Cannot generate: the model is not loaded.",
             )
 
-        status = self._model_manager.status()
-        if not status.cuda_available and self._model_manager.device != "cpu":
-            raise CudaUnavailable(
-                "CUDA is not available and CPU mode is not enabled.",
-            )
+        if not self._model_manager.status().cuda_available:
+            raise CudaUnavailable("No NVIDIA GPU was found.")
 
         # --- Get model + tokenizer ---
         model, tokenizer = self._model_manager.get_model_and_tokenizer()
@@ -130,17 +127,8 @@ class GenerationManager:
             pass
 
         # --- Build the generate_speech() call kwargs ---
-        # The model's generate_speech() signature is:
-        #   generate_speech(text, tokenizer, *, reference_audio=None,
-        #     reference_sample_rate=None, reference_codes=None,
-        #     reference_text=None, max_new_tokens=2048,
-        #     temperature=1.0, top_p=None, top_k=None)
-        # Note: 'text' NOT 'prompt'; 'seed' is NOT supported.
-        #
-        # The native engine (engine/native_engine.py) is audio.cpp in a child process: takes the seed and the voice file
-        # as arguments, and torch is not needed in this process.
-        native = getattr(model, "is_native", None) is True
-
+        # The model is audio.cpp in a child process
+        # (engine/native_engine.py); it reads the voice file itself.
         gen_kwargs = {
             "text": prompt_data.final_prompt,
             "tokenizer": tokenizer,
@@ -150,17 +138,8 @@ class GenerationManager:
             "max_new_tokens": params.max_new_tokens,
         }
 
-        # Note: the model does not accept a 'seed' parameter.
-        # If seed is set, we set it via torch.manual_seed before generation.
-        if params.seed is not None and native:
+        if params.seed is not None:
             gen_kwargs["seed"] = params.seed
-        elif params.seed is not None:
-            try:
-                import torch
-                torch.manual_seed(params.seed)
-                logger.info("Set torch seed to %d", params.seed)
-            except Exception:
-                pass
 
         # Voice cloning (Generation Engine Specification section 7).
         #
@@ -189,16 +168,8 @@ class GenerationManager:
                 voice_profile.sample_rate,
             )
 
-            if native:
-                gen_kwargs["reference_path"] = self._reference_file(
-                    voice_profile)
-            else:
-                # _load_reference_audio RAISES ReferenceAudioMissing on any
-                # failure (missing path, missing file, decode error). If we
-                # reach the next line, ref_audio is a valid tensor.
-                ref_audio, ref_sr = self._load_reference_audio(voice_profile)
-                gen_kwargs["reference_audio"] = ref_audio
-                gen_kwargs["reference_sample_rate"] = ref_sr
+            # Raises ReferenceAudioMissing if there is no such file.
+            gen_kwargs["reference_path"] = self._reference_file(voice_profile)
             if voice_profile.reference_transcript:
                 gen_kwargs["reference_text"] = voice_profile.reference_transcript
             logger.info("Using voice clone: %s (%s)",
@@ -228,20 +199,8 @@ class GenerationManager:
         try:
             import numpy as np
 
-            if native:
-                wav_tensor = model.generate_speech(**gen_kwargs)
-            else:
-                import torch
-                with torch.no_grad():
-                    wav_tensor = model.generate_speech(**gen_kwargs)
-
-            # generate_speech returns a mono 24kHz CPU float32 tensor [L].
-            if hasattr(wav_tensor, "cpu"):
-                wav_tensor = wav_tensor.cpu()
-            if hasattr(wav_tensor, "numpy"):
-                waveform = wav_tensor.numpy().astype(np.float32)
-            else:
-                waveform = np.asarray(wav_tensor, dtype=np.float32)
+            waveform = np.asarray(model.generate_speech(**gen_kwargs),
+                                  dtype=np.float32)
 
             # Ensure 1-D.
             if waveform.ndim > 1:
@@ -355,89 +314,6 @@ class GenerationManager:
     # ------------------------------------------------------------------
     # Reference audio loading
     # ------------------------------------------------------------------
-    def _load_reference_audio(self, voice_profile: VoiceProfile):
-        """Load the reference audio tensor for voice cloning.
-
-        Returns ``(reference_audio_tensor, sample_rate)``.
-
-        Raises:
-            ReferenceAudioMissing: if the reference audio path is empty,
-                the file does not exist, or the file cannot be decoded.
-
-        This method NEVER returns (None, 0). A failed reference audio
-        load is a hard error: the caller (generate()) must propagate it
-        so that the generation result is a clear failure rather than
-        silent generation with the wrong voice character.
-        """
-        full_path = self._reference_file(voice_profile)
-        ref_path = voice_profile.reference_audio_path
-
-        logger.info(
-            "VOICE RESOLVE: requested_voice_id=%s resolved_voice_id=%s "
-            "resolved_voice_name=%s reference_audio=%s",
-            voice_profile.id, voice_profile.id, voice_profile.name, ref_path,
-        )
-
-        # Preferred path: torchaudio (matches the Higgs Audio V3 model card).
-        try:
-            import torch
-            import torchaudio
-            ref, sr = torchaudio.load(full_path)
-            # The model expects a 1-D tensor (mono). Downmix stereo if needed.
-            if ref.dim() > 1 and ref.shape[0] > 1:
-                ref = ref.mean(dim=0)
-            else:
-                ref = ref.squeeze(0)
-            logger.info(
-                "VOICE RESOLVE: loaded reference audio via torchaudio: "
-                "sr=%d shape=%s", sr, tuple(ref.shape),
-            )
-            return ref, sr
-        except ImportError:
-            # torchaudio not available — fall back to AudioManager.
-            logger.info(
-                "VOICE RESOLVE: torchaudio unavailable, falling back to "
-                "AudioManager for reference audio load.",
-            )
-            try:
-                samples, sr = self._audio_manager.load_wav(full_path)
-                import torch
-                ref = torch.from_numpy(samples)
-                logger.info(
-                    "VOICE RESOLVE: loaded reference audio via AudioManager: "
-                    "sr=%d shape=%s", sr, tuple(ref.shape),
-                )
-                return ref, sr
-            except Exception as exc:
-                logger.error(
-                    "VOICE RESOLVE: AudioManager failed to load reference "
-                    "audio for voice_id=%s voice_name=%s path=%s: %s",
-                    voice_profile.id, voice_profile.name, full_path, exc,
-                )
-                raise ReferenceAudioMissing(
-                    "Voice '{0}' reference audio could not be decoded: "
-                    "{1}".format(voice_profile.name, exc),
-                    suggested_action=(
-                        "Re-import the reference WAV for voice '{0}'. The "
-                        "file may be corrupt or in an unsupported format."
-                    ).format(voice_profile.name),
-                ) from exc
-        except Exception as exc:
-            # torchaudio.load() raised (corrupt file, unsupported codec, etc).
-            logger.error(
-                "VOICE RESOLVE: torchaudio failed to load reference audio "
-                "for voice_id=%s voice_name=%s path=%s: %s",
-                voice_profile.id, voice_profile.name, full_path, exc,
-            )
-            raise ReferenceAudioMissing(
-                "Voice '{0}' reference audio could not be decoded: "
-                "{1}".format(voice_profile.name, exc),
-                suggested_action=(
-                    "Re-import the reference WAV for voice '{0}'. The file "
-                    "may be corrupt or in an unsupported format."
-                ).format(voice_profile.name),
-            ) from exc
-
     def _reference_file(self, voice_profile: VoiceProfile) -> str:
         """Absolute path of the voice's reference audio, or
         ReferenceAudioMissing."""

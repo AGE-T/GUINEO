@@ -122,7 +122,7 @@ class TestModelLoadDialogPaint(_LoadDialogHarness):
 
         seen = {}
 
-        def fake_load(use_cuda=True, callback=None):
+        def fake_load(callback=None):
             dlg = self.win._model_load_dialog
             seen["visible"] = dlg is not None and dlg.isVisible()
             seen["painted"] = getattr(dlg, "paint_count", 0)
@@ -162,7 +162,7 @@ class TestModelLoadDialogPaint(_LoadDialogHarness):
             finally:
                 sys.setswitchinterval(0.005)
 
-        def fake_load(use_cuda=True, callback=None):
+        def fake_load(callback=None):
             t = threading.Thread(target=_hold_gil, args=(1.2,),
                                  daemon=True)
             t.start()
@@ -197,7 +197,7 @@ class TestModelLoadDialogPaint(_LoadDialogHarness):
 
         seen = {}
 
-        def fake_load(use_cuda=True, callback=None):
+        def fake_load(callback=None):
             dlg = self.win._model_load_dialog
             seen["visible"] = dlg is not None and dlg.isVisible()
             seen["painted"] = getattr(dlg, "paint_count", 0)
@@ -217,7 +217,7 @@ class TestModelLoadDialogPaint(_LoadDialogHarness):
         left on screen (no stuck modal) and the error must propagate."""
         import ui.panels.model_load_dialog as mld_mod
 
-        def boom(use_cuda=True, callback=None):
+        def boom(callback=None):
             raise RuntimeError("worker pool broken")
 
         with patch.object(self.engine, "load_model", side_effect=boom):

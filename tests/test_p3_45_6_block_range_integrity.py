@@ -53,23 +53,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-# Fake torch (house pattern).
-fake_torch = types.ModuleType("torch")
-
-
-class _NoGrad:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-
-fake_torch.no_grad = lambda: _NoGrad()
-fake_torch.manual_seed = lambda s: None
-fake_torch.from_numpy = lambda arr: arr
-fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
-sys.modules.setdefault("torch", fake_torch)
 
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QTextCursor
@@ -701,8 +684,8 @@ class _WinHarness(unittest.TestCase):
         self.patchers = [
             patch.object(type(self.engine._model), "is_loaded",
                          new_callable=PropertyMock, return_value=True),
-            patch.object(type(self.engine._model), "device",
-                         new_callable=PropertyMock, return_value="cpu"),
+            patch("engine.native_engine.gpu_name",
+                         return_value="Fake GPU"),
         ]
         try:
             from tests.test_p3_44_4_batch_execution_run import (

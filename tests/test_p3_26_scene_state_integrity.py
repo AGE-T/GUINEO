@@ -87,27 +87,10 @@ for _n in ("warning", "critical", "information", "question", "about"):
         return _w
     setattr(QMessageBox, _n, staticmethod(_mk(_n)))
 
-# Fake GPU layer ONLY (no torch in this sandbox) — everything above the
+# Fake GPU layer ONLY — everything above the
 # model call is REAL production code.
 import types
 import numpy as np
-
-_fake_torch = types.ModuleType("torch")
-
-
-class _NoGrad:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-
-_fake_torch.no_grad = lambda: _NoGrad()
-_fake_torch.manual_seed = lambda s: None
-_fake_torch.from_numpy = lambda arr: arr
-_fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
-sys.modules.setdefault("torch", _fake_torch)
 
 
 def process(ms=25):
@@ -148,8 +131,8 @@ class _IsolatedHarness:
         cls._patchers = [
             patch.object(type(cls.engine._model), "is_loaded",
                          new_callable=PropertyMock, return_value=True),
-            patch.object(type(cls.engine._model), "device",
-                         new_callable=PropertyMock, return_value="cpu"),
+            patch("engine.native_engine.gpu_name",
+                         return_value="Fake GPU"),
         ]
         for p in cls._patchers:
             p.start()

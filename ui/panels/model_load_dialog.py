@@ -138,8 +138,7 @@ class ModelLoadDialog(QDialog):
     "Loading model weights...", "Moving model to CUDA...").
 
     P3.29: the poll is safe because ModelManager.status() is guaranteed
-    non-blocking (microsecond state-lock snapshot + sys.modules torch
-    guard). Before the P3.29 fix the GUI thread froze for the whole
+    non-blocking (microsecond state-lock snapshot). Before the P3.29 fix the GUI thread froze for the whole
     load (the dialog showed "(Not Responding)" and the elapsed timer
     never ticked) because status() blocked on the lock load() held.
 
@@ -153,7 +152,7 @@ class ModelLoadDialog(QDialog):
     :meth:`start` BEFORE the synchronous paint, so the painted dialog
     already contains live animation content — the P3.25 white-window
     invariant is preserved: the dialog is fully painted BEFORE the
-    caller submits the load job, so the ``import torch`` GIL starvation
+    caller submits the load job, so a busy worker thread
     can never produce a blank window. Note that WHILE the GUI thread is
     starved the animation may briefly stall — exactly like the busy bar
     it replaces (both are driven by the GUI event loop) — and resumes

@@ -314,8 +314,8 @@ class _MWHarness(unittest.TestCase):
         self.patchers = [
             patch.object(type(self.engine._model), "is_loaded",
                          new_callable=PropertyMock, return_value=True),
-            patch.object(type(self.engine._model), "device",
-                         new_callable=PropertyMock, return_value="cpu"),
+            patch("engine.native_engine.gpu_name",
+                         return_value="Fake GPU"),
             patch.object(type(self.engine._model),
                          "get_model_and_tokenizer",
                          return_value=(object(), None)),

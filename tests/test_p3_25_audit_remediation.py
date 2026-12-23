@@ -1489,7 +1489,7 @@ class TestSSMDefects(unittest.TestCase):
 
     # E2E-found path consistency ----------------------------------------
     def test_generation_reference_audio_resolves_against_engine_app_root(self):
-        """E2E-found defect: GenerationManager._load_reference_audio
+        """E2E-found defect: the GenerationManager
         resolved the reference path against the MODULE directory instead
         of the Engine's app root — with Engine(app_root=<isolated dir>)
         a VALID imported reference looked 'missing from disk' and blocked

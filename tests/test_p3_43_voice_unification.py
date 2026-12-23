@@ -37,36 +37,6 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-# Fake torch/transformers machinery (not installed in the test env).
-for _mod in ("torch", "transformers"):
-    try:
-        __import__(_mod)
-    except ImportError:
-        sys.modules.setdefault(_mod, types.ModuleType(_mod))
-
-# P3.44.4 (test-env hygiene): a BARE torch stub satisfies THIS file, but
-# poisons the process for any LATER-imported test module whose harness
-# drives real generations — engine.generation_manager calls
-# torch.no_grad() inside generate_speech(), and those modules'
-# sys.modules.setdefault("torch", rich_fake) is then a NO-OP (the stub
-# is already present). Runtime-verified cross-file interference:
-# p3_43 + p3_44_1 in ONE process failed 11 generation tests with
-# "module 'torch' has no attribute 'no_grad'". Enrich the stub with
-# the standard house-fake no-ops so ANY import order works.
-_torch_stub = sys.modules.get("torch")
-if _torch_stub is not None and not hasattr(_torch_stub, "no_grad"):
-    class _StubNoGrad:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    _torch_stub.no_grad = lambda: _StubNoGrad()
-    _torch_stub.manual_seed = lambda _s: None
-    _torch_stub.from_numpy = lambda arr: arr
-    _torch_stub.cuda = types.SimpleNamespace(is_available=lambda: False)
-
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, \
     QLabel, QComboBox, QWidget

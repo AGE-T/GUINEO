@@ -422,13 +422,12 @@ class ModelStatus:
     dtype: str = ""
     loading: bool = False
     load_progress: float = 0.0          # 0.0 to 1.0
-    # P3.29: human-readable load phase ("Loading tokenizer...",
-    # "Loading model weights...", "Moving model to CUDA..."). Published by
-    # ModelManager at each load-phase transition so the ModelLoadDialog
+    # P3.29: human-readable load phase . Published by
+    # ModelManager so the ModelLoadDialog
     # can show WHAT the loader is doing (additive; empty when idle).
     phase: str = ""
-    # P3.49 (additive): the device the loaded model runs on ("cuda" /
-    # "cpu"; empty when not loaded). The status bar warns loudly on CPU.
+    # P3.49 (additive): the device the loaded model runs on ("cuda";
+    # empty when not loaded).
     device: str = ""
 
     def to_dict(self) -> Dict[str, Any]:

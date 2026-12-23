@@ -1,42 +1,9 @@
-"""
-SpeechStudio — P3.29 Model Load Dialog FREEZE regression tests
-===============================================================
+"""Loading the model must never freeze the window (P3.29).
 
-USER-REPORTED DEFECT (post-P3.28, Windows screenshot):
-    "Valamiért ez a kis ablak megfagy, majd ha betöltődött a model,
-     eltűnik." — the "Loading Model - SpeechStudio" dialog froze for the
-    WHOLE model load (Windows title bar: "(Not Responding)"), the
-    elapsed timer never ticked, the status stayed "Initializing...", and
-    the dialog disappeared the moment the load finished.
-
-ROOT CAUSE (reproduced with audit_probes_p329/probe_model_load_freeze.py
-against the unfixed build: 0 watchdog ticks in a 3.4 s simulated load,
-max single processEvents() block 3.39 s = the whole load):
-  1. ModelManager.load() held ONE RLock for the ENTIRE load (import
-     torch + from_pretrained + .to(device)) and emitted
-     ENGINE_STATUS_CHANGED right after ``_loading = True``.
-  2. MainWindow marshals that event to the GUI thread, where
-     _refresh_model_status() calls ModelManager.status() ->
-     ``with self._lock:`` -> the GUI thread BLOCKED until the load
-     finished. No timer ticks, no paints, no input => "(Not Responding)".
-  3. Secondary hazard: status() itself did ``import torch`` — when the
-     worker was mid-import, the per-module import lock blocked the GUI
-     thread for the whole import.
-
-FIX (runtime contract proven by these tests):
-  * ModelManager lock scopes split: ``_state_lock`` (RLock, microseconds
-    — status()/is_loaded/device/get_model_and_tokenizer) vs ``_load_lock``
-    (serializes whole load()/unload()/warmup() — never taken by readers).
-  * status() NEVER imports torch: only an already-imported torch
-    (sys.modules) is queried, fully exception-guarded.
-  * load() publishes human-readable phases on ModelStatus.phase
-    ("Preparing...", "Loading tokenizer...", "Loading model weights...",
-    "Moving model to CUDA/CPU...").
-  * ModelLoadDialog polls status_fn (non-blocking) and shows the phase.
-
-Run:
-    LD_LIBRARY_PATH=/tmp QT_QPA_PLATFORM=offscreen python3 -m pytest \
-        tests/test_p3_29_model_load_freeze.py -v
+The "Loading Model" dialog used to stand still ("Not Responding") for the
+whole load, because ModelManager.status(), called on the GUI thread, waited
+for the lock that load() held. Now load() works outside the state lock and
+publishes what it is doing on ModelStatus.phase, which the dialog polls.
 """
 
 from __future__ import annotations
@@ -65,364 +32,81 @@ from ui.theme import apply_theme, DEFAULT_THEME
 apply_theme(_app, DEFAULT_THEME)
 
 
-# ---------------------------------------------------------------------------
-# Fake torch / transformers machinery (installed in sys.modules during the
-# tests that exercise the REAL ModelManager.load() code path)
-# ---------------------------------------------------------------------------
-class _FakeCuda:
-    @staticmethod
-    def is_available():
-        return False
+PHASE = "Loading the speech engine..."
 
 
-def _make_fake_torch():
-    mod = types.ModuleType("torch")
-    mod.cuda = _FakeCuda
-    mod.bfloat16 = "fake-bfloat16"
-    mod.float16 = "fake-float16"
-    mod.float32 = "fake-float32"
-    return mod
+class _FakeEngine:
+    """Stands in for native_engine.NativeModel; starting takes a while."""
 
+    def __init__(self, delay=0.1, fail=False):
+        self.delay, self.fail = delay, fail
+        self.starts = 0
+        self.finished_at = None
 
-class _FakeModel:
-    def to(self, device):
-        return self
+    def __call__(self, app_root):
+        self.starts += 1
+        time.sleep(self.delay)
+        if self.fail:
+            raise RuntimeError("simulated start failure")
+        self.finished_at = time.time()
+        return types.SimpleNamespace(gpu_name="Fake GPU", close=lambda: None)
 
-    def eval(self):
-        return self
-
-    def generate_speech(self, *a, **k):
-        return None
-
-
-class _FakeTransformers:
-    """Records calls; from_pretrained sleeps to simulate a slow load."""
-
-    def __init__(self, tokenizer_delay=0.2, weights_delay=1.2,
-                 to_device_delay=0.3, fail_weights=False):
-        self.tokenizer_delay = tokenizer_delay
-        self.weights_delay = weights_delay
-        self.to_device_delay = to_device_delay
-        self.fail_weights = fail_weights
-        self.tokenizer_calls = 0
-        self.model_calls = 0
-        self.state = {}
-
-        tf = types.ModuleType("transformers")
-        outer = self
-
-        class _AutoTok:
-            @staticmethod
-            def from_pretrained(path, **kw):
-                outer.tokenizer_calls += 1
-                time.sleep(outer.tokenizer_delay)
-                return types.SimpleNamespace()
-
-        class _AutoModel:
-            @staticmethod
-            def from_pretrained(path, **kw):
-                outer.model_calls += 1
-                if outer.fail_weights:
-                    raise RuntimeError("simulated corrupt weights")
-                time.sleep(outer.weights_delay)
-                outer.state["weights_done"] = time.time()
-
-                class _SlowTo:
-                    def to(self, device):
-                        time.sleep(outer.to_device_delay)
-                        return _FakeModel()
-
-                    def eval(self):
-                        return self
-
-                return _SlowTo()
-
-        tf.AutoModelForCausalLM = _AutoModel
-        tf.AutoTokenizer = _AutoTok
-        self.module = tf
-
-
-class _FakeMLModules:
-    """Context manager: install fake torch+transformers, restore after."""
-
-    def __init__(self, fake_tf):
-        self._fake_tf = fake_tf
-
-    def __enter__(self):
-        self._saved = {k: sys.modules.get(k)
-                       for k in ("torch", "transformers")}
-        sys.modules["torch"] = _make_fake_torch()
-        sys.modules["transformers"] = self._fake_tf.module
-        return self
-
-    def __exit__(self, *exc):
-        for k, v in self._saved.items():
-            if v is None:
-                sys.modules.pop(k, None)
-            else:
-                sys.modules[k] = v
-        return False
-
-
-class _TorchImportRecorder:
-    """Meta-path hook that records (and refuses) any 'torch' import."""
-
-    def __init__(self):
-        self.attempts = []
-
-    def find_module(self, fullname, path=None):
-        if fullname == "torch" or fullname.startswith("torch."):
-            self.attempts.append(fullname)
-            return self
-        return None
-
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "torch" or fullname.startswith("torch."):
-            self.attempts.append(fullname)
-            raise ImportError("torch import blocked by P3.29 test")
-        return None
-
-
-def _make_model_dir(tmpdir):
-    model_dir = os.path.join(tmpdir, "models", "higgs-audio-v3")
-    os.makedirs(model_dir, exist_ok=True)
-    with open(os.path.join(model_dir, "config.json"), "w", encoding="utf-8") as f:
-        f.write('{"model_type": "fake"}')
-    return model_dir
+    def patches(self):
+        return [patch("engine.native_engine.NativeModel", self),
+                patch("engine.native_engine.gpu_name",
+                      return_value="Fake GPU"),
+                patch("engine.native_pin.problems", return_value=[])]
 
 
 # ---------------------------------------------------------------------------
 # Pure ModelManager tests
 # ---------------------------------------------------------------------------
-class TestModelManagerNonBlockingStatus(unittest.TestCase):
-    """status() / is_loaded must never block while load() is running."""
-
-    def _manager(self, tmpdir):
-        from engine.model_manager import ModelManager
-        from engine.events import EventBus
-        # P3.46.2: fake model dir -> the pinned-file check is off here
-        # (it is covered by tests/test_p3_46_2_model_pin.py).
-        return ModelManager(EventBus(), _make_model_dir(tmpdir),
-                            verify_pinned_files=False)
-
-    def test_status_non_blocking_during_load(self):
-        """THE core regression: while the worker is inside a slow
-        from_pretrained (pre-fix: holding the lock for the whole load),
-        status() on another thread must return within milliseconds."""
-        tmpdir = tempfile.mkdtemp(prefix="ss_p329_a_")
-        try:
-            mgr = self._manager(tmpdir)
-            fake = _FakeTransformers(weights_delay=1.5)
-            with _FakeMLModules(fake):
-                t = threading.Thread(target=lambda: mgr.load(use_cuda=False),
-                                     daemon=True)
-                t.start()
-                time.sleep(0.25)          # worker is inside the fake load
-                t0 = time.time()
-                st = mgr.status()
-                dt = time.time() - t0
-                self.assertTrue(st.loading,
-                                "status() should report loading=True")
-                self.assertFalse(st.model_loaded)
-                t.join(timeout=10)
-            self.assertLess(
-                dt, 0.30,
-                "status() blocked %.2fs during an in-progress load — the "
-                "frozen Loading-Model-dialog regression (pre-fix: blocks "
-                "for the WHOLE load)" % dt)
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_is_loaded_and_device_non_blocking_during_load(self):
-        tmpdir = tempfile.mkdtemp(prefix="ss_p329_b_")
-        try:
-            mgr = self._manager(tmpdir)
-            fake = _FakeTransformers(weights_delay=1.2)
-            with _FakeMLModules(fake):
-                t = threading.Thread(target=lambda: mgr.load(use_cuda=False),
-                                     daemon=True)
-                t.start()
-                time.sleep(0.2)
-                t0 = time.time()
-                loaded = mgr.is_loaded
-                dev = mgr.device
-                dt = time.time() - t0
-                t.join(timeout=10)
-            self.assertFalse(loaded)
-            self.assertEqual(dev, "cpu")
-            self.assertLess(dt, 0.30,
-                            "is_loaded/device blocked %.2fs during load" % dt)
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_status_never_imports_torch(self):
-        """status() must never import torch: on the GUI thread, during the
-        worker's ``import torch`` the per-module import lock would block
-        the GUI thread for the whole import."""
-        tmpdir = tempfile.mkdtemp(prefix="ss_p329_c_")
-        saved = {k: sys.modules.get(k) for k in ("torch", "transformers")}
-        sys.modules.pop("torch", None)
-        sys.modules.pop("transformers", None)
-        hook = _TorchImportRecorder()
-        sys.meta_path.insert(0, hook)
-        try:
-            mgr = self._manager(tmpdir)
-            st = mgr.status()
-            self.assertEqual(hook.attempts, [],
-                             "status() imported torch: %s — the GUI-thread "
-                             "import-lock hazard" % hook.attempts)
-            self.assertFalse(st.cuda_available)
-        finally:
-            sys.meta_path.remove(hook)
-            for k, v in saved.items():
-                if v is None:
-                    sys.modules.pop(k, None)
-                else:
-                    sys.modules[k] = v
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_status_tolerates_partially_initialized_torch(self):
-        """During the worker's ``import torch`` sys.modules already
-        contains a PARTIALLY-initialised module (no cuda attr yet /
-        cuda calls raise). status() must degrade to cuda_available=False
-        and never raise."""
-        tmpdir = tempfile.mkdtemp(prefix="ss_p329_d_")
-        saved = sys.modules.get("torch")
-        broken = types.ModuleType("torch")     # no cuda attribute at all
-
-        class _ExplodingCuda:
-            @staticmethod
-            def is_available():
-                raise RuntimeError("CUDA init in progress")
-
-        try:
-            mgr = self._manager(tmpdir)
-            sys.modules["torch"] = broken
-            st = mgr.status()
-            self.assertFalse(st.cuda_available)
-
-            broken.cuda = _ExplodingCuda()
-            st = mgr.status()
-            self.assertFalse(st.cuda_available,
-                             "status() must swallow CUDA query failures")
-        finally:
-            if saved is None:
-                sys.modules.pop("torch", None)
-            else:
-                sys.modules["torch"] = saved
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_unload_never_imports_torch(self):
-        tmpdir = tempfile.mkdtemp(prefix="ss_p329_e_")
-        saved = {k: sys.modules.get(k) for k in ("torch", "transformers")}
-        sys.modules.pop("torch", None)
-        sys.modules.pop("transformers", None)
-        hook = _TorchImportRecorder()
-        sys.meta_path.insert(0, hook)
-        try:
-            mgr = self._manager(tmpdir)
-            # simulate a loaded state (the real body must run, not the
-            # early return)
-            mgr._model = _FakeModel()
-            mgr._tokenizer = types.SimpleNamespace()
-            mgr._device = "cpu"
-            mgr.unload()
-            self.assertEqual(hook.attempts, [],
-                             "unload() imported torch: %s" % hook.attempts)
-            self.assertIsNone(mgr._model)
-            self.assertIsNone(mgr._tokenizer)
-        finally:
-            sys.meta_path.remove(hook)
-            for k, v in saved.items():
-                if v is None:
-                    sys.modules.pop(k, None)
-                else:
-                    sys.modules[k] = v
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-
-class TestLoadPhasesAndEvents(unittest.TestCase):
-    """Phase publication + load lifecycle semantics."""
-
-    def _manager_with_events(self, tmpdir):
-        from engine.model_manager import ModelManager
+class TestModelManagerLoad(unittest.TestCase):
+    def manager(self, fake):
         from engine.events import EventBus, EventType
-        bus = EventBus()
-        events = []
-        mgr = ModelManager(bus, _make_model_dir(tmpdir),
-                           verify_pinned_files=False)  # P3.46.2: fake dir
-        for et in (EventType.ENGINE_STATUS_CHANGED, EventType.MODEL_LOADED,
-                   EventType.MODEL_UNLOADED):
-            bus.subscribe(et, events.append)
-        return mgr, bus, events
+        from engine.model_manager import ModelManager
+        for p in fake.patches():
+            p.start()
+            self.addCleanup(p.stop)
+        bus, self.events = EventBus(), []
+        for kind in (EventType.ENGINE_STATUS_CHANGED, EventType.MODEL_LOADED):
+            bus.subscribe(kind, self.events.append)
+        self.loaded = lambda: [e for e in self.events
+                               if e.type == EventType.MODEL_LOADED]
+        return ModelManager(bus, tempfile.gettempdir())
 
-    def test_phase_sequence_and_events(self):
-        tmpdir = tempfile.mkdtemp(prefix="ss_p329_f_")
-        try:
-            mgr, bus, events = self._manager_with_events(tmpdir)
-            fake = _FakeTransformers(tokenizer_delay=0.05,
-                                     weights_delay=0.1,
-                                     to_device_delay=0.05)
-            with _FakeMLModules(fake):
-                st = mgr.load(use_cuda=False)
+    def test_readers_never_wait_for_a_running_load(self):
+        manager = self.manager(_FakeEngine(delay=1.0))
+        worker = threading.Thread(target=manager.load, daemon=True)
+        worker.start()
+        time.sleep(0.2)
+        start = time.time()
+        status, loaded = manager.status(), manager.is_loaded
+        took = time.time() - start
+        worker.join(timeout=10)
+        self.assertEqual((status.loading, status.model_loaded, loaded),
+                         (True, False, False))
+        self.assertLess(took, 0.30)
+        self.assertTrue(manager.is_loaded)
 
-            from engine.events import EventType
-            status_events = [e for e in events
-                             if e.type == EventType.ENGINE_STATUS_CHANGED]
-            phases = [e.data.phase for e in status_events]
-            self.assertIn("Preparing...", phases)
-            self.assertIn("Loading tokenizer...", phases)
-            self.assertIn("Loading model weights...", phases)
-            self.assertTrue(any(p.startswith("Moving model to")
-                                for p in phases),
-                            "no 'Moving model to ...' phase in %s" % phases)
+    def test_phase_and_events(self):
+        fake = _FakeEngine()
+        manager = self.manager(fake)
+        status = manager.load()
+        self.assertIn(PHASE, [e.data.phase for e in self.events])
+        self.assertEqual((status.model_loaded, status.loading, status.phase),
+                         (True, False, ""))
+        manager.load()                    # already loaded: nothing happens
+        self.assertEqual((fake.starts, len(self.loaded())), (1, 1))
 
-            loaded = [e for e in events if e.type == EventType.MODEL_LOADED]
-            self.assertEqual(len(loaded), 1)
-            # final status: loaded, not loading, phase cleared
-            self.assertTrue(st.model_loaded)
-            self.assertFalse(st.loading)
-            self.assertEqual(st.phase, "")
-            self.assertEqual(fake.tokenizer_calls, 1)
-            self.assertEqual(fake.model_calls, 1)
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_failure_resets_state_and_emits_no_model_loaded(self):
-        tmpdir = tempfile.mkdtemp(prefix="ss_p329_g_")
-        try:
-            mgr, bus, events = self._manager_with_events(tmpdir)
-            fake = _FakeTransformers(fail_weights=True)
-            from engine.errors import ModelLoadFailed
-            with _FakeMLModules(fake):
-                with self.assertRaises(ModelLoadFailed):
-                    mgr.load(use_cuda=False)
-            from engine.events import EventType
-            self.assertFalse(
-                any(e.type == EventType.MODEL_LOADED for e in events))
-            st = mgr.status()
-            self.assertFalse(st.model_loaded)
-            self.assertFalse(st.loading)
-            self.assertEqual(st.phase, "")
-            self.assertFalse(mgr.is_loaded)
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_already_loaded_short_circuit(self):
-        tmpdir = tempfile.mkdtemp(prefix="ss_p329_h_")
-        try:
-            mgr, bus, events = self._manager_with_events(tmpdir)
-            fake = _FakeTransformers(tokenizer_delay=0.05,
-                                     weights_delay=0.05,
-                                     to_device_delay=0.05)
-            with _FakeMLModules(fake):
-                mgr.load(use_cuda=False)
-                mgr.load(use_cuda=False)      # second call: no-op
-            self.assertEqual(fake.model_calls, 1,
-                             "second load() re-ran from_pretrained")
-            self.assertEqual(fake.tokenizer_calls, 1)
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
+    def test_a_failed_load_leaves_a_clean_state(self):
+        from engine.errors import ModelLoadFailed
+        manager = self.manager(_FakeEngine(fail=True))
+        with self.assertRaisesRegex(ModelLoadFailed, "simulated"):
+            manager.load()
+        status = manager.status()
+        self.assertEqual((status.model_loaded, status.loading, status.phase,
+                          self.loaded()), (False, False, "", []))
 
 
 # ---------------------------------------------------------------------------
@@ -509,20 +193,12 @@ class TestMainWindowLoadAlive(unittest.TestCase):
         from ui.main_window import MainWindow
 
         cls.tmpdir = tempfile.mkdtemp(prefix="ss_p329_rt_")
-        _make_model_dir(cls.tmpdir)
-        cls.fake_tf = _FakeTransformers(tokenizer_delay=0.3,
-                                        weights_delay=1.2,
-                                        to_device_delay=0.3)
-        cls._ml = _FakeMLModules(cls.fake_tf)
-        cls._ml.__enter__()
-        # Fresh Engine in a fresh tmpdir: is_loaded is naturally False
-        # (no class-level is_loaded patch here — the load must be able to
-        # flip it to True for the final assertions).
+        cls.fake = _FakeEngine(delay=1.8)
+        cls._patches = cls.fake.patches()
+        for p in cls._patches:
+            p.start()
+        # Fresh Engine in a fresh tmpdir: nothing is loaded yet.
         cls.engine = Engine(app_root=cls.tmpdir)
-        # P3.46.2: the model dir is fake, so the pinned-file check would
-        # (correctly) refuse the load; it is covered by
-        # tests/test_p3_46_2_model_pin.py. This test is about GUI liveness.
-        cls.engine._model._verify_pinned_files = False
         cls.win = MainWindow(cls.engine)
         # Neutralise the startup "load model?" offer (a modal would
         # corrupt the timing loop).
@@ -539,7 +215,8 @@ class TestMainWindowLoadAlive(unittest.TestCase):
             cls.win.close()
         except Exception:
             pass
-        cls._ml.__exit__(None, None, None)
+        for p in cls._patches:
+            p.stop()
         logging.disable(logging.NOTSET)
         shutil.rmtree(cls.tmpdir, ignore_errors=True)
 
@@ -583,8 +260,7 @@ class TestMainWindowLoadAlive(unittest.TestCase):
             time.sleep(0.01)
         watchdog.stop()
 
-        t_worker_end = self.fake_tf.state.get("weights_done",
-                                              time.time()) + 0.3 + 0.5
+        t_worker_end = (self.fake.finished_at or time.time()) + 0.5
         ticks_during_load = [t for t in ticks if t <= t_worker_end]
 
         # 1. The dialog closed and the model is loaded ("eltűnik" — only
@@ -618,10 +294,7 @@ class TestMainWindowLoadAlive(unittest.TestCase):
 
         # 5. Load phases became visible (screenshot symptom: stuck at
         #    "Initializing...").
-        self.assertTrue(
-            phase_texts & {"Loading tokenizer...", "Loading model weights...",
-                           "Moving model to CPU..."},
-            "no load phase ever visible in %s" % sorted(phase_texts))
+        self.assertIn(PHASE, phase_texts)
 
     def test_stale_deferred_close_spares_newer_dialog(self):
         """P3.29 (found by ss/e2e/e2e_p329.py S7): a deferred close
@@ -687,7 +360,7 @@ class TestMainWindowLoadAlive(unittest.TestCase):
         win = self.win
         seen = {}
 
-        def fake_load(use_cuda=True, callback=None):
+        def fake_load(callback=None):
             dlg = win._model_load_dialog
             seen["status_fn"] = getattr(dlg, "_status_fn", None)
             return None

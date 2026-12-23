@@ -51,22 +51,6 @@ if not os.environ.get("LD_LIBRARY_PATH"):
 APP_ROOT = os.path.abspath(
     os.path.join(os.path.dirname(__file__), ".."))
 
-fake_torch = types.ModuleType("torch")
-
-
-class _NoGrad:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-
-fake_torch.no_grad = lambda: _NoGrad()
-fake_torch.manual_seed = lambda s: None
-fake_torch.from_numpy = lambda arr: arr
-fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
-sys.modules.setdefault("torch", fake_torch)
 
 import numpy as np  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402

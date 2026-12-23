@@ -566,7 +566,7 @@ class TestMainWindowLoadPath(_MainWindowHarness):
         and the classic busy bar is hidden."""
         seen = {}
 
-        def fake_load(use_cuda=True, callback=None):
+        def fake_load(callback=None):
             dlg = self.win._model_load_dialog
             seen["movie"] = getattr(dlg, "_movie", "MISSING")
             seen["progress_hidden"] = getattr(

@@ -431,29 +431,29 @@ def test_reference_audio_failure_no_silent_fallback() -> None:
                has_missing_warning,
                "warnings={0}".format(warnings))
 
-        # Verify the NEW GenerationManager._load_reference_audio behaviour:
+        # Verify the NEW GenerationManager._reference_file behaviour:
         # it must RAISE ReferenceAudioMissing (not return (None, 0)).
         # We call it directly to verify the contract without needing the
         # full model loaded.
         from engine.generation_manager import GenerationManager
         # Construct a GenerationManager with None sub-managers (we only
-        # test _load_reference_audio, which doesn't touch them).
+        # test _reference_file, which doesn't touch them).
         gm = GenerationManager.__new__(GenerationManager)
         gm._audio_manager = None
         gm._model_manager = None
         raised = False
         try:
-            gm._load_reference_audio(voice)
+            gm._reference_file(voice)
         except ReferenceAudioMissing:
             raised = True
         except Exception as exc:
             # Any other exception type is also acceptable as long as it
             # is NOT a silent (None, 0) return. But ReferenceAudioMissing
             # is the expected type.
-            record("E3: _load_reference_audio raised wrong exception type",
+            record("E3: _reference_file raised wrong exception type",
                    False, "got {0}: {1}".format(type(exc).__name__, exc))
             raised = True
-        record("E3: _load_reference_audio raises ReferenceAudioMissing",
+        record("E3: _reference_file raises ReferenceAudioMissing",
                raised,
                "(previously returned (None, 0) silently)")
 
@@ -461,7 +461,7 @@ def test_reference_audio_failure_no_silent_fallback() -> None:
         voice_empty = VoiceProfile(id="empty", name="Empty")
         raised_empty = False
         try:
-            gm._load_reference_audio(voice_empty)
+            gm._reference_file(voice_empty)
         except ReferenceAudioMissing:
             raised_empty = True
         record("E4: empty reference path raises ReferenceAudioMissing",

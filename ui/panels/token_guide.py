@@ -298,7 +298,6 @@ A reset technika: új mondat kezdése új tokenekkel.
 <tr><td><b>top_k</b></td><td><b>30–80 (alap 80, max 300)</b></td><td>Gyártói ajánlás 50. 300 fölött a top_p 0.95 már úgyis levágja a maradékot (mérve).</td></tr>
 <tr><td><b>top_p</b></td><td><b>0.8–0.95 (alap 0.95)</b></td><td>A modell leírása 0.95-öt, az SGLang 0.8-at használ.</td></tr>
 <tr><td><b>max_new_tokens</b></td><td><b>1024–2048 (alap 2048, max 4096)</b></td><td>Csak plafon (25 token = 1 mp, 2048 ≈ 82 mp). A modell 8192 tokenen tanult, ebbe a prompt és a referenciahang is beleszámít.</td></tr>
-<tr><td><b>dtype</b></td><td><b>bfloat16</b></td><td>float16 kevésbé stabil, ronthatja a token-követést</td></tr>
 <tr><td><b>append_silence</b></td><td><b>0.5–1.0s</b></td><td>Természetesebb mondatzárás</td></tr>
 </table>
 <p style="color: {text_secondary}; font-size: 11px;">
@@ -319,7 +318,7 @@ a GUINEO tesztjeiből.
 <b>A Higgs V3 modell NEM támogat multi-speaker generálást egyetlen hívásban.</b>
 </p>
 <ul style="color: {text_primary}; line-height: 1.6;">
-<li>A Transformers port <code>generate_speech()</code> <b>egyetlen</b> <code>reference_audio</code> tensort fogad</li>
+<li>A beszédmotor egy generáláshoz <b>egyetlen</b> referenciahangot fogad</li>
 <li>Az SGLang API <code>"references"</code> listája formailag elfogad több elemet, de
 <b>nincs dokumentáció</b> arról, mi történik 2+ referenciával</li>
 <li>Nincs <code>"speaker"</code> mező, nincs turn-taking mechanizmus, nincs dialógus API</li>
@@ -423,7 +422,7 @@ emotion/speed/pitch változtatásával.
 <hr style="border-color: {border};">
 <p style="color: {text_secondary}; font-size: 10px; text-align: center;">
 GUINEO Higgs Audio V3 Technikai Referencia v2.0<br>
-Források: Boson AI PROMPTING.md, Higgs Audio V3 Model Card, Transformers Port README, GUINEO verified experiments
+Források: Boson AI PROMPTING.md, Higgs Audio V3 Model Card, GUINEO verified experiments
 </p>
 """
 

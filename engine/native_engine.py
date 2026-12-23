@@ -1,9 +1,7 @@
 """The native engine as seen by the app: a model object that lives in a
 child process (engine/native_worker.py).
 
-``NativeModel.generate_speech`` has the keyword arguments of the PyTorch
-model's method, except that the voice is given as a file path and the seed
-is an argument. ModelManager owns the single instance.
+ModelManager owns the single instance.
 """
 
 import ctypes
@@ -19,14 +17,8 @@ from engine.logger import get_logger
 
 logger = get_logger("native_engine")
 
-SETTING_CHOICES = ("auto", "native", "pytorch")
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "native_worker.py")
-
-
-def app_root_for(model_path: str) -> str:
-    """<root>/models/higgs-audio-v3 -> <root>"""
-    return os.path.dirname(os.path.dirname(os.path.abspath(model_path)))
 
 
 def _nvml():
@@ -46,7 +38,7 @@ def _nvml():
 
 
 def gpu_name():
-    """The first NVIDIA GPU, "" if there is none. Does not need torch."""
+    """The first NVIDIA GPU, "" if there is none."""
     try:
         nvml, handle = _nvml()
         name = ctypes.create_string_buffer(96)
@@ -57,15 +49,9 @@ def gpu_name():
         return ""
 
 
-def will_be_used(app_root, choice):
-    """True if loading the model is going to start the native engine."""
-    return (choice != "pytorch" and native_pin.is_installed(app_root)
-            and bool(gpu_name()))
-
-
 def gpu_memory_mb():
     """(used, total) of the first NVIDIA GPU in MiB, (0, 0) if unknown.
-    The model is in another process, so torch cannot tell."""
+    The model is in another process, so ask the driver."""
     class _Memory(ctypes.Structure):
         _fields_ = [("total", ctypes.c_ulonglong),
                     ("free", ctypes.c_ulonglong),
@@ -84,8 +70,6 @@ _nvml_ready = []
 
 
 class NativeModel:
-    is_native = True
-
     def __init__(self, app_root: str, backend: str = "cuda"):
         self.gpu_name = ""
         self._lock = threading.Lock()
@@ -170,7 +154,7 @@ class NativeModel:
                         temperature=1.0, top_p=None, top_k=None, seed=None):
         """One take as mono float32 samples at 24 kHz."""
         import numpy as np
-        if temperature <= 1e-5:           # greedy, as in the PyTorch model
+        if temperature <= 1e-5:           # greedy
             temperature, top_k = 1.0, 1
         job = {"text": text, "temperature": temperature,
                "top_p": 1.0 if top_p is None else top_p,

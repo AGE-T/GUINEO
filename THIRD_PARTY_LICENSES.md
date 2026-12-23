@@ -13,7 +13,7 @@ linked official sources.
 
 | | |
 |---|---|
-| **Component** | Higgs TTS 3 foundational audio language model (also referred to as "Higgs Audio v3"), used through the community Transformers port `multimodalart/higgs-audio-v3-tts-4b-transformers` |
+| **Component** | Higgs TTS 3 foundational audio language model (also referred to as "Higgs Audio v3"), used as a GGUF file in audio.cpp |
 | **Author** | Boson AI USA, Inc. |
 | **Licence** | **Boson Higgs TTS 3 Research and Non-Commercial License** (model weights and model card) |
 | **Local copy** | [`LICENSE_HIGGS_TTS_3.txt`](LICENSE_HIGGS_TTS_3.txt) (verbatim, current official text — Last Updated: July 8, 2026) |
@@ -37,24 +37,19 @@ linked official sources.
 See the README ("Higgs TTS 3 Licensing") for the user-facing summary and
 [`LICENSE_HIGGS_TTS_3.txt`](LICENSE_HIGGS_TTS_3.txt) for the full licence.
 
-### The Transformers port
+### The GGUF file
 
-The model actually loaded by GUINEO is the community port
-[`multimodalart/higgs-audio-v3-tts-4b-transformers`](https://huggingface.co/multimodalart/higgs-audio-v3-tts-4b-transformers),
-which redistributes the unchanged Boson checkpoint together with a
-format-conversion wrapper. The port's model card states that the licence is
-inherited from the upstream checkpoint; the port bundles an older revision of
-the same Boson licence (May 21, 2026, without the Creator Use Grant). Because
-the weights are unchanged, the governing licence is the upstream Boson Higgs
-TTS 3 Research and Non-Commercial License; the current official text of that
-licence is what GUINEO ships in [`LICENSE_HIGGS_TTS_3.txt`](LICENSE_HIGGS_TTS_3.txt).
+GUINEO downloads the model as a 16-bit GGUF file from
+[`audio-cpp/audio.cpp-gguf`](https://huggingface.co/audio-cpp/audio.cpp-gguf),
+a format conversion of the Boson checkpoint. The governing licence is the
+upstream Boson Higgs TTS 3 Research and Non-Commercial License, shipped here
+as [`LICENSE_HIGGS_TTS_3.txt`](LICENSE_HIGGS_TTS_3.txt).
 
 ### Boson AI inference code (informational)
 
 The upstream GitHub repository `boson-ai/higgs-audio` carries its *code* under
 Apache-2.0; that licence covers the reference implementation, **not** the model
-weights or model cards. GUINEO does not use the SGLang/vLLM serving stacks —
-it loads the Transformers port directly.
+weights or model cards. GUINEO does not use it.
 
 ---
 
@@ -70,34 +65,28 @@ it loads the Transformers port directly.
 GUINEO links to PySide6 as a Python package; no Qt sources are modified or
 redistributed inside this project.
 
-## 3. PyTorch
+## 3. audio.cpp
 
 | | |
 |---|---|
-| **Component** | PyTorch — tensor computation and model inference (installed by `bootstrap.py` from the official CUDA wheel index) |
-| **Author** | PyTorch Foundation / Linux Foundation |
-| **Licence** | BSD-3-Clause (BSD-3) |
-| **Official source** | <https://pytorch.org> · <https://github.com/pytorch/pytorch/blob/main/LICENSE> |
+| **Component** | audio.cpp 0.9.9 — the speech engine, with ggml |
+| **Author** | ShugoAI LLC and contributors |
+| **Licence** | Apache-2.0; ggml: MIT |
+| **Official source** | <https://github.com/0xShug0/audio.cpp> |
 
-## 4. Transformers
+It is downloaded by `bootstrap.py` from the official release and not
+distributed with GUINEO.
 
-| | |
-|---|---|
-| **Component** | Hugging Face Transformers — loads the Higgs Audio V3 model (with `trust_remote_code=True` for the model's custom modelling code) |
-| **Author** | Hugging Face |
-| **Licence** | Apache-2.0 |
-| **Official source** | <https://huggingface.co/docs/transformers> · <https://github.com/huggingface/transformers/blob/main/LICENSE> |
-
-## 5. Hugging Face Hub
+## 4. NVIDIA CUDA runtime
 
 | | |
 |---|---|
-| **Component** | `huggingface_hub` — model download and validation during bootstrap |
-| **Author** | Hugging Face |
-| **Licence** | Apache-2.0 |
-| **Official source** | <https://github.com/huggingface/huggingface_hub/blob/main/LICENSE> |
+| **Component** | cudart, cuBLAS and cuFFT libraries — downloaded with audio.cpp, from the same release |
+| **Author** | NVIDIA Corporation |
+| **Licence** | NVIDIA CUDA Toolkit End User License Agreement |
+| **Official source** | <https://docs.nvidia.com/cuda/eula/index.html> |
 
-## 6. NumPy
+## 5. NumPy
 
 | | |
 |---|---|
@@ -106,7 +95,7 @@ redistributed inside this project.
 | **Licence** | BSD-3-Clause |
 | **Official source** | <https://numpy.org> · <https://github.com/numpy/numpy/blob/main/LICENSE.txt> |
 
-## 7. SoundFile / libsndfile
+## 6. SoundFile / libsndfile
 
 | | |
 |---|---|
@@ -115,7 +104,7 @@ redistributed inside this project.
 | **Licence** | BSD-3-Clause (Python wrapper); the wheel bundles `libsndfile` under LGPL-2.1-or-later |
 | **Official source** | <https://python-soundfile.readthedocs.io> · <https://github.com/bastibe/python-soundfile> |
 
-## 8. sounddevice
+## 7. sounddevice
 
 | | |
 |---|---|
@@ -124,16 +113,16 @@ redistributed inside this project.
 | **Licence** | MIT |
 | **Official source** | <https://python-soundfile.readthedocs.io/> · <https://github.com/spatialaudio/python-sounddevice/blob/master/LICENSE> |
 
-## 9. PyYAML (optional)
+## 8. PyYAML
 
 | | |
 |---|---|
-| **Component** | PyYAML — YAML presets and batch-queue files; **optional** (the app falls back to JSON when absent) |
+| **Component** | PyYAML — YAML presets and batch-queue files |
 | **Author** | PyYAML maintainers |
 | **Licence** | MIT |
 | **Official source** | <https://pyyaml.org> · <https://github.com/yaml/pyyaml/blob/master/LICENSE> |
 
-## 10. Bundled fonts
+## 9. Bundled fonts
 
 All fonts are shipped under the **SIL Open Font License 1.1** and are stored
 in `assets/fonts/`.
@@ -146,26 +135,13 @@ in `assets/fonts/`.
 
 SIL OFL 1.1 text: <https://openfontlicense.org/open-font-license-official-text/>
 
-## 11. FFmpeg (optional, external, not bundled)
+## 10. FFmpeg (optional, external, not bundled)
 
 MP3 export in Scene→Project Assembly invokes a system-installed `ffmpeg`
 (if present) for WAV→MP3 conversion. **FFmpeg is not distributed with
 GUINEO.** Depending on the build you install, FFmpeg is licensed under the
 LGPL-2.1-or-later or GPL-2.0-or-later (see <https://ffmpeg.org/legal.html>).
 WAV output and all other features work without FFmpeg.
-
-## 12. audio.cpp (optional, installed on request)
-
-| | |
-|---|---|
-| **Component** | audio.cpp 0.9.9 — the native speech engine (`tools/install_native_engine.py`), with ggml and the NVIDIA CUDA runtime |
-| **Author** | ShugoAI LLC and contributors |
-| **License** | Apache License 2.0; ggml: MIT; CUDA runtime DLLs: NVIDIA CUDA EULA |
-| **Source** | <https://github.com/0xShug0/audio.cpp> |
-
-It is downloaded from the official release and not distributed with GUINEO.
-Its model file (`higgs-audio-v3-tts-4b-bf16.gguf`) is a conversion of the
-Higgs Audio v3 weights, so the Boson licence above applies to it unchanged.
 
 ---
 

@@ -1,8 +1,8 @@
 """Pinned files of the native engine (audio.cpp, Apache-2.0) and its model.
 
-Design: docs/design/NATIVE_ENGINE_DESIGN.md. Same rule as model_pin.py: one
-exact release, every download checked by SHA-256. STDLIB ONLY, so that
-tools/install_native_engine.py can use it before anything is installed.
+Design: docs/design/NATIVE_ENGINE_DESIGN.md. One exact release, every
+download checked by SHA-256. STDLIB ONLY: bootstrap.py runs it before
+anything is installed.
 """
 
 import hashlib
@@ -26,12 +26,13 @@ ARCHIVES = (
      "a93baa4b3807e32eac5aa7024fbaff2a7a4091d1b65cfac15b84e91382375c89"),
 )
 MODEL_ID = "audio-cpp/audio.cpp-gguf (Higgs Audio v3 TTS 4B, bf16)"
+MODEL_REVISION = "6746e8cdff91c04c61290d52d6b115f07b61c6ff"
 MODEL_FILE = "higgs-audio-v3-tts-4b-bf16.gguf"
 MODEL_SIZE = 8501592736
 MODEL_SHA256 = \
     "d9fc55bee3e0d1e84eb9ffec779355c870190487bdaa4a2d26b99c1b1f40c12b"
-MODEL_URL = ("https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/"
-             "Higgs-Audio-v3-TTS-4B-GGUF/" + MODEL_FILE)
+MODEL_URL = ("https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/"
+             + MODEL_REVISION + "/Higgs-Audio-v3-TTS-4B-GGUF/" + MODEL_FILE)
 
 LIBRARY = "audiocpp.dll"
 MARKER = "installed.json"
@@ -51,14 +52,7 @@ def model_path(app_root: str) -> str:
                         MODEL_FILE)
 
 
-def problems(app_root: str) -> List[str]:
-    """What keeps the native engine from running here (empty = ready).
-
-    Cheap, runs before every load: the installer's record plus file sizes.
-    The full hashes are checked once, by install().
-    """
-    if sys.platform != "win32":
-        return ["the native engine is packaged for Windows only"]
+def _library_problems(app_root: str) -> List[str]:
     try:
         with open(os.path.join(engine_dir(app_root), MARKER), "r",
                   encoding="utf-8") as handle:
@@ -70,14 +64,29 @@ def problems(app_root: str) -> List[str]:
                 out.append(name + " is missing or changed")
         if LIBRARY not in files:
             out.append(LIBRARY + " is missing")
+        return out
     except (OSError, ValueError, KeyError, AttributeError):
-        return ["the native engine is not installed"]
+        return ["the speech engine is not installed"]
+
+
+def _model_problems(app_root: str) -> List[str]:
     path = model_path(app_root)
     if not os.path.isfile(path):
-        out.append(MODEL_FILE + " is missing")
-    elif os.path.getsize(path) != MODEL_SIZE:
-        out.append(MODEL_FILE + " has the wrong size")
-    return out
+        return [MODEL_FILE + " is missing"]
+    if os.path.getsize(path) != MODEL_SIZE:
+        return [MODEL_FILE + " is not complete"]
+    return []
+
+
+def problems(app_root: str) -> List[str]:
+    """What keeps the speech engine from running here (empty = ready).
+
+    Cheap, runs before every load: the installer's record plus file sizes.
+    The full hashes are checked once, by install().
+    """
+    if sys.platform != "win32":
+        return ["the speech engine is packaged for Windows only"]
+    return _library_problems(app_root) + _model_problems(app_root)
 
 
 def is_installed(app_root: str) -> bool:
@@ -87,6 +96,18 @@ def is_installed(app_root: str) -> bool:
 # ---------------------------------------------------------------------------
 # Installation
 # ---------------------------------------------------------------------------
+def bytes_needed(app_root: str) -> int:
+    """Free disk space install() needs from here on."""
+    need = 0
+    if _library_problems(app_root):
+        need += 2 * sum(size for _url, size, _sha in ARCHIVES)   # + unpacked
+    if _model_problems(app_root):
+        path = model_path(app_root)
+        have = os.path.getsize(path) if os.path.isfile(path) else 0
+        need += max(0, MODEL_SIZE - have)
+    return need
+
+
 def _sha256(path: str) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -164,25 +185,28 @@ def install(app_root: str, sources: Optional[List[str]] = None,
                 return folder
         return None
 
-    marker = os.path.join(dest, MARKER)
-    if os.path.isfile(marker):
-        os.remove(marker)                 # not ready until all is in place
-    files = {}
-    for url, size, sha in ARCHIVES:
-        archive = _fetch(url, size, sha, dest, find(url), progress)
-        with zipfile.ZipFile(archive) as zf:
-            for info in zf.infolist():
-                name = os.path.basename(info.filename)   # flat, no paths
-                if not (name.lower().endswith(".dll") or name == "LICENSE"):
-                    continue
-                with zf.open(info) as src, \
-                        open(os.path.join(dest, name), "wb") as dst:
-                    shutil.copyfileobj(src, dst, _CHUNK)
-                files[name] = info.file_size
-        os.remove(archive)
-    _fetch(MODEL_URL, MODEL_SIZE, MODEL_SHA256, model_dir, find(MODEL_URL),
-           progress)
-    tmp = marker + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump({"version": VERSION, "files": files}, handle, indent=1)
-    os.replace(tmp, marker)
+    if _library_problems(app_root):
+        marker = os.path.join(dest, MARKER)
+        if os.path.isfile(marker):
+            os.remove(marker)             # not ready until all is in place
+        files = {}
+        for url, size, sha in ARCHIVES:
+            archive = _fetch(url, size, sha, dest, find(url), progress)
+            with zipfile.ZipFile(archive) as zf:
+                for info in zf.infolist():
+                    name = os.path.basename(info.filename)   # flat, no paths
+                    if not (name.lower().endswith(".dll")
+                            or name == "LICENSE"):
+                        continue
+                    with zf.open(info) as src, \
+                            open(os.path.join(dest, name), "wb") as dst:
+                        shutil.copyfileobj(src, dst, _CHUNK)
+                    files[name] = info.file_size
+            os.remove(archive)
+        tmp = marker + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump({"version": VERSION, "files": files}, handle, indent=1)
+        os.replace(tmp, marker)
+    if _model_problems(app_root):
+        _fetch(MODEL_URL, MODEL_SIZE, MODEL_SHA256, model_dir,
+               find(MODEL_URL), progress)

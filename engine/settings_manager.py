@@ -95,9 +95,6 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "performance": {
         "keep_model_loaded": True,
         "release_tensors_after_generation": True,
-        "model_precision": "bfloat16",
-        # "auto" (native when installed) / "native" / "pytorch"
-        "engine": "auto",
     },
 }
 

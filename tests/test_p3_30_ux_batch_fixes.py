@@ -46,24 +46,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-# Fake torch (house pattern: test_p3_27b / test_p3_28) — the model
-# boundary is faked anyway; the engine only needs torch.no_grad.
-fake_torch = types.ModuleType("torch")
-
-
-class _NoGrad:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-
-fake_torch.no_grad = lambda: _NoGrad()
-fake_torch.manual_seed = lambda s: None
-fake_torch.from_numpy = lambda arr: arr
-fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
-sys.modules.setdefault("torch", fake_torch)
 
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
@@ -103,8 +85,8 @@ class FakeHiggsModel:
     gate = None          # optional (threading.Event,) block-until-set
     on_enter = None      # optional callable when the model call starts
 
-    def generate_speech(self, text, tokenizer, *, reference_audio=None,
-                        reference_sample_rate=None, reference_codes=None,
+    def generate_speech(self, text, tokenizer, *, reference_path=None,
+                        seed=None, reference_codes=None,
                         reference_text=None, max_new_tokens=2048,
                         temperature=1.0, top_p=None, top_k=None):
         FakeHiggsModel.calls.append(dict(text=text))
@@ -140,8 +122,8 @@ class TestPlainTextModeNoBlockVisuals(unittest.TestCase):
         self.patchers = [
             patch.object(type(self.engine._model), "is_loaded",
                          new_callable=PropertyMock, return_value=True),
-            patch.object(type(self.engine._model), "device",
-                         new_callable=PropertyMock, return_value="cpu"),
+            patch("engine.native_engine.gpu_name",
+                         return_value="Fake GPU"),
             patch.object(type(self.engine._model),
                          "get_model_and_tokenizer",
                          return_value=(FakeHiggsModel(), None)),
@@ -327,8 +309,8 @@ def _make_scene_dialog(test):
     patchers = [
         patch.object(type(engine._model), "is_loaded",
                      new_callable=PropertyMock, return_value=True),
-        patch.object(type(engine._model), "device",
-                     new_callable=PropertyMock, return_value="cpu"),
+        patch("engine.native_engine.gpu_name",
+                         return_value="Fake GPU"),
         patch.object(type(engine._model), "get_model_and_tokenizer",
                      return_value=(FakeHiggsModel(), None)),
     ]
@@ -417,8 +399,8 @@ class TestCooperativeCancellation(unittest.TestCase):
         self.patchers = [
             patch.object(type(self.engine._model), "is_loaded",
                          new_callable=PropertyMock, return_value=True),
-            patch.object(type(self.engine._model), "device",
-                         new_callable=PropertyMock, return_value="cpu"),
+            patch("engine.native_engine.gpu_name",
+                         return_value="Fake GPU"),
             patch.object(type(self.engine._model),
                          "get_model_and_tokenizer",
                          return_value=(FakeHiggsModel(), None)),
@@ -751,8 +733,8 @@ class TestMainWindowStaleSelectionUsesFriendlyDialog(unittest.TestCase):
         patchers = [
             patch.object(type(engine._model), "is_loaded",
                          new_callable=PropertyMock, return_value=True),
-            patch.object(type(engine._model), "device",
-                         new_callable=PropertyMock, return_value="cpu"),
+            patch("engine.native_engine.gpu_name",
+                         return_value="Fake GPU"),
             patch.object(type(engine._model),
                          "get_model_and_tokenizer",
                          return_value=(FakeHiggsModel(), None)),

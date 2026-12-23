@@ -54,23 +54,6 @@ if _ROOT not in sys.path:
 
 import numpy as np
 
-# Fake torch (house pattern).
-fake_torch = types.ModuleType("torch")
-
-
-class _NoGrad:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-
-fake_torch.no_grad = lambda: _NoGrad()
-fake_torch.manual_seed = lambda s: None
-fake_torch.from_numpy = lambda arr: arr
-fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
-sys.modules.setdefault("torch", fake_torch)
 
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidgetAction
 from unittest.mock import patch, PropertyMock
@@ -103,8 +86,8 @@ class FakeHiggsModel:
     calls = []
     speech_s = 1.0
 
-    def generate_speech(self, text, tokenizer, *, reference_audio=None,
-                        reference_sample_rate=None, reference_codes=None,
+    def generate_speech(self, text, tokenizer, *, reference_path=None,
+                        seed=None, reference_codes=None,
                         reference_text=None, max_new_tokens=2048,
                         temperature=1.0, top_p=None, top_k=None):
         FakeHiggsModel.calls.append(dict(text=text))
@@ -159,8 +142,8 @@ class _MWHarness(unittest.TestCase):
         self.patchers = [
             patch.object(type(self.engine._model), "is_loaded",
                          new_callable=PropertyMock, return_value=True),
-            patch.object(type(self.engine._model), "device",
-                         new_callable=PropertyMock, return_value="cpu"),
+            patch("engine.native_engine.gpu_name",
+                         return_value="Fake GPU"),
             patch.object(type(self.engine._model),
                          "get_model_and_tokenizer",
                          return_value=(FakeHiggsModel(), None)),

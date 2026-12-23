@@ -9,7 +9,7 @@
 - **Name**: SpeechStudio
 - **Purpose**: Portable desktop frontend for local Higgs Audio V3 TTS.
 - **Locale**: All processing is local. No cloud, no telemetry.
-- **Stack**: Python 3.10+ / PySide6 / PyTorch / Higgs-Audio-V3-4b.
+- **Stack**: Python 3.10+ / PySide6 / audio.cpp (C++) / Higgs-Audio-V3-4b.
 
 ## 2. Layered Architecture
 
@@ -33,7 +33,7 @@ only depend on the layer below it; reverse dependencies are forbidden.
 |    sites — see Dependency Rules below)                       |
 +-------------------------------------------------------------+
 |  External Layer                                              |
-|  - torch, transformers, soundfile, PyYAML                    |
+|  - audio.cpp (child process), guineo_dsp, soundfile, PyYAML  |
 +-------------------------------------------------------------+
 ```
 
@@ -167,7 +167,8 @@ SpeechStudio/
 ├── outputs/                   # Generated WAV files (timestamped)
 ├── voices/                    # Voice profiles (one folder each)
 ├── logs/                      # engine.log, errors.log, generation.log, ...
-└── models/higgs-audio-v3/     # Model weights (downloaded by bootstrap)
+├── native/                    # Speech engine (downloaded by bootstrap)
+└── models/higgs-audio-v3-native/  # Model file (downloaded by bootstrap)
 ```
 
 ## 6. Token Construction (Single Responsibility)

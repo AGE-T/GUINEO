@@ -37,14 +37,8 @@ Generate Long és a Batch munkafolyamat nem változott.
 - **Jelenet-hangikon.** Az oldalsáv jelenetsorai jelzik, hogy minden
   blokknak van-e hangja (a karakterhangok is számítanak); a buboréksúgó
   megmondja, mi hiányzik.
-- **A CPU-mód soha nem csendes.** Ha a modell CPU-n fut, piros
-  *CPU MODE* sáv jelenik meg az állapotsorban (ott a generálás 15–40×
-  lassabb).
-- **Javított GPU-felismerés.** A `bootstrap.py` felismeri az új NVIDIA
-  driverek nvidia-smi fejlécét, és CUDA 13-as PyTorch csomagot választ
-  (cu132 / cu130); korábban ezek a gépek CPU-s változatot kaptak. A
-  régebbi GPU-k (7.5 alatti compute capability) a CUDA 12-es csomagokon
-  maradnak.
+- **Csak a natív beszédmotor maradt.** A generálás az audio.cpp-ben (C++)
+  fut; a PyTorch már nem települ, és nem is kell. NVIDIA GPU szükséges.
 - **Mintavételi alapértékek és határok.** Az alapértékek a modell
   ajánlott tartományát követik (temperature 1.0, top-p 0.95, top-k 80,
   max new tokens 2048); a csúszkák a hasznos tartományra korlátozódnak
@@ -126,7 +120,8 @@ tölti le az alkalmazás, utána internet nélkül is működik.
 ## Telepítés
 
 **Követelmények:** Windows 10/11 (64 bites), Python 3.11 (pontosan ezt a
-verziót), NVIDIA GPU CUDA-támogatással, kb. 12 GB szabad lemezterület,
+verziót), NVIDIA GPU (GTX 16xx, RTX 20xx vagy újabb) 580-as vagy
+újabb driverrel, kb. 12 GB szabad lemezterület,
 internetkapcsolat az első futtatáshoz.
 
 1. Töltsd le a legújabb kiadás ZIP-jét
@@ -146,20 +141,14 @@ internetkapcsolat az első futtatáshoz.
 Az első futtatás automatikusan elvégzi a teljes beállítást:
 
 - létrehozza a saját virtuális környezetet (`venv\`),
-- telepíti a PyTorch-ot, Transformerst, PySide6-ot és a többi függőséget,
-- letölti a Higgs TTS 3 modellt (~9 GB, egyszeri alkalommal),
+- telepíti a PySide6-ot és a néhány további Python-csomagot,
+- letölti a beszédmotort és a Higgs TTS 3 modellt (9,3 GB, egyszeri alkalommal),
 - majd elindítja a GUINEO ablakát.
 
 **Az első letöltés időigényes** (az internetkapcsolattól függően 10–60 perc),
 de **folytatható**: ha megszakad, egyszerűen futtasd újra a `launch.bat`-ot.
 Utána minden indítás gyors, és nem kell internet: amíg semmi nem változott,
 a csomagok ellenőrzése kimarad. A `launch.bat --full` újra mindent ellenőriz.
-
-**Választható, jóval gyorsabb generálás (NVIDIA):** zárd be a GUINEO-t, és
-futtasd az `install_native_engine.bat` fájlt. Letölti a natív C++ motort és a
-hozzá tartozó modellfájlt (további 9,3 GB). RTX 5070-en 6–7-szer gyorsabb volt
-a PyTorchnál. A motor a *Settings → Performance → Speech Engine* alatt
-választható.
 
 Ha a `launch.bat` nem találja a Pythont, telepítsd a 3.11-es verziót a
 fenti linkről, és ellenőrizd, hogy a „Add Python to PATH" be van-e pipálva.
@@ -204,7 +193,7 @@ adatmappát). Ettől kezdve az `update.bat`-ot használd.
 
 | Szint | Követelmény |
 |---|---|
-| **Minimum** | Windows 10/11 64 bites, Python 3.11, CUDA-képes NVIDIA GPU, ~12 GB szabad lemezterület. CPU-n is működik a tartalék üzemmód, de a generálás ott gyakorlatilag túl lassa. |
+| **Minimum** | Windows 10/11 64 bites, Python 3.11, GTX 16xx / RTX 20xx generációs vagy újabb NVIDIA GPU 580+ driverrel, ~12 GB szabad lemezterület. Ilyen GPU nélkül az app elindul, de beszédet nem tud generálni. |
 | **Ajánlott** | Modern NVIDIA RTX GPU ~10 GB szabad VRAM-mal (a modell bfloat16 pontossággal kb. 10 GB VRAM-ot használ). A fejlesztés és tesztelés GeForce RTX 5070-es GPU-n történt. |
 | **Hosszú / nagy generálás** | A hosszú szövegek sok rövid részesre vannak darabolva, ezért a VRAM-igény **nem nő** a szöveg hosszával — a gyakorlati korlát az idő és a lemezterület. A státuszsor és az Előzmények valós idejű faktort (RTF) mutatnak. |
 
@@ -214,7 +203,7 @@ adatmappát). Ettől kezdve az `update.bat`-ot használd.
 Egy teljes kört 5 percben:
 
 1. **Indítsd el** a `GUINEO.exe`-t. Az első induláskor az alkalmazás felajánlja
-   a modell betöltését (kb. 10–30 másodperc, ~10 GB VRAM). Ha most nem töltöd
+   a modell betöltését (kb. 10 másodperc, ~10 GB VRAM). Ha most nem töltöd
    be, a **Generate** megnyomásakor automatikusan betöltődik.
 2. **Írj a szerkesztőbe** egy kis szöveget (első indításnál már van ott egy
    rövid magyar mintaszöveg).
@@ -618,16 +607,14 @@ az útvonalat; a törlés a könyvtáron belüli útvonalakra korlátozódik).
 <a id="a-modell"></a>
 ## A modell
 
-- **Modell**: Higgs TTS 3 (Higgs Audio V3) — Boson AI. A GUINEO a
-  közösségi Transformers-portot tölti be:
-  `multimodalart/higgs-audio-v3-tts-4b-transformers` (az eredeti:
-  `bosonai/higgs-tts-3-4b`).
+- **Modell**: Higgs TTS 3 (Higgs Audio V3) — Boson AI. Az
+  [audio.cpp](https://github.com/0xShug0/audio.cpp) C++ motorban fut, külön
+  folyamatban, 16 bites GGUF fájlból (az eredeti: `bosonai/higgs-tts-3-4b`).
 - **Betöltés**: indításkor az alkalmazás felajánlja („Load the model
   now?…"), vagy a Generate ütközés nélkül automatikusan betölti. A
   töltés alatt egy **GUINEO animációval** ellátott párbeszédablak fut
   (fázisjelzéssel és eltelt idővel), a művelet megszakítható (Cancel).
-- **Pontosság**: bfloat16 (ajánlott) / float16 (kísérleti) / float32 —
-  a Beállításokban; a váltás a modell **újratöltése után** él.
+- **Pontosság**: bfloat16, a közzétett modell pontossága.
 - **Nyelvek**: 102 nyelv — 85 gyártási minőség (Tier 1, köztük a
   **magyar**) és 17 használható (Tier 2). Teljes lista: Help →
   Supported Languages.
@@ -681,11 +668,11 @@ törlése csak a saját könyvtárában érvényesül.
 | Hangprofilok | `voices\` | ✅ |
 | Generált hangok | `outputs\` | ✅ |
 | Presetek | `presets\` | ✅ |
-| Modell súlyok (~9 GB) | `models\higgs-audio-v3\` | ✅ (nem töltődik újra) |
+| Modellfájl (8,5 GB) | `models\higgs-audio-v3-native\` | ✅ (nem töltődik újra) |
 | Naplók | `logs\` | ✅ |
 
 Újraindítás után minden fenti adat visszatér; a modellt újra be kell
-tölteni a VRAM-ba (kb. 10–30 s). A `update.bat`-os frissítés ezeket a
+tölteni a VRAM-ba (kb. 10 s). A `update.bat`-os frissítés ezeket a
 mappákat mindig megőrzi.
 
 <a id="billentyűparancsok"></a>
@@ -731,9 +718,7 @@ Help → Settings:
 
 - **General**: automatikus lejátszás generálás után, kimenet normalizálása,
   kimeneti formátum, csend randomizálása összefűzésnél.
-- **Performance**: modell pontossága (bfloat16 / float16 / float32) —
-  memóriahasználat és sebesség befolyásolása; az új beállítás a modell
-  következő betöltésekor él.
+- **Performance**: a telepített beszédmotort mutatja.
 - **Application Theme**: témaválasztás.
 
 <a id="verzió-információ"></a>
@@ -742,7 +727,7 @@ Help → Settings:
 A GUINEO fejlesztői build: a verzió `v1.0.0`, a **buildszám minden
 indításkor eggyel nő** (`settings\build.json`), és a státuszsorban, valamint
 a Help → About ablakban látszik. Az About emellett a teljes környezetet
-mutatja (Python, PyTorch, Transformers, Qt, CUDA, GPU, modell, pontosság),
+mutatja (Python, Qt, GPU, modell, beszédmotor),
 és **Copy Debug Info** gombot ad.
 
 A jelenlegi fejlesztési fázis a **P3.49** (jelenetlánc, GPU-felismerés)
@@ -817,7 +802,7 @@ licencei és attribúció: [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 | **Hiányzik egy kimeneti fájl** | Az Előzmények bejegyzése mutatja az útvonalat (`outputs\…`). Kézzel törölt fájl esetén a jelenet kimenete MISSING lesz — generáld újra a részt, vagy válassz másik verziót/kimenetet. |
 | **STALE jelenetkimenet** | Nem hiba: a kombinált kimenet már nem az aktuális kompozíció. Orvoslás: **Combine Scene** (friss pillanatkép) vagy **Choose Output** (tudatos választás megerősítéssel). |
 | **Generálási anomália (⚠)** | A fájl megmaradt, only jelölve. Hallgasd meg; ha rossz, regeneráld a sort — új verzió készül, a régi megmarad. |
-| **GPU / CUDA gondok** | Telepítsd a legfrissebb NVIDIA illesztőprogramot. A modell ~10 GB VRAM-ot használ — zárd be a többi VRAM-igényes alkalmazást. CUDA nélkül CPU-tartalékon fut (lassan). Állapot a státuszsorban. |
+| **GPU / CUDA gondok** | Telepítsd a legfrissebb NVIDIA illesztőprogramot. A modell ~10 GB VRAM-ot használ — zárd be a többi VRAM-igényes alkalmazást. A generáláshoz NVIDIA GPU kell (GTX 16xx / RTX 20xx vagy újabb, 580+ driver). Állapot a státuszsorban. |
 | **OpenGL / megjelenítési gondok** | Az élő háttér automatikusan visszaesik GPU → statikus CPU → sima sötét háttér szintre; az alkalmazás működőképes marad. Illesztőprogram-frissítés segíthet. |
 | **Teljes képernyő** | Belépés: `F11`. Kilépés: `F11` vagy `Esc`. |
 | **Nincs hang / lejátszás nem szól** | A lejátszás a rendszer audiószközén megy; ellenőrizd a Windows hangerőt és az alapértelmezett eszközt. Lejátszó-könyvtár hiányában a GUINEO a fájlokat akkor is kiírja, csak éppen nem játssza le őket. |
@@ -845,8 +830,8 @@ modellletöltés nélkül:
 QT_QPA_PLATFORM=offscreen python -m pytest tests/ -q
 ```
 
-Függőségek: PySide6, NumPy, SoundFile, sounddevice (a `torch`-ot a tesztek
-házi mintája stubolja). Headless Linuxon az EGL/GL futásidejű
+Függőségek: PySide6, NumPy, SoundFile, sounddevice (a beszédmotort a
+tesztek utánozzák, GPU nem kell). Headless Linuxon az EGL/GL futásidejű
 könyvtáraknak jelen kell lenniük a Qt importhoz.
 
 **Ellenőrző szkriptek** (`tools/`): `verify_compile.py`,

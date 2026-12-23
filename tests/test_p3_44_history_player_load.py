@@ -35,30 +35,6 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-# Fake torch/transformers (house pattern — not installed in the test env).
-for _mod in ("torch", "transformers"):
-    try:
-        __import__(_mod)
-    except ImportError:
-        sys.modules.setdefault(_mod, types.ModuleType(_mod))
-
-# P3.44.4 (test-env hygiene): enrich the bare stub so a LATER-imported
-# module driving real generations is not poisoned (see the note in
-# test_p3_43_voice_unification.py — runtime-verified interference).
-_torch_stub = sys.modules.get("torch")
-if _torch_stub is not None and not hasattr(_torch_stub, "no_grad"):
-    class _StubNoGrad:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    _torch_stub.no_grad = lambda: _StubNoGrad()
-    _torch_stub.manual_seed = lambda _s: None
-    _torch_stub.from_numpy = lambda arr: arr
-    _torch_stub.cuda = types.SimpleNamespace(is_available=lambda: False)
-
 from PySide6.QtWidgets import QApplication
 from unittest.mock import patch, PropertyMock
 

@@ -254,10 +254,8 @@ class TestSettingsRoundTrip(unittest.TestCase):
         from engine.settings_manager import SettingsManager
         sm1 = SettingsManager(self.settings_dir)
         sm1.set("performance", "keep_model_loaded", False)
-        sm1.set("performance", "model_precision", "float16")
         sm2 = SettingsManager(self.settings_dir)
         self.assertFalse(sm2.get("performance", "keep_model_loaded"))
-        self.assertEqual(sm2.get("performance", "model_precision"), "float16")
 
     def test_multiple_saves_dont_lose_data(self):
         """Multiple saves must not lose earlier values (the original bug)."""

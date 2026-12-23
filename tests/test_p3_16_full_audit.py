@@ -299,12 +299,6 @@ class TestFullDialogPersistenceRoundTrip(unittest.TestCase):
             lambda dlg: dlg._temperature.setValue(1.4),
             ("generation", "temperature"), 1.4)
 
-    def test_precision_round_trip(self):
-        self._round_trip(
-            lambda dlg: dlg._precision_fp16.setChecked(True),
-            ("performance", "model_precision"), "float16")
-
-
     def test_developer_mode_removed(self):
         """P3.16B: Developer Mode checkbox must be removed (was dead)."""
         with open(os.path.join(_ROOT, 'ui/panels/settings_dialog.py'), encoding="utf-8") as f:

@@ -9,8 +9,7 @@ REM  bootstrap.py is responsible for:
 REM    - creating the project local virtual environment
 REM    - installing dependencies
 REM    - creating required folders
-REM    - configuring the local Hugging Face cache
-REM    - downloading the model and tokenizer if missing
+REM    - downloading the speech engine and its model if missing
 REM    - starting the GUINEO graphical interface
 REM
 REM  The user never needs to open a terminal, edit Python files,

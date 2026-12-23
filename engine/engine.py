@@ -88,9 +88,6 @@ class Engine:
         history_dir = os.path.join(settings_dir, "history")
         voices_dir = os.path.join(app_root, "voices")
         outputs_dir = os.path.join(app_root, "outputs")
-        # The model is loaded from a local directory (populated by bootstrap)
-        # to avoid Windows symlink issues with the HF cache.
-        model_path = os.path.join(app_root, "models", "higgs-audio-v3")
 
         # --- Core infrastructure ---
         Logger()  # initialise the logging singleton
@@ -108,8 +105,7 @@ class Engine:
         self._prompt_builder = PromptBuilder()
         self._voices = VoiceManager(voices_dir)
         self._audio = AudioManager(outputs_dir)
-        self._model = ModelManager(self._event_bus, model_path,
-                                   settings_manager=self._settings)
+        self._model = ModelManager(self._event_bus, app_root)
         self._generation = GenerationManager(self._model, self._audio)
 
         logger.info("Engine initialised. App root: %s", app_root)
@@ -118,20 +114,18 @@ class Engine:
     # ------------------------------------------------------------------
     # Model lifecycle
     # ------------------------------------------------------------------
-    def load_model(self, use_cuda: bool = True,
-                   callback: Optional[Callable[[ModelStatus], None]] = None) -> Future:
+    def load_model(self, callback: Optional[Callable[[ModelStatus], None]] = None) -> Future:
         """Load the model and tokenizer on a worker thread.
 
         Returns a Future that resolves to a ModelStatus when loading is
         complete (or raises ModelLoadFailed).
 
         Args:
-            use_cuda: prefer CUDA if available.
             callback: optional callback invoked with the final ModelStatus.
         """
         def _do_load():
             try:
-                status = self._model.load(use_cuda=use_cuda)
+                status = self._model.load()
                 if callback:
                     callback(status)
                 return status
@@ -141,6 +135,11 @@ class Engine:
                 raise
 
         return self._worker_pool.submit_background(_do_load)
+
+    @property
+    def is_model_installed(self) -> bool:
+        """The speech engine and its model file are on the disk."""
+        return self._model.is_installed
 
     def warmup_model(self) -> None:
         """Run a warmup generation. Call after load_model completes."""
@@ -470,9 +469,8 @@ class Engine:
         if not self._model.is_loaded:
             issues.append("Model is not loaded.")
 
-        # CUDA available (unless CPU mode).
-        status = self._model.status()
-        if not status.cuda_available and self._model.device != "cpu":
+        # An NVIDIA GPU is there.
+        if not self._model.status().cuda_available:
             issues.append("CUDA is not available.")
 
         # Prompt not empty.

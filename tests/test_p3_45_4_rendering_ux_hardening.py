@@ -53,25 +53,6 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-# ---------------------------------------------------------------------------
-# Fake torch (house pattern: test_p3_28 / test_p3_44_5 / test_p3_45_3)
-# ---------------------------------------------------------------------------
-fake_torch = types.ModuleType("torch")
-
-
-class _NoGrad:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-
-fake_torch.no_grad = lambda: _NoGrad()
-fake_torch.manual_seed = lambda s: None
-fake_torch.from_numpy = lambda arr: arr
-fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
-sys.modules.setdefault("torch", fake_torch)
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402

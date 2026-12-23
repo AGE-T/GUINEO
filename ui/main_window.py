@@ -882,15 +882,11 @@ class MainWindow(QMainWindow):
         if self._engine.is_model_loaded:
             return
 
-        # Check if the model files exist
-        import os
-        model_dir = os.path.join(APP_ROOT, "models", "higgs-audio-v3")
-        weights_file = os.path.join(model_dir, "model.safetensors")
-        if not os.path.isfile(weights_file):
-            # Model not downloaded yet - show a non-blocking message
+        if not self._engine.is_model_installed:
             self._status_bar.showMessage(
-                "Model not downloaded. Run launch.bat to download it.", 10000)
-            logger.warning("Model weights not found at %s", weights_file)
+                "The speech engine is not installed. Close GUINEO and start "
+                "it again to download it.", 10000)
+            logger.warning("The speech engine is not installed.")
             return
 
         # Ask the user if they want to load the model now
@@ -923,7 +919,6 @@ class MainWindow(QMainWindow):
         from ui.panels.model_load_dialog import ModelLoadDialog
         # P3.29: the dialog polls the (guaranteed non-blocking)
         # ModelManager status to surface the current load phase
-        # ("Loading tokenizer..." / "Loading model weights..." / ...).
         self._model_load_dialog = ModelLoadDialog(
             self, status_fn=self._engine.get_model_status)
         self._model_load_dialog.load_cancelled.connect(self._on_load_cancelled)
@@ -931,19 +926,12 @@ class MainWindow(QMainWindow):
         # P3.25 FIX (white/blank loading window): show AND paint the
         # dialog BEFORE submitting the load job. ``start()`` forces a
         # synchronous paint while this (GUI) thread still owns the GIL.
-        # The previous order submitted the load first — the worker thread
-        # immediately began ``import torch`` (which holds the GIL in long
-        # C-extension stretches on Windows), starving the GUI thread so
-        # the freshly-shown dialog could not receive its first paint
-        # event — the user saw a white, content-free window with only
-        # the OS-drawn title bar for the whole import.
         self._model_load_dialog.start()
 
         # Start the load on a worker thread. If submission itself fails,
         # close the dialog again (no stuck modal) and re-raise.
         try:
-            self._engine.load_model(use_cuda=True,
-                                    callback=self._on_model_load_done)
+            self._engine.load_model(callback=self._on_model_load_done)
         except Exception:
             if self._model_load_dialog is not None:
                 self._model_load_dialog.stop()
@@ -1022,8 +1010,8 @@ class MainWindow(QMainWindow):
                 "Check logs/engine.log for details.\n\n"
                 "Common causes:\n"
                 "- Not enough VRAM (need ~10 GB)\n"
-                "- CUDA drivers out of date\n"
-                "- Corrupt model files (re-run launch.bat to re-download)")
+                "- NVIDIA driver out of date\n"
+                "- Corrupt model files (start GUINEO again to re-download)")
 
         # Resume the ambient background now that model loading is done.
         if self._ambient_bg is not None:
@@ -2688,7 +2676,7 @@ class MainWindow(QMainWindow):
         # submitting the load job — see _load_model for the full rationale.
         self._model_load_dialog.start()
         try:
-            self._engine.load_model(use_cuda=True, callback=on_done)
+            self._engine.load_model(callback=on_done)
         except Exception:
             if self._model_load_dialog is not None:
                 self._model_load_dialog.stop()
@@ -7674,7 +7662,7 @@ class MainWindow(QMainWindow):
             "Third-party licences: THIRD_PARTY_LICENSES.md\n\n"
             "Key references:\n"
             "- Official model: https://huggingface.co/bosonai/higgs-tts-v3-4b\n"
-            "- Transformers port: https://huggingface.co/multimodalart/higgs-audio-v3-tts-4b-transformers\n"
+            "- Speech engine: https://github.com/0xShug0/audio.cpp\n"
             "- Prompt syntax: https://huggingface.co/bosonai/higgs-tts-v3-4b/blob/main/PROMPTING.md")
 
     def _on_supported_languages(self) -> None:

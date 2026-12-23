@@ -4,7 +4,7 @@ SpeechStudio Engine - Structured Error Types
 
 Engine Specification, section 17:
     "Structured errors only."
-    Examples: ModelNotLoaded, TokenizerMissing, InvalidVoice, InvalidPrompt,
+    Examples: ModelNotLoaded, InvalidVoice, InvalidPrompt,
     GenerationFailed, CudaUnavailable, OutputWriteFailed
     "Errors contain: Type, Message, Suggested action"
 
@@ -66,23 +66,13 @@ class ModelNotLoaded(EngineError):
     suggested_action = "Wait for the model to finish loading, then try again."
 
 
-class TokenizerMissing(EngineError):
-    """Raised when the tokenizer cannot be loaded or is absent."""
-
-    error_type = "TokenizerMissing"
-    suggested_action = (
-        "Run launch.bat so that bootstrap can download the tokenizer. "
-        "If it is already downloaded, check logs/bootstrap.log for errors."
-    )
-
-
 class ModelLoadFailed(EngineError):
     """Raised when the model fails to load (CUDA OOM, corrupt weights, etc.)."""
 
     error_type = "ModelLoadFailed"
     suggested_action = (
-        "Ensure you have a CUDA-compatible GPU with enough VRAM (~10 GB). "
-        "Check logs/engine.log for the underlying error."
+        "Close other programs that use the GPU (~10 GB of VRAM is needed) and "
+        "install the latest NVIDIA driver. Check logs/native_engine.log for the underlying error."
     )
 
 
@@ -94,8 +84,7 @@ class CudaUnavailable(EngineError):
 
     error_type = "CudaUnavailable"
     suggested_action = (
-        "Install an NVIDIA GPU with current drivers, or enable CPU mode in "
-        "Settings (not recommended for production use)."
+        "Speech generation needs an NVIDIA GPU with a current driver."
     )
 
 

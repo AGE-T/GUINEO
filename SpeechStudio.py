@@ -44,20 +44,6 @@ except Exception:
 APP_ROOT = os.path.dirname(os.path.abspath(__file__))
 LOGS_DIR = os.path.join(APP_ROOT, "logs")
 
-# Configure the local Hugging Face cache here too, so that any future import
-# of transformers / huggingface_hub inside the application process uses the
-# project local cache (System Specification section 13).
-CACHE_DIR = os.path.join(APP_ROOT, ".cache", "huggingface")
-os.environ.setdefault("HF_HOME", CACHE_DIR)
-os.environ.setdefault("HF_HUB_CACHE", os.path.join(CACHE_DIR, "hub"))
-os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-# Disable the hf-xet download backend (same as bootstrap.py).
-# See bootstrap.py for the full rationale.
-os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
-# Suppress the symlink warning on Windows (we use local_dir, not cache_dir).
-os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
-
-
 # ---------------------------------------------------------------------------
 # Application logging (Phase 1 minimal logger)
 # ---------------------------------------------------------------------------
@@ -171,14 +157,6 @@ def main():
         get_debug_info, APP_NAME,
     )
     increment_build()
-
-    # The native engine does not need torch: 3 s less at every start.
-    from engine.version import pytorch_engine_expected
-    if pytorch_engine_expected():
-        try:
-            import torch  # noqa: F401
-        except Exception as exc:
-            logger.warning("PyTorch could not be imported: %s", exc)
 
     logger.info("=" * 60)
     logger.info(get_startup_log_header())

@@ -23,7 +23,8 @@ REQUIREMENTS:
   - Windows 10/11 (64-bit)
   - Python 3.11 (exactly) - install from https://www.python.org/
     Make sure "Add Python to PATH" is checked during installation.
-  - NVIDIA GPU with CUDA support (for speech generation, ~10 GB VRAM)
+  - NVIDIA GPU, GTX 16xx / RTX 20xx or newer, driver 580 or newer
+    (for speech generation, ~10 GB VRAM)
   - ~12 GB free disk space (for the model download)
   - Internet connection (for the first run only)
 
@@ -33,8 +34,9 @@ HOW TO START:
   2. Double-click launch.bat
   3. Wait for the first-run setup to complete:
      - Creates a virtual environment (venv\)
-     - Installs PyTorch, Transformers, PySide6, and other dependencies
-     - Downloads the Higgs TTS 3 model (~9 GB, one-time)
+     - Installs PySide6 and a few other Python packages
+     - Downloads the speech engine and the Higgs TTS 3 model
+       (9.3 GB, one-time)
   4. The GUINEO window will open automatically
 
 FIRST RUN TAKES TIME:
@@ -144,7 +146,7 @@ TROUBLESHOOTING:
 
   - If the download fails:
     Check logs\bootstrap.log for details. The download uses regular
-    HTTPS (not the hf-xet protocol) and is resumable. Re-run launch.bat.
+    HTTPS and is resumable. Re-run launch.bat.
 
   - If you see "Not enough disk space":
     Free up at least 12 GB and run launch.bat again.

@@ -39,13 +39,6 @@ class StatusDot(QLabel):
         self.setStyleSheet("color: %s; font-size: 14px;" % colour)
 
 
-CPU_WARNING_TEXT = ("\u26a0 CPU MODE \u2014 the GPU is not used, generation "
-                    "is 15\u201340\u00d7 slower")
-CPU_WARNING_TIP = ("The model is running on the CPU. Usually the installed "
-                   "PyTorch is a CPU build, or the NVIDIA driver was not "
-                   "detected at install time. See logs/bootstrap.log.")
-
-
 class StatusBar(QStatusBar):
     """Bottom status bar — floating pill style (HTML reference).
 
@@ -95,17 +88,6 @@ class StatusBar(QStatusBar):
         self.addWidget(self._cuda_dot)
         self.addWidget(self._cuda_label)
         self.addWidget(self._make_sep())
-
-        # P3.49: the CPU fallback must never be silent (user, 2026-12-13:
-        # a whole Scene chain ran 15-40x slower on CPU unnoticed).
-        self._cpu_warning = QLabel(CPU_WARNING_TEXT)
-        self._cpu_warning.setObjectName("CpuModeWarning")
-        self._cpu_warning.setToolTip(CPU_WARNING_TIP)
-        self._cpu_warning.setStyleSheet(
-            "QLabel#CpuModeWarning { background-color: #B91C1C; color: #FFFFFF;"
-            " font-weight: 700; border-radius: 6px; padding: 1px 10px; }")
-        self._cpu_warning.setVisible(False)
-        self.addWidget(self._cpu_warning)
 
         # Generation status
         self._gen_label = QLabel("Ready")
@@ -187,11 +169,6 @@ class StatusBar(QStatusBar):
         else:
             self._model_dot.set_state("warn")
             self._model_label.setText("Model: not loaded")
-
-        on_cpu = bool(status.model_loaded) and (
-            getattr(status, "device", "") == "cpu"
-            or not status.cuda_available)
-        self._cpu_warning.setVisible(on_cpu)
 
         if status.cuda_available:
             self._cuda_dot.set_state("ok")

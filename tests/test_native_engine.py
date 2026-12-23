@@ -1,5 +1,5 @@
-"""Native engine (docs/design/NATIVE_ENGINE_DESIGN.md): choice, fallback,
-the child-process protocol and the installer. No GPU, no real model."""
+"""Native engine (docs/design/NATIVE_ENGINE_DESIGN.md): loading, the
+child-process protocol and the installer. No GPU, no real model."""
 
 import hashlib
 import json
@@ -19,7 +19,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 
 from engine import native_engine, native_pin                # noqa: E402
-from engine.errors import ModelLoadFailed, ReferenceAudioMissing  # noqa: E402
+from engine.errors import (CudaUnavailable, ModelLoadFailed,  # noqa: E402
+                           ModelNotLoaded, ReferenceAudioMissing)
 from engine.generation_manager import GenerationManager     # noqa: E402
 from engine.model_manager import ModelManager               # noqa: E402
 from engine.models import (GenerationParameters, GenerationRequest,  # noqa: E402
@@ -45,14 +46,6 @@ FAKE_WORKER = textwrap.dedent('''
         if job["text"] == "bad": send({"ok": False, "error": "bad text"}); continue
         send({"ok": True, "sample_rate": 24000}, struct.pack("<24000f", *[0.25] * 24000))
 ''')
-
-
-class _Settings:
-    def __init__(self, engine):
-        self.engine = engine
-
-    def get(self, section, key, default=None):
-        return self.engine if key == "engine" else default
 
 
 class _Base(unittest.TestCase):
@@ -129,58 +122,37 @@ class TestChildProcess(_Base):
                           self.jobs()[0]["top_k"]), (1.0, 1))
 
 
-class TestEngineChoice(_Base):
-    def manager(self, choice):
-        path = os.path.join(self.root, "models", "higgs-audio-v3")
-        m = ModelManager(None, path, _Settings(choice),
-                         verify_pinned_files=False)
+class TestModelManager(_Base):
+    def manager(self, problems=(), gpu="Fake GPU"):
+        for target, name, value in (
+                (native_pin, "problems", list(problems)),
+                (native_engine, "gpu_name", gpu)):
+            p = mock.patch.object(target, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+        m = ModelManager(None, self.root)
         self.addCleanup(m.unload)
         return m
 
-    def installed(self, problems=()):
-        p = mock.patch.object(native_pin, "problems",
-                              return_value=list(problems))
-        p.start()
-        self.addCleanup(p.stop)
-
-    # No PyTorch model directory here, so reaching the PyTorch path raises
-    # "Model directory not found".
-    def test_auto_uses_the_installed_native_engine(self):
-        self.installed()
-        m = self.manager("auto")
+    def test_load_and_unload(self):
+        m = self.manager()
         status = m.load()
-        self.assertEqual((m.engine_name, status.model_loaded, status.device,
+        self.assertEqual((status.model_loaded, status.device,
                           status.cuda_available, status.gpu_name),
-                         ("native", True, "cuda", True, "Fake GPU"))
+                         (True, "cuda", True, "Fake GPU"))
         m.unload()
-        self.assertEqual((m.is_loaded, m.engine_name), (False, ""))
+        self.assertFalse(m.is_loaded)
+        with self.assertRaises(ModelNotLoaded):
+            m.get_model_and_tokenizer()
 
-    def test_auto_without_the_engine_is_pytorch(self):
-        self.installed(["the native engine is not installed"])
-        with self.assertRaisesRegex(ModelLoadFailed, "directory not found"):
-            self.manager("auto").load()
-
-    def test_auto_falls_back_when_the_engine_cannot_start(self):
-        self.installed()
-        with mock.patch.dict(os.environ, {"FAKE_FAIL": "1"}):
-            with self.assertRaisesRegex(ModelLoadFailed, "directory not found"):
-                self.manager("auto").load()
-
-    def test_native_is_never_replaced_silently(self):
-        self.installed()
+    def test_what_is_wrong_is_said(self):
         with mock.patch.dict(os.environ, {"FAKE_FAIL": "1"}):
             with self.assertRaisesRegex(ModelLoadFailed, "no CUDA here"):
-                self.manager("native").load()
-        self.installed(["x.dll is missing"])
+                self.manager().load()
         with self.assertRaisesRegex(ModelLoadFailed, "x.dll is missing"):
-            self.manager("native").load()
-
-    def test_pytorch_and_cpu_do_not_touch_the_native_engine(self):
-        with mock.patch.object(native_pin, "problems") as problems:
-            for choice, cuda in (("pytorch", True), ("auto", False)):
-                with self.assertRaises(ModelLoadFailed):
-                    self.manager(choice).load(use_cuda=cuda)
-            problems.assert_not_called()
+            self.manager(["x.dll is missing"]).load()
+        with self.assertRaisesRegex(CudaUnavailable, "No NVIDIA GPU"):
+            self.manager(gpu="").load()
 
 
 class TestGenerationManager(_Base):
@@ -259,6 +231,17 @@ class TestInstaller(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "SHA-256"):
                 native_pin.install(self.root, [self.src])
         self.assertFalse(native_pin.is_installed(self.root))
+
+    def test_a_failed_model_download_keeps_the_finished_engine(self):
+        with mock.patch.object(native_pin, "MODEL_SHA256", "0" * 64):
+            with self.assertRaises(RuntimeError):
+                native_pin.install(self.root, [self.src])
+        self.assertEqual(native_pin.problems(self.root),
+                         [native_pin.MODEL_FILE + " is missing"])
+        self.assertEqual(native_pin.bytes_needed(self.root), 5)
+        os.remove(os.path.join(self.src, "lib.zip"))    # not needed again
+        native_pin.install(self.root, [self.src])
+        self.assertEqual(native_pin.problems(self.root), [])
 
 
 if __name__ == "__main__":

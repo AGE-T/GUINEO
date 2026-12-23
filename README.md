@@ -34,13 +34,8 @@ Generate Long path and the Batch workflow are unchanged.
 - **Scene voice icon.** Each Scene row in the sidebar shows whether
   every block has a voice (Character voices count); the tooltip names
   what is missing.
-- **CPU mode is never silent.** If the model runs on the CPU, a red
-  *CPU MODE* strip appears in the status bar (generation is 15–40×
-  slower there).
-- **GPU detection fixed.** `bootstrap.py` reads the new nvidia-smi
-  header of recent NVIDIA drivers and selects CUDA 13 PyTorch wheels
-  (cu132 / cu130); before, such machines got the CPU build. Older GPUs
-  (compute capability below 7.5) stay on CUDA 12 wheels.
+- **Native speech engine only.** Generation runs in audio.cpp (C++);
+  PyTorch is no longer installed or used. An NVIDIA GPU is required.
 - **Sampling defaults and limits.** Defaults follow the model's
   recommended range (temperature 1.0, top-p 0.95, top-k 80, max new
   tokens 2048); the controls are limited to what is useful (temperature
@@ -119,7 +114,8 @@ first run and works offline afterwards.
 ## Installation
 
 **Requirements:** Windows 10/11 (64-bit), Python 3.11 (exactly this
-version), an NVIDIA GPU with CUDA support, about 12 GB of free disk space,
+version), an NVIDIA GPU (GTX 16xx, RTX 20xx or newer)
+with driver 580 or newer, about 12 GB of free disk space,
 and an internet connection for the first run.
 
 1. Download the latest release ZIP (`GUINEO_P3.49_current.zip` and its
@@ -138,8 +134,8 @@ and an internet connection for the first run.
 The first run performs the entire setup automatically:
 
 - it creates a private virtual environment (`venv\`),
-- installs PyTorch, Transformers, PySide6 and the remaining dependencies,
-- downloads the Higgs TTS 3 model (~9 GB, one-time), and
+- installs PySide6 and the few other Python packages,
+- downloads the speech engine and the Higgs TTS 3 model (9.3 GB, one-time), and
 - starts the GUINEO window.
 
 **The first download takes time** (10–60 minutes depending on your
@@ -147,11 +143,6 @@ connection) but is **resumable** — if it is interrupted, simply run
 `launch.bat` again. Every subsequent start is fast and needs no internet:
 while nothing has changed, the package checks are skipped. `launch.bat --full`
 runs them all again.
-
-**Optional, much faster generation (NVIDIA):** close GUINEO and run
-`install_native_engine.bat`. It downloads the native C++ engine and its model
-file (9.3 GB more). On an RTX 5070 it was 6–7 times faster than PyTorch. The
-engine is chosen in *Settings → Performance → Speech Engine*.
 
 If `launch.bat` reports that Python was not found, install version 3.11
 from the link above and make sure “Add Python to PATH” is ticked.
@@ -193,7 +184,7 @@ folders). From then on, use `update.bat`.
 
 | Level | Requirement |
 |---|---|
-| **Minimum** | Windows 10/11 64-bit, Python 3.11, a CUDA-capable NVIDIA GPU, ~12 GB free disk space. A CPU-only fallback exists, but generation is impractically slow there. |
+| **Minimum** | Windows 10/11 64-bit, Python 3.11, an NVIDIA GPU of the GTX 16xx / RTX 20xx generation or newer with driver 580+, ~12 GB free disk space. Without such a GPU the app starts, but cannot generate speech. |
 | **Recommended** | A modern NVIDIA RTX GPU with ~10 GB of free VRAM (the model uses roughly 10 GB of VRAM at bfloat16 precision). Development and testing were done on a GeForce RTX 5070. |
 | **Large / long generation** | Long texts are split into many short parts, so the VRAM requirement **does not grow** with text length — the practical limits are time and disk space. The status bar and History show the measured real-time factor (RTF). |
 
@@ -203,7 +194,7 @@ folders). From then on, use `update.bat`.
 A complete round trip in five minutes:
 
 1. **Launch** `GUINEO.exe`. On first start the application offers to load
-   the model (about 10–30 seconds, ~10 GB of VRAM). If you skip it, it
+   the model (about 10 seconds, ~10 GB of VRAM). If you skip it, it
    loads automatically when you press **Generate**.
 2. **Type something** in the editor (a short Hungarian sample text is
    pre-loaded on the very first run).
@@ -611,16 +602,14 @@ be restored and audio played or exported. Entries can be deleted
 <a id="the-model-en"></a>
 ## The model
 
-- **Model**: Higgs TTS 3 (Higgs Audio V3) by Boson AI. GUINEO loads the
-  community Transformers port
-  `multimodalart/higgs-audio-v3-tts-4b-transformers` (the original:
-  `bosonai/higgs-tts-3-4b`).
+- **Model**: Higgs TTS 3 (Higgs Audio V3) by Boson AI. It runs in the
+  C++ engine [audio.cpp](https://github.com/0xShug0/audio.cpp), in a separate
+  process, from a 16-bit GGUF file (the original: `bosonai/higgs-tts-3-4b`).
 - **Loading**: at startup the application offers to load it (“Load the
   model now?…”); otherwise Generate loads it automatically. While loading,
   a dialog with the **GUINEO animation** runs (phase messages and an
   elapsed timer) and can be cancelled.
-- **Precision**: bfloat16 (recommended) / float16 (experimental) /
-  float32 — set in Settings; takes effect after the model reloads.
+- **Precision**: bfloat16, the precision of the published model.
 - **Languages**: 102 languages — 85 at production quality (Tier 1,
   including **Hungarian**) and 17 usable (Tier 2). The full list: Help →
   Supported Languages.
@@ -675,11 +664,11 @@ containment-checked.
 | Voice profiles | `voices\` | ✅ |
 | Generated audio | `outputs\` | ✅ |
 | Presets | `presets\` | ✅ |
-| Model weights (~9 GB) | `models\higgs-audio-v3\` | ✅ (never re-downloaded) |
+| Model file (8.5 GB) | `models\higgs-audio-v3-native\` | ✅ (never re-downloaded) |
 | Logs | `logs\` | ✅ |
 
 After a restart everything above returns; the model must be loaded into
-VRAM again (about 10–30 s). The `update.bat` update path always preserves
+VRAM again (about 10 s). The `update.bat` update path always preserves
 these folders.
 
 <a id="keyboard-shortcuts"></a>
@@ -727,9 +716,7 @@ Help → Settings:
 
 - **General**: auto-play after generation, output normalisation, output
   format, randomised silence when concatenating.
-- **Performance**: model precision (bfloat16 / float16 / float32) —
-  affects memory use and speed; takes effect the next time the model
-  loads.
+- **Performance**: shows the installed speech engine.
 - **Application Theme**: theme selection.
 
 <a id="version-info"></a>
@@ -738,8 +725,7 @@ Help → Settings:
 GUINEO is a development build: the version is `v1.0.0` and the **build
 number increments on every launch** (`settings\build.json`), shown in the
 status bar and the Help → About dialog. About also displays the full
-environment (Python, PyTorch, Transformers, Qt, CUDA, GPU, model,
-precision) and offers a **Copy Debug Info** button.
+environment (Python, Qt, GPU, model, speech engine) and offers a **Copy Debug Info** button.
 
 The current development phase is **P3.49** (Scene chain, GPU detection)
 — see [Release history](#release-history).
@@ -815,7 +801,7 @@ and attribution: [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 | **A generated file is missing** | The History entry shows the path (`outputs\…`). If the file was deleted manually, the scene output becomes MISSING — regenerate the part, or choose another version/output. |
 | **STALE scene output** | Not an error: the combined output no longer reflects the current composition. Remedies: **Combine Scene** (a fresh snapshot) or **Choose Output** (a deliberate selection, confirmed with “Use Anyway”). |
 | **Generation anomaly (⚠)** | The file was kept and merely flagged. Listen to it; if it is wrong, regenerate the row — a new version is created and the old one is kept. |
-| **GPU / CUDA issues** | Install the latest NVIDIA driver. The model uses ~10 GB of VRAM — close other VRAM-heavy applications. Without CUDA the app falls back to the CPU (slow). The status bar shows the CUDA state. |
+| **GPU / CUDA issues** | Install the latest NVIDIA driver. The model uses ~10 GB of VRAM — close other VRAM-heavy applications. Speech generation needs an NVIDIA GPU (GTX 16xx / RTX 20xx or newer, driver 580+). The status bar shows the CUDA state. |
 | **OpenGL / display issues** | The animated background falls back automatically through GPU → static CPU → plain dark; the application remains usable. Updating the graphics driver usually helps. |
 | **Fullscreen** | Enter with `F11`; leave with `F11` or `Esc`. |
 | **No sound / playback silent** | Playback uses the system audio device; check the Windows volume and the default device. If the playback library is unavailable, GUINEO still writes the files — it simply cannot play them. |
@@ -843,8 +829,8 @@ model download:
 QT_QPA_PLATFORM=offscreen python -m pytest tests/ -q
 ```
 
-Dependencies: PySide6, NumPy, SoundFile, sounddevice (`torch` is stubbed by
-the house test pattern). On headless Linux, the EGL/GL runtime libraries
+Dependencies: PySide6, NumPy, SoundFile, sounddevice (the speech engine is
+faked, no GPU is needed). On headless Linux, the EGL/GL runtime libraries
 must be present for the Qt import.
 
 **Verification scripts** (`tools/`): `verify_compile.py`,

@@ -1,6 +1,6 @@
 # Native engine: faster generation, any GPU, less Python
 
-Status (2026-12-23): N0 trial done, the user chose **CUDA 16-bit**; **N1/N2 built** (section 11). **N4 built** (section 12). N3 batching and N5 are open.
+Status (2026-12-23): N0 trial done, the user chose **CUDA 16-bit**; **N1/N2 built** (section 11). **N4 built** (section 12), **N5 built: PyTorch is gone** (section 13). N3 batching is open.
 Questions: how do we move everything but the UI to native code, as in DENOISER, and how do we make
 generation faster and more parallel?
 
@@ -270,3 +270,24 @@ Comparison on 12 real recordings (280 s, EQ + gain + limiter): largest sample di
 bit-identical. The -18 LUFS / RMS normalization of Combine is not part of this and was not touched.
 
 What is left in a long chapter is mostly the filters and reading and writing the temporary files.
+
+## 13. What was built (N5, 2026-12-23): no PyTorch
+
+The user decided against keeping PyTorch, also as a fallback. Removed: the PyTorch path in ModelManager and
+GenerationManager, the engine and precision settings, the CPU mode warning, `engine/model_pin.py`, the PyTorch /
+Transformers / Hugging Face steps of `bootstrap.py` (1,390 -> 500 lines) and the separate native installer.
+
+- `bootstrap.py` is one process now (standard library only). It installs five packages (PyYAML used to come with
+  Transformers, so it is listed now) and calls
+  `native_pin.install()`: interrupted downloads continue, five attempts, disk space checked first, SHA-256 at the end.
+  The model URL is pinned to a commit. It warns about a missing or too old GPU / driver (compute capability 7.5,
+  driver 580) but still starts the app.
+- `ModelManager.load()` has one engine. No GPU: `CudaUnavailable`; not installed or cannot start: `ModelLoadFailed`.
+- The tests block `torch`, `torchaudio` and `transformers`; one test checks that no file imports them.
+
+Checked in an empty folder with a new virtual environment (751 MB instead of ~4 GB): full bootstrap, the end of the
+model file downloaded and verified, model load 10 s, a take without and one with a cloned voice, main window opened.
+The two engine archives were not downloaded again in this test, only their addresses and sizes were checked.
+
+Lost: generation without an NVIDIA GPU, and repeating old PyTorch takes from their seed. Updating leaves the old
+packages in `venv` and `models/higgs-audio-v3`, `models/higgs-audio-v2-tokenizer` on the disk; they can be deleted.
