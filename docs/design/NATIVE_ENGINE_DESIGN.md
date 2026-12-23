@@ -1,6 +1,6 @@
 # Native engine: faster generation, any GPU, less Python
 
-Status (2026-12-23): N0 trial done, the user chose **CUDA 16-bit**; **N1/N2 built** (section 11). N3 batching, N4 DSP and N5 are open.
+Status (2026-12-23): N0 trial done, the user chose **CUDA 16-bit**; **N1/N2 built** (section 11). **N4 built** (section 12). N3 batching and N5 are open.
 Questions: how do we move everything but the UI to native code, as in DENOISER, and how do we make
 generation faster and more parallel?
 
@@ -249,3 +249,24 @@ Both engines shorten texts far above 30 s (849 characters gave 23-42 s native, 2
 
 Open points: Vulkan is not packaged; the codec in the GGUF is 16-bit while the PyTorch path uses the 32-bit one,
 audible difference not measured.
+
+## 12. What was built (N4, 2026-12-23)
+
+`engine/guineo_dsp.dll` (C, source and build script in `tools/dsp`, static runtime, no other dependency) and its
+ctypes wrapper `engine/dsp_native.py`. The NumPy code stays in place: it is the reference in the tests and runs when
+the DLL is missing or `GUINEO_DSP=numpy` is set.
+
+In C: K-weighting and EQ (recursive filter), window energies, streaming meter sums, 4x true peak, true-peak limiter,
+safety limiter, linear resampler, frame peaks, ducking, adding music with fades. AVX2 is used for the true peak when
+the CPU has it; plain C otherwise. Decoding was already native (libsndfile), MP3 is FFmpeg's.
+
+| Stereo chapter with music, EQ, limiter | NumPy | C |
+|---|---:|---:|
+| 5 min (in memory) | 12.5 s | 2.4 s |
+| 20 min (in chunks, on disk) | 60 s | 10.4 s |
+
+Comparison on 12 real recordings (280 s, EQ + gain + limiter): largest sample difference -113 dBFS, meters equal to
+0.00001 dB/LU, 99.3 % of the 16-bit samples identical, the rest one step apart. Resampling and ducking are
+bit-identical. The -18 LUFS / RMS normalization of Combine is not part of this and was not touched.
+
+What is left in a long chapter is mostly the filters and reading and writing the temporary files.

@@ -240,6 +240,10 @@ def frame_amplitude(samples, sr: int, frame_s: float = FRAME_S):
     k = len(samples) // n
     if k == 0:
         return np.zeros(0, dtype=np.float32)
+    from engine import dsp_native
+    out = dsp_native.frame_peaks(samples, k, n)
+    if out is not None:
+        return out
     a = np.abs(np.asarray(samples[:k * n], dtype=np.float32)).reshape(k, n)
     return a.max(axis=1)
 
@@ -290,6 +294,10 @@ def duck_gain_db(activity, depth_db: float = -12.0,
         if depth else 0.0
     up = abs(depth) / max(1.0, release_ms / 1000.0 / frame_s) \
         if depth else 0.0
+    from engine import dsp_native
+    native = dsp_native.duck(activity, depth, down, up)
+    if native is not None:
+        return native
     g = 0.0
     for i in range(n):
         target = depth if activity[i] else 0.0
@@ -320,6 +328,11 @@ def _resample(x, sr_in: int, sr_out: int):
     import numpy as np
     if sr_in == sr_out or not len(x):
         return np.asarray(x, dtype=np.float32)
+    from engine import dsp_native
+    y = dsp_native.resample(x, sr_in / float(sr_out),
+                            int(round(len(x) * sr_out / float(sr_in))))
+    if y is not None:
+        return y
     if np.ndim(x) == 2:
         return np.stack([_resample(x[:, c], sr_in, sr_out)
                          for c in range(x.shape[1])], axis=1)
@@ -446,6 +459,11 @@ def safety_limit(x, sr: int, ceiling: float = LIMIT_CEILING,
     if not len(x) or float(np.max(np.abs(x))) <= ceiling:
         return x, False
     blk = max(1, sr // 1000)
+    rel = 1.0 / max(1.0, release_s * 1000.0)
+    from engine import dsp_native
+    done = dsp_native.safety_limit(x, blk, ceiling, rel)
+    if done is not None:
+        return done
     nb = -(-len(x) // blk)
     pad = np.zeros(nb * blk, dtype=np.float32)
     # Stereo: linked — one gain from the louder channel.
@@ -455,7 +473,6 @@ def safety_limit(x, sr: int, ceiling: float = LIMIT_CEILING,
     need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-9))
     need = np.minimum(need, np.concatenate([need[1:], [1.0]]))  # look-ahead
     need = np.minimum(need, np.concatenate([[1.0], need[:-1]]))
-    rel = 1.0 / max(1.0, release_s * 1000.0)
     from engine.loudness import release_ramp
     g = release_ramp(need.copy(), rel)     # release ramp (per block)
     centers = (np.arange(nb) + 0.5) * blk
@@ -486,6 +503,7 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
     when the master chain follows). Returns (samples, report) — report:
     {"limiter": bool, "clips": n, "speech_over": bool}."""
     import numpy as np
+    from engine import dsp_native
     dur_s = max(0.0, min(dur_s, speech_s - start_s))
     n = int(round(dur_s * out_sr))
     stereo = channels == 2
@@ -526,10 +544,7 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
                                duck["release_ms"])[lead_frames:]
         else:
             gdb = np.zeros(0, dtype=np.float32)
-        frame_t = np.arange(len(gdb)) * FRAME_S
-        t_out = np.arange(n) / float(out_sr)
-        duck_lin = (10 ** (np.interp(t_out, frame_t, gdb) / 20.0)
-                    if len(gdb) else np.ones(n, dtype=np.float32))
+        duck_lin = None
         base = 10 ** (float((track or {}).get("gain_db",
                                               DEFAULT_MUSIC_GAIN_DB)) / 20.0)
         for c in clips:
@@ -538,14 +553,26 @@ def render_chapter(speech_path: Optional[str], speech_s: float,
             if b <= a:
                 continue
             seg = _clip_audio(c, app_root, a - c0, b - a, out_sr, channels)
+            gain = base * 10 ** (float(c.get("gain_db", 0.0)) / 20.0)
+            i0 = int(round((a - start_s) * out_sr))
+            report["clips"] += 1
+            if dsp_native.add_music(
+                    out, seg, float(out_sr), a - c0,
+                    float(c.get("length_s", 0.0)),
+                    float(c.get("fade_in_s", 0.0)),
+                    float(c.get("fade_out_s", 0.0)), gain, gdb, FRAME_S, i0):
+                continue
+            if duck_lin is None:
+                duck_lin = (10 ** (np.interp(
+                    np.arange(n) / float(out_sr),
+                    np.arange(len(gdb)) * FRAME_S, gdb) / 20.0)
+                    if len(gdb) else np.ones(n, dtype=np.float32))
             env = _fade_envelope(c, a - c0, len(seg), out_sr)
             seg *= env[:, None] if stereo else env
-            seg *= base * 10 ** (float(c.get("gain_db", 0.0)) / 20.0)
-            i0 = int(round((a - start_s) * out_sr))
+            seg *= gain
             i1 = min(n, i0 + len(seg))
             dl = duck_lin[i0:i1]
             out[i0:i1] += seg[:i1 - i0] * (dl[:, None] if stereo else dl)
-            report["clips"] += 1
     acted = False
     if limit:
         out, acted = safety_limit(out, out_sr)

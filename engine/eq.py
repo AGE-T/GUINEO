@@ -269,9 +269,10 @@ def apply_eq(x: np.ndarray, sr: int, eq: Dict[str, Any],
              context: Optional[np.ndarray] = None) -> np.ndarray:
     """``x`` through the EQ (float32). ``context`` = the samples just
     before ``x`` (chunked processing keeps the filter continuous)."""
+    from engine import dsp_native
     from engine.loudness import _sps
-    if _sps is not None:
-        # 2026-12-18: the biquads run recursively (scipy) — the context
+    if dsp_native.lib is not None or _sps is not None:
+        # 2026-12-18: the biquads run recursively (C, or scipy) — context
         # (≤ 1 s before x) settles the filters as in one long pass.
         bands = active_bands(eq)
         if not bands:
@@ -281,7 +282,13 @@ def apply_eq(x: np.ndarray, sr: int, eq: Dict[str, Any],
         xs = np.asarray(x, dtype=np.float64)
         pre = np.zeros((0,) + xs.shape[1:]) if context is None else \
             np.asarray(context, dtype=np.float64)
-        y = _sps.sosfilt(sos, np.concatenate([pre, xs]), axis=0)
+        joined = np.concatenate([pre, xs])
+        y = dsp_native.sosfilt(sos, joined, skip=len(pre), dtype=np.float32)
+        if y is not None:
+            return y
+        if _sps is None:                     # empty input
+            return xs.astype(np.float32)
+        y = _sps.sosfilt(sos, joined, axis=0)
         return y[len(pre):].astype(np.float32)
     ir = eq_ir(eq, sr)
     if ir is None:

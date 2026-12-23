@@ -6299,3 +6299,22 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   a driver adja (nvml.dll). PyTorch motorral a sorrend a régi.
 - Teljes ellenőrzés kézzel: launch.bat --full
 - Tesztek: tests/test_fast_start.py (9), a kapcsolódó fájlok, 5 verify.
+
+2026-12-23 — Natív hangfeldolgozás (C)
+- engine/guineo_dsp.dll: hangerőmérés, EQ, true-peak limiter, biztonsági
+  limiter, átmintavételezés, zene halkítása és bekeverése.
+- Sztereó fejezet zenével, EQ-val, limiterrel: 5 perc 12,5 -> 2,4 mp,
+  20 perc 60 -> 10,4 mp.
+- Ugyanazok a képletek: 12 valódi felvételen a legnagyobb eltérés -113 dBFS.
+  A Combine -18 LUFS / RMS normalizálása nem változott.
+- A NumPy-kód megmaradt tartaléknak és összehasonlításnak
+  (kikapcsolás: GUINEO_DSP=numpy).
+- Forrás: tools/dsp/ (Visual Studio 2022). Módosítás után:
+  venv\Scripts\python.exe tools\dsp\build.py
+- Tesztek: tests/test_dsp_native.py (13), a kapcsolódó fájlok mindkét
+  móddal, 5 verify.
+
+2026-12-23 — History: a Scene lista a kiválasztott projekthez tartozik
+- Hiba javítva: a Scene szűrő minden projekt jeleneteit mutatta.
+- Hiba javítva: bejegyzés törlése után a szűrőlisták megduplázódtak.
+- Tesztek: tests/test_history_filters.py (4).

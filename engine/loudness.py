@@ -1,11 +1,14 @@
 """Loudness and peak measurement (ITU-R BS.1770-4 / EBU R128) and a
-true-peak limiter — pure numpy (MIX_AND_MASTER_DESIGN.md §4, §4.1, §5;
+true-peak limiter (MIX_AND_MASTER_DESIGN.md §4, §4.1, §5;
 Mix & Master T3).
 
 No scipy in the app: the K-weighting IIR (the two libebur128 biquads,
 designed for any sample rate) is applied as its impulse response,
 truncated where it has decayed below −150 dB, with FFT overlap-add —
 the same result as the recursive filter to well under 0.01 LU.
+
+2026-12-23: the heavy loops run in C (``engine/dsp_native.py``); the numpy
+code below is the reference and runs when the library is missing.
 
 Mono (1-D) or stereo ((samples, channels)) input: the channel energies
 add up for loudness (BS.1770, weight 1.0 for L/R), peaks are the
@@ -17,6 +20,8 @@ import math
 from typing import Dict, List, Optional
 
 import numpy as np
+
+from engine import dsp_native
 
 try:  # 2026-12-18: recursive filters when scipy is there (much faster)
     from scipy import signal as _sps
@@ -115,6 +120,9 @@ def k_sos(sr: int) -> np.ndarray:
 
 def k_weight(x: np.ndarray, sr: int) -> np.ndarray:
     """K-weighted signal; a (n, channels) input is filtered per channel."""
+    y = dsp_native.sosfilt(k_sos(sr), x)
+    if y is not None:
+        return y
     if _sps is not None:
         return _sps.sosfilt(k_sos(sr), np.asarray(x, dtype=np.float64),
                             axis=0)
@@ -140,6 +148,9 @@ def _block_powers(kw: np.ndarray, sr: int, win_s: float, step_s: float
     win, step = int(round(win_s * sr)), int(round(step_s * sr))
     if len(kw) < win:
         return np.zeros(0)
+    z = dsp_native.block_powers(kw, win, step)
+    if z is not None:
+        return z
     # BS.1770: the channel energies add up (weight 1.0 for L and R).
     e = np.sum(kw * kw, axis=1) if kw.ndim == 2 else kw * kw
     c = np.concatenate([[0.0], np.cumsum(e)])
@@ -266,6 +277,9 @@ def true_peak_db(x: np.ndarray, blk: int = 4096) -> float:
     if not len(x):
         return NEG_INF
     x = np.asarray(x)
+    peak = dsp_native.true_peak(x, _tp_filter(), blk, ISP_MARGIN)
+    if peak is not None:
+        return to_db(peak)
     if x.ndim == 2:
         return max(true_peak_db(x[:, c], blk) for c in range(x.shape[1]))
     nb = -(-len(x) // blk)
@@ -299,9 +313,12 @@ def noise_floor_db(x: np.ndarray, sr: int, win_s: float = 0.5) -> float:
     win = int(sr * win_s)
     if len(x) < win:
         return rms_db(x)
-    c = np.concatenate([[0.0], np.cumsum(_power(x))])
-    starts = np.arange(0, len(x) - win + 1, max(1, win // 5))
-    ms = (c[starts + win] - c[starts]) / win
+    step = max(1, win // 5)
+    ms = dsp_native.block_powers(x, win, step, mean=True)
+    if ms is None:
+        c = np.concatenate([[0.0], np.cumsum(_power(x))])
+        starts = np.arange(0, len(x) - win + 1, step)
+        ms = (c[starts + win] - c[starts]) / win
     return to_db(float(np.sqrt(ms.min())))
 
 
@@ -347,6 +364,13 @@ def _limit_pass(x: np.ndarray, sr: int, ceiling_db: float,
         return x, 0.0
     ceiling = 10 ** (ceiling_db / 20.0)
     blk = max(1, sr // 1000)
+    la = max(1, int(round(lookahead_s * 1000)))
+    rel = 1.0 / max(1.0, release_s * 1000.0)
+    done = dsp_native.limit_pass(x, blk, ceiling, la, rel, _tp_filter(),
+                                 ISP_MARGIN)
+    if done is not None:
+        y, low = done
+        return y, float(-to_db(low)) if low < 1.0 else 0.0
     nb = -(-len(x) // blk)
     # Stereo: one gain for both channels (linked — the image never
     # moves), driven by the louder channel.
@@ -360,12 +384,10 @@ def _limit_pass(x: np.ndarray, sr: int, ceiling_db: float,
     if peak is None or float(peak.max()) <= ceiling:
         return x, 0.0
     need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-12))
-    la = max(1, int(round(lookahead_s * 1000)))
     g = need.copy()
     for k in range(1, la + 1):             # look-ahead (and one block back)
         g[:-k] = np.minimum(g[:-k], need[k:])
     g[1:] = np.minimum(g[1:], need[:-1])
-    rel = 1.0 / max(1.0, release_s * 1000.0)
     g = release_ramp(g, rel)
     centers = (np.arange(nb) + 0.5) * blk
     gs = np.interp(np.arange(len(x)), centers, g).astype(np.float32)
@@ -445,6 +467,9 @@ class StreamMeter:
         if not len(x):
             return
         ch = x.shape[1]
+        if dsp_native.lib is not None:
+            self._add_native(x, ch)
+            return
         if self._ctx is None:
             self._ctx = np.zeros((0, ch))
             self._tp_tail = np.zeros((0, ch))
@@ -482,6 +507,24 @@ class StreamMeter:
                 xs[:full].reshape(-1, self.step), axis=1).tolist())
         self._kw_rest = ke[full:]
         self._x_rest = xs[full:]
+
+    def _add_native(self, x: np.ndarray, ch: int) -> None:
+        if self._tp_tail is None:
+            self._tp_tail = np.zeros((0, ch))
+            self._state = np.zeros((2, ch, 2))   # K filter
+            self._rest = np.zeros(3)             # sums of an open 100 ms step
+            self._totals = np.zeros(2)           # power, sample peak
+        kw = dsp_native.sosfilt(k_sos(self.sr), x, self._state)
+        ks, ps = dsp_native.step_sums(kw, x, self.step, self._rest,
+                                      self._totals)
+        self._kw_sums.extend(ks.tolist())
+        self._x_sums.extend(ps.tolist())
+        self.n += len(x)
+        self._sq, self._peak = self._totals.tolist()
+        if self._want_tp:
+            self._tp = max(self._tp, true_peak_db(
+                np.concatenate([self._tp_tail, x])))
+        self._tp_tail = x[-64:]
 
     def _windows(self, sums: np.ndarray, k: int) -> np.ndarray:
         if len(sums) < k:
