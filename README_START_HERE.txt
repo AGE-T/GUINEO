@@ -91,8 +91,10 @@ KEYBOARD SHORTCUTS:
   Ctrl+O              Open Project
   Ctrl+S              Save Project
   Ctrl+Shift+E        Export Project
+  Ctrl+Shift+G        Generate All Scenes
+  Ctrl+Shift+M        Mix & Master
   Ctrl+Shift+A        Assemble Scenes
-  Ctrl+L              Voice Library
+  Ctrl+L              Voice Profiles
   Ctrl+H              History
   F11                 Fullscreen
   Ctrl+Q              Exit

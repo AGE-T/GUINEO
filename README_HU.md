@@ -72,33 +72,38 @@ táblázat összefoglalja a közeli fázisokat.
 6. [Első lépések — gyors útmutató](#első-lépések)
 7. [A munkaterület áttekintése](#a-munkaterület-áttekintése)
 8. [Projektek](#projektek)
-9. [Jelenetek (Scenes)](#jelenetek)
-10. [Szereplők (Characters)](#szereplők)
-11. [Hangprofilok (Voice Profiles)](#hangprofilok)
-12. [Narrációs blokkok és szerkesztőmódok](#narrációs-blokkok)
-13. [Vezérlőpult](#vezérlőpult)
-14. [Hanggenerálás](#hanggenerálás)
-15. [Hosszú generálás (Long Generation)](#hosszú-generálás)
-16. [Batch Generation — két munkafolyamat, egy rendszer](#batch-generation)
-17. [Verziók és a jelenet hangkompozíciója](#hangkompozíció)
-18. [STALE — az elavult kimenet](#stale)
-19. [Projekt összerakás (Project Assembly)](#projekt-összerakás)
-20. [Exportálás](#exportálás)
-21. [Előzmények (History)](#előzmények)
-22. [Recents és Context Lists](#recents)
-23. [Témák, teljes képernyő, hangerő](#témák)
-24. [A modell és a nyelvek](#a-modell)
-25. [Anomáliadetektálás hosszú generálásnál](#anomáliadetektálás)
-26. [Hibakezelés és útvonalbiztonság](#hibakezelés)
-27. [Adatmegőrzés — mi marad meg újraindítás után?](#adatmegőrzés)
-28. [Billentyűparancsok](#billentyűparancsok)
-29. [Menük](#menük)
-30. [Beállítások (Settings)](#beállítások)
-31. [Verzió- és build-információ](#verzió-információ)
-32. [Kiadástörténet](#kiadasok)
-33. [Higgs TTS 3 licencelés](#higgs-licenc-hu)
-34. [Hibaelhárítás](#hibaelhárítás)
-35. [Fejlesztőknek — tároló és tesztek](#fejlesztoknek)
+9. [Könyv importálása](#konyvimport)
+10. [Jelenetek (Scenes)](#jelenetek)
+11. [Szereplők (Characters)](#szereplők)
+12. [Hangprofilok (Voice Profiles)](#hangprofilok)
+13. [Narrációs blokkok és szerkesztőmódok](#narrációs-blokkok)
+14. [Vezérlőpult](#vezérlőpult)
+15. [Projektbeállító (Project Setup)](#projekt-beallitas)
+16. [Kiejtés és szövegellenőrzés](#kiejtes)
+17. [Hanggenerálás](#hanggenerálás)
+18. [Hosszú generálás (Long Generation)](#hosszú-generálás)
+19. [Generate All Scenes — az egész projekt](#osszes-jelenet)
+20. [Batch Generation — két munkafolyamat, egy rendszer](#batch-generation)
+21. [Verziók és a jelenet hangkompozíciója](#hangkompozíció)
+22. [STALE — az elavult kimenet](#stale)
+23. [Projekt összerakás (Project Assembly)](#projekt-összerakás)
+24. [Mix & Master — zene, masterelés, hangoskönyv-export](#mix-es-master)
+25. [Exportálás](#exportálás)
+26. [Előzmények (History)](#előzmények)
+27. [Recents és Context Lists](#recents)
+28. [Témák, teljes képernyő, hangerő](#témák)
+29. [A modell és a nyelvek](#a-modell)
+30. [Anomáliadetektálás hosszú generálásnál](#anomáliadetektálás)
+31. [Hibakezelés és útvonalbiztonság](#hibakezelés)
+32. [Adatmegőrzés — mi marad meg újraindítás után?](#adatmegőrzés)
+33. [Billentyűparancsok](#billentyűparancsok)
+34. [Menük](#menük)
+35. [Beállítások (Settings)](#beállítások)
+36. [Verzió- és build-információ](#verzió-információ)
+37. [Kiadástörténet](#kiadasok)
+38. [Higgs TTS 3 licencelés](#higgs-licenc-hu)
+39. [Hibaelhárítás](#hibaelhárítás)
+40. [Fejlesztőknek — tároló és tesztek](#fejlesztoknek)
 
 <a id="mi-a-guineo"></a>
 ## Mi a GUINEO?
@@ -116,7 +121,10 @@ amelyet a gépeden, NVIDIA GPU-n futtat. Az alkalmazás:
   generál le,
 - a jelenetek hangjait **verziózott, visszakövethető (provenance) rendszerben**
   kezeli,
-- és a kész jelenetekből **egyetben összerakott audiót** készít.
+- **egész könyveket importál** (`.md`, `.txt`, `.docx`, `.epub`), fejezetenként
+  egy jelenetbe,
+- és a kész anyagot zenével **megkeveri és mastereli**, majd M4B
+  hangoskönyvként, ACX-hez kész MP3-ként vagy egyetlen fájlként exportálja.
 
 Minden feldolgozás helyi: nincs felhő, nincs telemetria, a generált fájlok a
 te merevlemezeden maradnak. A modell súlyait (~9 GB) az első indításkor
@@ -215,7 +223,7 @@ adatmappát). Ettől kezdve az `update.bat`-ot használd.
 
 | Szint | Követelmény |
 |---|---|
-| **Minimum** | Windows 10/11 64 bites, Python 3.11, GTX 16xx / RTX 20xx generációs vagy újabb NVIDIA GPU 580+ driverrel, ~12 GB szabad lemezterület. Ilyen GPU nélkül az app elindul, de beszédet nem tud generálni. |
+| **Minimum** | Windows 10/11 64 bites, GTX 16xx / RTX 20xx generációs vagy újabb NVIDIA GPU 580+ driverrel, ~12 GB szabad lemezterület; Python 3.11 csak a ZIP-hez kell. Ilyen GPU nélkül az app elindul, de beszédet nem tud generálni. |
 | **Ajánlott** | Modern NVIDIA RTX GPU ~10 GB szabad VRAM-mal (a modell bfloat16 pontossággal kb. 10 GB VRAM-ot használ). A fejlesztés és tesztelés GeForce RTX 5070-es GPU-n történt. |
 | **Hosszú / nagy generálás** | A hosszú szövegek sok rövid részesre vannak darabolva, ezért a VRAM-igény **nem nő** a szöveg hosszával — a gyakorlati korlát az idő és a lemezterület. A státuszsor és az Előzmények valós idejű faktort (RTF) mutatnak. |
 
@@ -229,8 +237,8 @@ Egy teljes kört 5 percben:
    be, a **Generate** megnyomásakor automatikusan betöltődik.
 2. **Írj a szerkesztőbe** egy kis szöveget (első indításnál már van ott egy
    rövid magyar mintaszöveg).
-3. **Válassz hangot**: jobb oldali panel → **VOICE** fül → *Change Voice* →
-   válassz hangot, vagy importálj referenciát (lásd
+3. **Válassz hangot**: a jobb panel **VOICE** részében válassz a listából
+   vagy a *Browse…* gombbal, esetleg importálj referenciát (lásd
    [Hangprofilok](#hangprofilok)).
 4. Nyomj **Ctrl+Enter**-t (vagy kattints a narancssárga **GENERATE** gombra).
 5. A kész hang a lenti **hullámforma-lejátszón** jelenik meg — kattints vagy
@@ -240,19 +248,29 @@ A generált fájl az `outputs\` mappába kerül (24 000 Hz mono WAV). Minden
 generálás bekerül az **Előzményekbe** (Ctrl+H), ahonnan később visszahozható
 a teljes beállítás.
 
+**Egész könyvhöz:** [importáld a kéziratot](#konyvimport), válaszd ki a
+hangokat a [Projektbeállítóban](#projekt-beallitas), indítsd el a
+[Generate All Scenes](#osszes-jelenet) funkciót, majd fejezd be a
+[Mix & Masterben](#mix-es-master).
+
 <a id="a-munkaterület-áttekintése"></a>
 ## A munkaterület áttekintése
 
 - **Bal oldalsáv**: Projektek / Jelenetek / Előzmények / Szereplők navigáció,
   RECENTS (legutóbbiak) panel, kontextuslisták (ALL PROJECTS, ALL SCENES,
-  ALL CHARACTERS, ALL HISTORY), alul rögzített **Assemble Audio** gomb.
+  ALL CHARACTERS, ALL HISTORY), alul rögzített **Mix & Master** és
+  **Assemble Audio** gomb.
 - **Középen**: a szövegszerkesztő (Plain Text / Narration Blocks / Preview
-  módok) és alatta a hullámforma-lejátszó (transzport).
+  módok), felette a **Generate Long** és az **All Scenes** gomb, alatta a
+  hullámforma-lejátszó (transzport).
 - **Jobb panel**: hang, érzelem, stílus, prozódia, hangeffektek és
   generálási beállítások egy nézetben, alul a **GENERATE** gombbal.
 - **Felül**: bal sarokban a hivatalos **GUINEO logó** (fehér szójel),
   navigációs menük (File, Edit, View, Project, Help), undo/redo,
-  mentés, export és a GENERATE gomb.
+  mentés, export, Előzmények, Hangprofilok, Assemble Audio és a GENERATE
+  gomb.
+- **Oldalsó panelek**: a szélüknél fogva szélesíthetők, dupla kattintásra
+  visszaáll a szélességük.
 - **Alul**: státuszsor — modell állapota, CUDA/GPU, generálási állapot,
   kiadott hang, mért generálási idő (RTF) és a verzió.
 
@@ -265,6 +283,20 @@ hangok és előzmények együtt. `Ctrl+N` létrehoz újat, `Ctrl+O` nyit meg,
 automatikusan mentődnek a jelenetváltásnál és kilépéskor. A Projects
 legördülő menüből átnevezhetők és törölhetők, a bal oldalsávból pedig
 gyorsan válthatók. A **Recents** lista az utolsó 5 projektet őrzi.
+
+<a id="konyvimport"></a>
+### Könyv importálása
+
+A **File → Import Book…** a kéziratból jeleneteket készít, fejezetenként
+egyet. `.md`, `.txt`, `.docx` és `.epub` fájlt olvas.
+
+- Az előnézet még a létrehozás előtt megmutatja a fejezeteket: kihagyhatsz
+  belőlük, átnevezheted, összevonhatod vagy kettévághatod őket.
+- A tisztítás kiveszi az oldalszámokat, összefűzi az elválasztott és a
+  sorvégeken megtört sorokat, és rendbe teszi az idézőjeleket.
+- A **File → Re-import Book…** fejezetenként összeveti a megváltozott
+  kéziratot a projekttel (változatlan, módosult, ütközés, új, hiányzó). Te
+  döntöd el, mit vesz át. Jelenetet és hangot nem töröl, és visszavonható.
 
 <a id="jelenetek"></a>
 ## Jelenetek
@@ -395,6 +427,35 @@ promptba (pl. `<|emotion:fear|>`, `<|prosody:speed_slow|>`,
 `<|sfx:laughter|>Haha`). A mondat eleji tokenek egész mondatra, az inline
 tokenek a pontos pozícióra hatnak; az SFX-ekhez onomatopoetikon tartozik.
 
+<a id="projekt-beallitas"></a>
+## Projektbeállító
+
+A **Project → Project Setup…** (a jobb panel tetejéről is nyílik) hat
+lépésben állítja be az egész projektet: mit készítesz (hangoskönyv,
+hangjáték, podcast, novella), hangok, olvasási stílus, próbahallgatás,
+jelenetek és hangzás.
+
+![Projektbeállító](docs/screenshots/guineo-project-setup.png)
+
+- A **Copy from a scene** egy jelenet beállításait adja át a többinek.
+- Az *Apply* megnyomásáig semmi nem változik, az *Undo* pedig visszavonja.
+- A beállító soha nem indítja el a jelenetek generálását.
+
+<a id="kiejtes"></a>
+## Kiejtés és szövegellenőrzés
+
+A **Project → Pronunciation Dictionary…** ablakban megadhatod, hogyan
+olvassa fel a GUINEO az egyes szavakat: *szó* → *így olvasd*. A szöveged
+változatlan marad, csak az módosul, amit a modell megkap.
+
+- Három szint van, az első nyer: a projekt listája, a saját, minden
+  projektre érvényes listád, végül a beépített csomagok (rövidítések,
+  jelek, mértékegységek; ezek magyarul olvassák fel őket).
+- A szerkesztő aláhúzza, amit a modell várhatóan rosszul olvasna, például a
+  számokat és a rövidítéseket. A szöveg feletti **⚠** gomb a darabszámot
+  mutatja; jobb kattintással javíthatod vagy elfogadhatod a szót.
+- A változás a következő generálástól érvényes, a kész hang nem módosul.
+
 <a id="hanggenerálás"></a>
 ## Hanggenerálás
 
@@ -427,6 +488,22 @@ szövegekhez készült:
    PARTIAL / ERROR). A részekből a **Combine Scene** gombbal készíthetsz
    egybenhallgatós kimenetet (lásd [Hangkompozíció](#hangkompozíció)).
 
+<a id="osszes-jelenet"></a>
+## Generate All Scenes
+
+A szerkesztő feletti **All Scenes** gomb (vagy a `Ctrl+Shift+G`) az egész
+projektet legenerálja, jelenetről jelenetre, mindegyiket a saját
+beállításaival.
+
+![Generate All Scenes](docs/screenshots/guineo-generate-all-scenes.png)
+
+- A lista már indítás előtt mutatja a jelenetek állapotát, és azt, ha
+  hiányzik valami, például egy hang.
+- A **Continue where it stopped** (alapból bekapcsolva) kihagyja a már kész
+  részeket, így a leállított generálás később folytatható. Az a jelenet,
+  amelynek közben változott a szövege, teljes egészében újra elkészül.
+- A korábbi hangokat soha nem írja felül.
+
 <a id="batch-generation"></a>
 ## Batch Generation
 
@@ -436,7 +513,7 @@ ablak, egy kötegkezelő (BatchManager), egy generálóháttér —, amely **ké
 
 | | **Batch Generation — Scene mód** | **Batch Queue (kézi mód)** |
 |---|---|---|
-| **Belépés** | Generate Long (`Ctrl+Shift+Return`), vagy File → Load Dialogue Scene | Project → Batch Generation… (vagy klasszikus Tools menü) |
+| **Belépés** | Generate Long (`Ctrl+Shift+Return`), vagy File → Load Dialogue Scene | Project → Batch Generation… |
 | **Mire való** | Egy jelenet blokkjainak lefedése, verziókezelés, kombinálás | Tetszőleges, jelenetektől független hangfeladatok sorba állítása |
 | **Cím** | „Batch Generation — <Jelenet neve>" | „Batch Queue" |
 | **Táblázat** | 7 oszlop: sorszám, jelölőnégyzet, fájlnév, Generated (verziók), állapot, hossz, műveletek | 5 oszlop: sorszám, fájlnév, állapot, hossz, műveletek |
@@ -452,9 +529,7 @@ ablak, egy kötegkezelő (BatchManager), egy generálóháttér —, amely **ké
 - **Review Before Generating** (a hosszú generálás ablakában): a feladatok
   PENDING állapotban várnak, amíg rá nem nyomsz a generálásra.
 - **Pause**: a köteg nem vesz fel új feladatot, az éppen futó befejeződik.
-  (Az aktuális buildben nincs Resume gomb — a köteg lezárásához használd a
-  **Stop**-ot: a függőben lévő feladatok SKIPPED lesznek, és a Restart
-  visszaállítja őket PENDING-re.)
+  A folytatáshoz nyomd meg újra az indítógombot.
 - **Stop**: a várakozó feladatok azonnal SKIPPED, a futó feladat a következő
   biztonságos ponton megszakad; a már kiírt hang fájljai épen maradnak.
 - **Regen**: jelenet-módban megerősítés után **új verziós** fájlt készít
@@ -510,7 +585,7 @@ semmilyen hibát: a fájl épségben van, lejátszható és használható.
 Példa:
 
 ```
-Combined v01 tartalma:        A jelenet KURRENS kompozíciója:
+Combined v01 tartalma:        A jelenet AKTUÁLIS kompozíciója:
   B1 → v02                      B1 → v02
   B2 → v01                      B2 → v01
   B3 → v01                      B3 → v02   ← új verzió lett generálva
@@ -552,8 +627,47 @@ jelzett orvoslások: **Combine Scene Now** (kombinálás azonnal) vagy
 esetén az összerakás hibával leáll, és megnevezi a hiányzó jelenetet —
 semmi nem marad észrevétlenül kimaradva.
 
+<a id="mix-es-master"></a>
+## Mix & Master
+
+A **Mix & Master** (az oldalsáv alján, vagy `Ctrl+Shift+M`) a kész
+fejezetekből könyvet készít: zene, kiegyenlített hangok, végső hangerő és
+export, egyetlen idővonalon.
+
+![Mix & Master](docs/screenshots/guineo-mix-master.png)
+
+- **Előbb hallgasd meg.** Bekapcsolt *Mixed* mellett a lejátszásban már ott
+  a zene és a masterelés, render nélkül.
+- **Zene.** Egy fejezethez vagy mindegyikhez adhatod. Az *Auto-place*
+  elhelyezi, a beszéd alatt pedig lehalkul. A *Clear music* visszavonható.
+- **Master.** Presetekből választasz: *Loudness* (hangoskönyv/ACX, podcast,
+  YouTube/streaming), *Voice tone* (Natural, Warm, Clear, Bright, …) és
+  *Dynamics* (Even, Natural, Dramatic). A pontos értékek és az EQ-görbe a
+  *Fine-tune* alatt vannak, és saját presetet is menthetsz.
+- **Voices.** Azonos szintre hozza a különböző hangokat, és mindegyiket
+  külön is igazíthatod.
+- **Render all**: előre elkészíti az összes fejezetet, így az export gyors.
+  Leállítható, a kész fejezetek megmaradnak.
+- **Finished audio.** Ezen a fülön bármilyen kész hangfájlt masterelhetsz;
+  az eredmény új `…_Mastered_v01.wav` fájlba kerül, az eredeti nem változik.
+
+Az **Export…** készíti el a végleges fájlokat, monóban vagy sztereóban:
+
+| Formátum | Eredmény |
+|---|---|
+| **M4B audiobook** | Egy fájl fejezetjelekkel, címmel, szerzővel, narrátorral és borítóval |
+| **ACX (Audible)** | Fejezetenként egy MP3 az ACX előírásai szerint, fájlonkénti ellenőrzéssel |
+| **MP3 per chapter** | Számozott, címkézett MP3 fájlok |
+| **Single file** | Az egész könyv egyetlen WAV vagy MP3 fájlban |
+
+A WAV kivételével mindegyikhez kell az [FFmpeg](https://ffmpeg.org/) a
+PATH-on.
+
 <a id="exportálás"></a>
 ## Exportálás
+
+A kész könyvet a [Mix & Master](#mix-es-master) exportálja. Az alábbi kettő a
+nyers részeket, illetve magát a projektet másolja ki.
 
 **Batch Audio Export** (Batch Generation — Scene ablak, **Export Audio…**)
 — négy, pontosan definiált hatókör:
@@ -601,7 +715,8 @@ idők, GPU, figyelmeztetések, jelenet/szereplő/blokk kontextus és a
 kimenet elérési útja. A listában rákattintva egy bejegyzésre az kijelölődik
 (a Recent Audio lista frissül); az ALL HISTORY fejléc ikonja nyitja a
 részletes nézetet, ahonnan a beállítások visszatölthetők, a hang
-lejátszható és exportálható. A bejegyzések törölhetők (a fájl tartalmazza
+lejátszható és exportálható. A lista projektre és jelenetre szűrhető. A
+bejegyzések törölhetők (a fájl tartalmazza
 az útvonalat; a törlés a könyvtáron belüli útvonalakra korlátozódik).
 
 <a id="recents"></a>
@@ -704,13 +819,15 @@ mappákat mindig megőrzi.
 |---|---|
 | `Ctrl+Enter` | Hang generálása |
 | `Ctrl+Shift+Enter` | Hosszú generálás (Long Narration) |
+| `Ctrl+Shift+G` | Összes jelenet generálása (Generate All Scenes) |
+| `Ctrl+Shift+M` | Mix & Master |
 | `Esc` | Generálás leállítása / teljes képernyő elhagyása / keresősáv bezárása |
 | `Space` | Lejátszás / szünet (ha a szerkesztő nincs fókuszban) |
 | `Ctrl+N` / `Ctrl+Shift+N` | Új projekt / új jelenet |
 | `Ctrl+O` / `Ctrl+S` | Projekt megnyitása / mentése |
 | `Ctrl+Shift+E` | Projekt exportálása |
 | `Ctrl+Shift+A` | Jelenetek összerakása (Assembly) |
-| `Ctrl+L` | Hangkönyvtár |
+| `Ctrl+L` | Hangprofilok |
 | `Ctrl+H` | Előzmények |
 | `F11` | Teljes képernyő |
 | `Ctrl+Q` | Kilépés |
@@ -719,29 +836,36 @@ mappákat mindig megőrzi.
 ## Menük
 
 - **File**: New Project, New Scene, Open Project, Save Project, Export
-  Project…, Save / Load Dialogue Scene, Import / Export Voice, Import /
-  Export Preset, Exit
+  Project…, Import Book…, Re-import Book…, Save / Load Dialogue Scene,
+  Import / Export Voice Profile, Import / Export Preset, Exit
   *(Az összerakás nem menüelem: az oldalsáv alján rögzített **Assemble
   Audio** gomb vagy `Ctrl+Shift+A` nyitja — lásd
   [Projekt összerakás](#projekt-összerakás).)*
-- **Edit**: Generate, Generate Long Narration, Stop, Replay, Clear
+- **Edit**: Generate, Generate Long Narration, Generate All Scenes…, Stop,
+  Replay, Clear
 - **View**: Theme (öt téma), Reset Layout, Fullscreen, Show Prompt Blocks
-- **Project**: Batch Generation…, Voice Profiles, History, Preset
-  Manager…, Open Output Folder
+- **Project**: Generate All Scenes…, Mix & Master…, Project Setup…,
+  Pronunciation Dictionary…, Batch Generation…, Voice Profiles…, History,
+  Preset Manager…, Open Output Folder
 - **Help**: Documentation, Token Guide…, Supported Languages…, Copy Debug
   Information, Font Status…, About, ─, Settings, Benchmark
 
-A felső sáv jobb oldalán: undo/redo, mentés, export és a GENERATE gomb.
+A felső sáv jobb oldalán: undo/redo, mentés, export, Előzmények,
+Hangprofilok, Assemble Audio és a GENERATE gomb.
 
 <a id="beállítások"></a>
 ## Beállítások
 
 Help → Settings:
 
-- **General**: automatikus lejátszás generálás után, kimenet normalizálása,
-  kimeneti formátum, csend randomizálása összefűzésnél.
+- **General**: mi történjen induláskor.
+- **Generation**: az új jelenetek kezdőértékei, automatikus lejátszás,
+  normalizálás.
+- **Paths**: a kimeneti mappa.
+- **Audio**: kimeneti eszköz, lejátszási hangerő, a párbeszédsorok közti
+  csend.
 - **Performance**: a telepített beszédmotort mutatja.
-- **Application Theme**: témaválasztás.
+- **Appearance**: téma és panelszélesség.
 
 <a id="verzió-információ"></a>
 ## Verzió-információ
@@ -819,17 +943,17 @@ licencei és attribúció: [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 
 | Tünet | Teendő |
 |---|---|
-| **A modell nem található** / nincs letöltve | Futtasd a `launch.bat`-ot — a bootstrap felismeri és (folytathatóan) letölti a modellt. Részletek: `logs\bootstrap.log`. A modell helye: `models\higgs-audio-v3\`. |
-| **Hugging Face / letöltési hiba** | A GUINEO csak nyilvános modellt használ, hitelesítést (token) nem igényel. Tűzfal/proxy esetén ellenőrizd a HTTPS-kapcsolatot; a letöltés újrakezdhető ( `.incomplete` fájlok maradnak). |
-| **Hiányzó hangprofil** | Nyisd meg a Hangkönyvtárat (`Ctrl+L`), és ellenőrizd, hogy a profil létezik-e; a hivatkozott referencia WAV ténylegesen a `voices\` mappában van-e. Importáld újra (File → Import Voice). |
+| **A modell nem található** / nincs letöltve | Indítsd újra a GUINEO-t — felismeri és (folytathatóan) letölti a modellt. Részletek: `logs\bootstrap.log`. A modell helye: `models\higgs-audio-v3-native\`. |
+| **Letöltési hiba** | A GUINEO csak nyilvános modellt használ, hitelesítést (token) nem igényel. Tűzfal/proxy esetén ellenőrizd a HTTPS-kapcsolatot; indítsd újra a GUINEO-t, és a letöltés onnan folytatódik, ahol megállt. |
+| **Hiányzó hangprofil** | Nyisd meg a Hangprofilok ablakot (`Ctrl+L`), és ellenőrizd, hogy a profil létezik-e; a hivatkozott referencia WAV ténylegesen a `voices\` mappában van-e. Importáld újra (File → Import Voice Profile). |
 | **Hiányzik egy kimeneti fájl** | Az Előzmények bejegyzése mutatja az útvonalat (`outputs\…`). Kézzel törölt fájl esetén a jelenet kimenete MISSING lesz — generáld újra a részt, vagy válassz másik verziót/kimenetet. |
 | **STALE jelenetkimenet** | Nem hiba: a kombinált kimenet már nem az aktuális kompozíció. Orvoslás: **Combine Scene** (friss pillanatkép) vagy **Choose Output** (tudatos választás megerősítéssel). |
-| **Generálási anomália (⚠)** | A fájl megmaradt, only jelölve. Hallgasd meg; ha rossz, regeneráld a sort — új verzió készül, a régi megmarad. |
+| **Generálási anomália (⚠)** | A fájl megmaradt, csak meg van jelölve. Hallgasd meg; ha rossz, regeneráld a sort — új verzió készül, a régi megmarad. |
 | **GPU / CUDA gondok** | Telepítsd a legfrissebb NVIDIA illesztőprogramot. A modell ~10 GB VRAM-ot használ — zárd be a többi VRAM-igényes alkalmazást. A generáláshoz NVIDIA GPU kell (GTX 16xx / RTX 20xx vagy újabb, 580+ driver). Állapot a státuszsorban. |
 | **OpenGL / megjelenítési gondok** | Az élő háttér automatikusan visszaesik GPU → statikus CPU → sima sötét háttér szintre; az alkalmazás működőképes marad. Illesztőprogram-frissítés segíthet. |
 | **Teljes képernyő** | Belépés: `F11`. Kilépés: `F11` vagy `Esc`. |
-| **Nincs hang / lejátszás nem szól** | A lejátszás a rendszer audiószközén megy; ellenőrizd a Windows hangerőt és az alapértelmezett eszközt. Lejátszó-könyvtár hiányában a GUINEO a fájlokat akkor is kiírja, csak éppen nem játssza le őket. |
-| **Export hibák** | Az MP3-készítés **FFmpeg-et** igényel (telepítsd és tedd a PATH-ra); enélkül WAV készül, figyelmeztetéssel. Néhány GB szabad hely legyen a célmeghajtón. |
+| **Nincs hang / lejátszás nem szól** | A lejátszás a rendszer audiószközén megy; ellenőrizd a Windows hangerejét és a *Help → Settings → Audio → Output Device* beállítást. Lejátszó-könyvtár hiányában a GUINEO a fájlokat akkor is kiírja, csak éppen nem játssza le őket. |
+| **Export hibák** | Az MP3-hoz és az M4B-hez **FFmpeg** kell (telepítsd és tedd a PATH-ra); enélkül csak WAV készíthető. Néhány GB szabad hely legyen a célmeghajtón. |
 | **A Generate nem csinál semmit** | Várd meg a modell betöltését (státuszsor / `logs\application.log`: „Model loaded"), majd próbáld újra. |
 | **Első indítás után fehér/üres modelltöltő ablak** | Ismert régi hiba, a jelenlegi buildben javítva; ha mégis látod, frissítsd a GPU-illesztőprogramot, és küldd el a `logs\crash.log`-ot fejlesztéshez. |
 

@@ -68,33 +68,38 @@ Older release notes: every phase has its full implementation record under
 6. [Getting started — a quick tour](#getting-started)
 7. [The workspace at a glance](#the-workspace-at-a-glance)
 8. [Projects](#projects)
-9. [Scenes](#scenes)
-10. [Characters](#characters)
-11. [Voice Profiles](#voice-profiles)
-12. [Narration Blocks and editor modes](#narration-blocks)
-13. [Control panel](#control-panel)
-14. [Generating speech](#generating-speech)
-15. [Long Generation](#long-generation)
-16. [Batch Generation — two workflows, one system](#batch-generation-en)
-17. [Versions and the Scene audio composition](#audio-composition)
-18. [STALE — the outdated output](#stale-en)
-19. [Project Assembly](#project-assembly)
-20. [Exporting](#exporting)
-21. [History](#history)
-22. [Recents and Context Lists](#recents-en)
-23. [Themes, fullscreen, volume](#themes)
-24. [The model and supported languages](#the-model-en)
-25. [Generation anomaly detection](#anomaly-detection)
-26. [Error handling and path safety](#error-handling)
-27. [Persistence — what survives a restart?](#persistence)
-28. [Keyboard shortcuts](#keyboard-shortcuts)
-29. [Menus](#menus)
-30. [Settings](#settings)
-31. [Version and build information](#version-info)
-32. [Release history](#release-history)
-33. [Higgs TTS 3 Licensing](#higgs-licensing)
-34. [Troubleshooting](#troubleshooting)
-35. [For developers — repository and tests](#for-developers)
+9. [Importing a book](#book-import)
+10. [Scenes](#scenes)
+11. [Characters](#characters)
+12. [Voice Profiles](#voice-profiles)
+13. [Narration Blocks and editor modes](#narration-blocks)
+14. [Control panel](#control-panel)
+15. [Project setup](#project-setup)
+16. [Pronunciation and text check](#pronunciation)
+17. [Generating speech](#generating-speech)
+18. [Long Generation](#long-generation)
+19. [Generate All Scenes](#generate-all-scenes)
+20. [Batch Generation — two workflows, one system](#batch-generation-en)
+21. [Versions and the Scene audio composition](#audio-composition)
+22. [STALE — the outdated output](#stale-en)
+23. [Project Assembly](#project-assembly)
+24. [Mix & Master — music, mastering, audiobook export](#mix-and-master)
+25. [Exporting](#exporting)
+26. [History](#history)
+27. [Recents and Context Lists](#recents-en)
+28. [Themes, fullscreen, volume](#themes)
+29. [The model and supported languages](#the-model-en)
+30. [Generation anomaly detection](#anomaly-detection)
+31. [Error handling and path safety](#error-handling)
+32. [Persistence — what survives a restart?](#persistence)
+33. [Keyboard shortcuts](#keyboard-shortcuts)
+34. [Menus](#menus)
+35. [Settings](#settings)
+36. [Version and build information](#version-info)
+37. [Release history](#release-history)
+38. [Higgs TTS 3 Licensing](#higgs-licensing)
+39. [Troubleshooting](#troubleshooting)
+40. [For developers — repository and tests](#for-developers)
 
 <a id="what-is-guineo"></a>
 ## What is GUINEO?
@@ -109,9 +114,12 @@ Boson AI, running on your own NVIDIA GPU. The application:
 - performs **zero-shot voice cloning** from short reference clips
   (Voice Profiles),
 - automatically splits and **batch-generates long texts**,
+- **imports whole books** (`.md`, `.txt`, `.docx`, `.epub`), one Scene per
+  chapter,
 - keeps every scene's audio in a **versioned, fully traceable provenance
   system**, and
-- **assembles finished scenes** into a single combined audio file.
+- **mixes and masters** the result with music, and exports it as an M4B
+  audiobook, ACX-ready MP3s or a single file.
 
 All processing is local: no cloud, no telemetry — generated files stay on
 your disk. The application downloads the model weights (~9 GB) once on
@@ -206,7 +214,7 @@ folders). From then on, use `update.bat`.
 
 | Level | Requirement |
 |---|---|
-| **Minimum** | Windows 10/11 64-bit, Python 3.11, an NVIDIA GPU of the GTX 16xx / RTX 20xx generation or newer with driver 580+, ~12 GB free disk space. Without such a GPU the app starts, but cannot generate speech. |
+| **Minimum** | Windows 10/11 64-bit, an NVIDIA GPU of the GTX 16xx / RTX 20xx generation or newer with driver 580+, ~12 GB free disk space; Python 3.11 only for the ZIP. Without such a GPU the app starts, but cannot generate speech. |
 | **Recommended** | A modern NVIDIA RTX GPU with ~10 GB of free VRAM (the model uses roughly 10 GB of VRAM at bfloat16 precision). Development and testing were done on a GeForce RTX 5070. |
 | **Large / long generation** | Long texts are split into many short parts, so the VRAM requirement **does not grow** with text length — the practical limits are time and disk space. The status bar and History show the measured real-time factor (RTF). |
 
@@ -220,8 +228,8 @@ A complete round trip in five minutes:
    loads automatically when you press **Generate**.
 2. **Type something** in the editor (a short Hungarian sample text is
    pre-loaded on the very first run).
-3. **Pick a voice**: right panel → **VOICE** tab → *Change Voice* → choose
-   a voice, or import a reference clip (see [Voice Profiles](#voice-profiles)).
+3. **Pick a voice**: in the right panel under **VOICE**, pick one from the
+   list or press *Browse…*, or import a reference clip (see [Voice Profiles](#voice-profiles)).
 4. Press **Ctrl+Enter** (or click the orange **GENERATE** button).
 5. The finished audio appears in the **waveform player** at the bottom —
    click or drag on the waveform to seek; adjust loudness with the volume
@@ -231,20 +239,29 @@ The generated file lands in `outputs\` (24,000 Hz mono WAV). Every
 generation is recorded in **History** (Ctrl+H), from which the full
 settings can be restored later.
 
+**For a whole book:** [import the manuscript](#book-import), choose the
+voices in [Project setup](#project-setup), start
+[Generate All Scenes](#generate-all-scenes), then finish it in
+[Mix & Master](#mix-and-master).
+
 <a id="the-workspace-at-a-glance"></a>
 ## The workspace at a glance
 
 - **Left sidebar**: Projects / Scenes / History / Characters navigation,
   a RECENTS panel, context lists (ALL PROJECTS, ALL SCENES, ALL
-  CHARACTERS, ALL HISTORY), and a pinned **Assemble Audio** button at the
-  bottom.
+  CHARACTERS, ALL HISTORY), and the pinned **Mix & Master** and
+  **Assemble Audio** buttons at the bottom.
 - **Centre**: the text editor (Plain Text / Narration Blocks / Preview
-  modes) with the waveform transport underneath.
+  modes) with **Generate Long** and **All Scenes** above it, and the
+  waveform transport underneath.
 - **Right panel**: voice, emotion, style, prosody, sound effects and
   generation settings in one view, with **GENERATE** at the bottom.
 - **Top**: the official **GUINEO logo** (white wordmark) in the left
   corner, navigation menus (File, Edit, View, Project, Help),
-  undo/redo, save, export and the GENERATE button.
+  undo/redo, save, export, History, Voice Profiles, Assemble Audio and the
+  GENERATE button.
+- **Side panels**: drag the edge to make them wider; a double-click restores
+  the width.
 - **Bottom**: the status bar — model state, CUDA/GPU, generation state,
   active voice, measured generation time (RTF) and the version.
 
@@ -257,6 +274,21 @@ opens, `Ctrl+S` saves. Projects live in the `projects\` folder
 (`project.json`) and are saved automatically on scene switches and exit.
 The Projects dropdown renames and deletes projects; the sidebar switches
 between them quickly. The **Recents** list keeps the last five.
+
+<a id="book-import"></a>
+### Importing a book
+
+**File → Import Book…** turns a manuscript into Scenes, one per chapter.
+It reads `.md`, `.txt`, `.docx` and `.epub`.
+
+- The preview shows the chapters before anything is created: leave some
+  out, rename, merge or split them.
+- Clean-up removes page numbers, joins hyphenated and hard-wrapped lines,
+  and tidies the quotation marks.
+- **File → Re-import Book…** compares a changed manuscript with the
+  project, chapter by chapter (unchanged, changed, conflict, new, missing).
+  You decide what to take over. No Scene or audio is deleted, and it can
+  be undone.
 
 <a id="scenes"></a>
 ## Scenes
@@ -386,6 +418,35 @@ into the prompt (for example `<|emotion:fear|>`, `<|prosody:speed_slow|>`,
 sentence; inline tokens apply at the exact position; SFX tokens carry an
 onomatopoeia.
 
+<a id="project-setup"></a>
+## Project setup
+
+**Project → Project Setup…** (also at the top of the right panel) sets up a
+whole project in six steps: what you are making (audiobook, drama, podcast,
+short story), voices, reading style, a sample to listen to, scenes, and
+sound.
+
+![Project setup](docs/screenshots/guineo-project-setup.png)
+
+- **Copy from a scene** gives one Scene's settings to others.
+- Nothing changes until you press *Apply*, and *Undo* takes it back.
+- The setup never starts the generation of your Scenes.
+
+<a id="pronunciation"></a>
+## Pronunciation and text check
+
+**Project → Pronunciation Dictionary…** tells GUINEO how to read a word:
+*word* → *read as*. Your text stays as you wrote it; only what the model
+receives changes.
+
+- Three levels, the first one wins: the project's list, your own list for
+  every project, and the built-in packs (abbreviations, symbols, units; the
+  packs read them in Hungarian).
+- The editor underlines what is likely to be read wrongly, such as numbers
+  and abbreviations. The **⚠** button above the text shows how many there
+  are; right-click a word to fix or ignore it.
+- Changes apply from the next generation; existing audio is not touched.
+
 <a id="generating-speech"></a>
 ## Generating speech
 
@@ -419,6 +480,21 @@ for long texts:
    single listenable output from the parts (see
    [Audio composition](#audio-composition)).
 
+<a id="generate-all-scenes"></a>
+## Generate All Scenes
+
+**All Scenes** above the editor (or `Ctrl+Shift+G`) generates the whole
+project, Scene after Scene, each with its own settings.
+
+![Generate All Scenes](docs/screenshots/guineo-generate-all-scenes.png)
+
+- The list shows each Scene's state and what is missing, for example a
+  voice, before you start.
+- **Continue where it stopped** (on by default) skips the parts that already
+  have audio, so a stopped run can go on later. A Scene whose text has
+  changed since is generated in full.
+- Earlier audio is never overwritten.
+
 <a id="batch-generation-en"></a>
 ## Batch Generation
 
@@ -428,7 +504,7 @@ workflows** depending on where you open it from:
 
 | | **Batch Generation — Scene mode** | **Batch Queue (manual mode)** |
 |---|---|---|
-| **Entry point** | Generate Long (`Ctrl+Shift+Return`), or File → Load Dialogue Scene | Project → Batch Generation… (or the classic Tools menu) |
+| **Entry point** | Generate Long (`Ctrl+Shift+Return`), or File → Load Dialogue Scene | Project → Batch Generation… |
 | **Purpose** | Covering a scene's blocks, version management, combining | Queuing arbitrary audio jobs, independent of Scenes |
 | **Title** | “Batch Generation — <Scene name>” | “Batch Queue” |
 | **Table** | 7 columns: number, checkbox, file name, Generated (versions), status, duration, actions | 5 columns: number, file name, status, duration, actions |
@@ -445,9 +521,7 @@ workflows** depending on where you open it from:
 - **Review Before Generating** (in the long narration dialog): jobs stay
   PENDING until you press the generate button.
 - **Pause**: the batch stops picking up new jobs; the current job
-  finishes. (The current build has no Resume button — use **Stop** to end
-  the batch: pending jobs become SKIPPED, and Restart resets them to
-  PENDING.)
+  finishes. Press the start button again to continue.
 - **Stop**: waiting jobs become SKIPPED immediately; the running job is
   cancelled at the next safe checkpoint; audio already written to disk is
   preserved.
@@ -547,8 +621,46 @@ remedies: **Combine Scene Now** or **Choose Output**. If a source file is
 missing, the assembly stops with an error naming the scene — nothing is
 silently skipped.
 
+<a id="mix-and-master"></a>
+## Mix & Master
+
+**Mix & Master** (bottom of the sidebar, or `Ctrl+Shift+M`) turns the
+finished chapters into a book: music, balanced voices, final loudness and
+export, on one timeline.
+
+![Mix & Master](docs/screenshots/guineo-mix-master.png)
+
+- **Listen first.** With *Mixed* on, playback already has the music and the
+  mastering, without a render.
+- **Music.** Add it to one chapter or to all of them. *Auto-place* arranges
+  it, and it becomes quieter under the speech. *Clear music* can be undone.
+- **Master.** Choose presets for *Loudness* (Audiobook/ACX, Podcast,
+  YouTube/streaming), *Voice tone* (Natural, Warm, Clear, Bright, …) and
+  *Dynamics* (Even, Natural, Dramatic). Exact values and the EQ curve are
+  under *Fine-tune*, and you can save your own presets.
+- **Voices.** Brings the different voices to the same level, with a trim for
+  each.
+- **Render all** prepares every chapter in advance, so that the export is
+  quick. It can be stopped, and finished chapters are kept.
+- **Finished audio.** This tab masters any existing audio file and saves the
+  result as a new `…_Mastered_v01.wav`; the original is not touched.
+
+**Export…** makes the final files, in mono or stereo:
+
+| Format | Result |
+|---|---|
+| **M4B audiobook** | One file with chapter marks, title, author, narrator and cover |
+| **ACX (Audible)** | One MP3 per chapter to the ACX specification, with a check per file |
+| **MP3 per chapter** | Numbered, tagged MP3 files |
+| **Single file** | The whole book as one WAV or MP3 |
+
+Everything except the WAV needs [FFmpeg](https://ffmpeg.org/) on the PATH.
+
 <a id="exporting"></a>
 ## Exporting
+
+The finished book is exported in [Mix & Master](#mix-and-master). The two
+exports below copy the raw parts and the project itself.
 
 **Batch Audio Export** (Batch Generation — Scene window,
 **Export Audio…**) — four precisely defined scopes:
@@ -595,7 +707,8 @@ combined, assembled — creates a **reproducible JSON entry** in
 timings, GPU, warnings, scene/character/block context and the output
 path. Clicking an entry selects it (the Recent Audio list refreshes); the
 ALL HISTORY header icon opens the detailed view, from which settings can
-be restored and audio played or exported. Entries can be deleted
+be restored and audio played or exported. The list can be filtered by
+project and scene. Entries can be deleted
 (deletion is containment-checked within the history directory).
 
 <a id="recents-en"></a>
@@ -700,6 +813,8 @@ these folders.
 |---|---|
 | `Ctrl+Enter` | Generate speech |
 | `Ctrl+Shift+Enter` | Generate Long Narration |
+| `Ctrl+Shift+G` | Generate All Scenes |
+| `Ctrl+Shift+M` | Mix & Master |
 | `Esc` | Stop generation / leave fullscreen / close the search bar |
 | `Space` | Play / pause (when the editor is not focused) |
 | `Ctrl+N` / `Ctrl+Shift+N` | New project / new scene |
@@ -715,31 +830,36 @@ these folders.
 ## Menus
 
 - **File**: New Project, New Scene, Open Project, Save Project, Export
-  Project…, Save / Load Dialogue Scene, Import / Export Voice, Import /
-  Export Preset, Exit
+  Project…, Import Book…, Re-import Book…, Save / Load Dialogue Scene,
+  Import / Export Voice Profile, Import / Export Preset, Exit
   *(Assembly is not a menu item: the pinned **Assemble Audio** button at
   the bottom of the sidebar — or `Ctrl+Shift+A` — opens it; see
   [Project Assembly](#project-assembly).)*
-- **Edit**: Generate, Generate Long Narration, Stop, Replay, Clear
+- **Edit**: Generate, Generate Long Narration, Generate All Scenes…, Stop,
+  Replay, Clear
 - **View**: Theme (five themes), Reset Layout, Fullscreen, Show Prompt
   Blocks
-- **Project**: Batch Generation…, Voice Profiles, History, Preset
-  Manager…, Open Output Folder
+- **Project**: Generate All Scenes…, Mix & Master…, Project Setup…,
+  Pronunciation Dictionary…, Batch Generation…, Voice Profiles…, History,
+  Preset Manager…, Open Output Folder
 - **Help**: Documentation, Token Guide…, Supported Languages…, Copy Debug
   Information, Font Status…, About, ─, Settings, Benchmark
 
-The right side of the top bar holds undo/redo, save, export and the
-GENERATE button.
+The right side of the top bar holds undo/redo, save, export, History,
+Voice Profiles, Assemble Audio and the GENERATE button.
 
 <a id="settings"></a>
 ## Settings
 
 Help → Settings:
 
-- **General**: auto-play after generation, output normalisation, output
-  format, randomised silence when concatenating.
+- **General**: what happens at startup.
+- **Generation**: the starting values of new Scenes, auto-play, output
+  normalisation.
+- **Paths**: the output folder.
+- **Audio**: output device, playback volume, silence between dialogue lines.
 - **Performance**: shows the installed speech engine.
-- **Application Theme**: theme selection.
+- **Appearance**: theme and panel widths.
 
 <a id="version-info"></a>
 ## Version info
@@ -818,17 +938,17 @@ and attribution: [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 
 | Symptom | What to do |
 |---|---|
-| **Model not found / not downloaded** | Run `launch.bat` — the bootstrap detects the missing model and downloads it (resumable). Details: `logs\bootstrap.log`. The model lives in `models\higgs-audio-v3\`. |
-| **Hugging Face / download errors** | GUINEO uses only a public model and never needs an authentication token. Behind a firewall or proxy, check HTTPS connectivity; the download resumes from `.incomplete` files. |
-| **Missing voice profile** | Open the Voice Library (`Ctrl+L`) and check that the profile exists and that its reference WAV is really inside `voices\`. Re-import it if needed (File → Import Voice). |
+| **Model not found / not downloaded** | Start GUINEO again — it detects the missing model and downloads it (resumable). Details: `logs\bootstrap.log`. The model lives in `models\higgs-audio-v3-native\`. |
+| **Download errors** | GUINEO uses only a public model and never needs an authentication token. Behind a firewall or proxy, check HTTPS connectivity; start GUINEO again and the download continues where it stopped. |
+| **Missing voice profile** | Open Voice Profiles (`Ctrl+L`) and check that the profile exists and that its reference WAV is really inside `voices\`. Re-import it if needed (File → Import Voice Profile). |
 | **A generated file is missing** | The History entry shows the path (`outputs\…`). If the file was deleted manually, the scene output becomes MISSING — regenerate the part, or choose another version/output. |
 | **STALE scene output** | Not an error: the combined output no longer reflects the current composition. Remedies: **Combine Scene** (a fresh snapshot) or **Choose Output** (a deliberate selection, confirmed with “Use Anyway”). |
 | **Generation anomaly (⚠)** | The file was kept and merely flagged. Listen to it; if it is wrong, regenerate the row — a new version is created and the old one is kept. |
 | **GPU / CUDA issues** | Install the latest NVIDIA driver. The model uses ~10 GB of VRAM — close other VRAM-heavy applications. Speech generation needs an NVIDIA GPU (GTX 16xx / RTX 20xx or newer, driver 580+). The status bar shows the CUDA state. |
 | **OpenGL / display issues** | The animated background falls back automatically through GPU → static CPU → plain dark; the application remains usable. Updating the graphics driver usually helps. |
 | **Fullscreen** | Enter with `F11`; leave with `F11` or `Esc`. |
-| **No sound / playback silent** | Playback uses the system audio device; check the Windows volume and the default device. If the playback library is unavailable, GUINEO still writes the files — it simply cannot play them. |
-| **Export errors** | MP3 creation requires **FFmpeg** (install it and put it on PATH); without it, a WAV is produced with a warning. Ensure a few GB of free space on the target drive. |
+| **No sound / playback silent** | Playback uses the system audio device; check the Windows volume and *Help → Settings → Audio → Output Device*. If the playback library is unavailable, GUINEO still writes the files — it simply cannot play them. |
+| **Export errors** | MP3 and M4B need **FFmpeg** (install it and put it on PATH); without it only WAV can be made. Ensure a few GB of free space on the target drive. |
 | **Generate does nothing** | Wait for the model to finish loading (status bar / `logs\application.log`: “Model loaded”), then try again. |
 | **White/empty model-load window on first run** | A known historical defect, fixed in the current build; if you ever see it, update your graphics driver and send `logs\crash.log` to the developer. |
 

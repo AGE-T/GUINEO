@@ -6346,3 +6346,12 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
 - Hiba javítva: ha a mappa nevében a Windows kódlapján kívüli betű volt (pl.
   ő, ű a felhasználónévben), a natív motor nem találta meg a modellt.
 - Tesztek: tests/test_installer.py, tests/test_native_engine.py.
+
+================================================================
+  README FRISSÍTÉSE A P3.52 ÁLLAPOTÁHOZ (2026-12-24)
+================================================================
+- README.md, README_HU.md: új rész a könyvimportról, a projektbeállítóról,
+  a kiejtésről, a Generate All Scenes-ről és a Mix & Masterről; javítva a
+  menük, a billentyűparancsok, a beállítások és a hibaelhárítás.
+- docs/screenshots: a főablak képe cserélve, három új kép. A képeken
+  bemutató projekt látszik (The Lighthouse Keeper), nem valódi munka.
