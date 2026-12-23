@@ -29,6 +29,12 @@ REM "python3.11" / "python" lookup. bootstrap.py re-checks the version and
 REM refuses to proceed if the interpreter is not 3.11.
 set "PYTHON="
 
+REM 0. The private Python of the installer
+if exist "%APP_ROOT%python\python.exe" (
+    set PYTHON="%APP_ROOT%python\python.exe"
+    goto :found_python
+)
+
 REM 1. py launcher with explicit 3.11 (most reliable on Windows)
 py -3.11 --version >nul 2>nul
 if %errorlevel%==0 (

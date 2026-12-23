@@ -152,3 +152,12 @@ Audio" and "Boson AI" are marks of Boson AI USA, Inc.; they are referenced
 here descriptively, to attribute the underlying model, and their use does not
 imply endorsement or affiliation. Per the licence, they must not be used as
 the leading or primary element of another product's name.
+
+---
+
+## Python 3.11 (installer only)
+
+`GUINEO_<version>_Setup.exe` contains an unmodified subset of the official
+CPython 3.11 for Windows, installed into `python\`. Copyright © Python
+Software Foundation, licensed under the PSF License Agreement; the full text
+is installed as `python\LICENSE.txt`. Source: <https://www.python.org>.

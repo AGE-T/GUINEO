@@ -168,7 +168,9 @@ class StartWindow : Form
         try
         {
             string python = null, prefix = "";
+            // The installer brings its own Python; the ZIP does not.
             foreach (string[] candidate in new[] {
+                new[] { Path.Combine(root, "python", "python.exe"), "" },
                 new[] { "py", "-3.11 " }, new[] { "python3.11", "" },
                 new[] { "python", "" } })
                 if (IsPython311(candidate[0], candidate[1]))

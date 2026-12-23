@@ -22,34 +22,23 @@ V3)** modelljére építve. Minden feldolgozás a saját gépeden történik —
 # HU | Magyar
 
 <a id="ujdonsagok"></a>
-## Újdonságok a P3.49-ben
+## Újdonságok a P3.52-ben
 
-A P3.49 a P3.47 – P3.49 köröket foglalja össze: munkafolyamat-javítások,
-a jelenetlánc és az új NVIDIA driverek GPU-felismerése. Az egy jelenetes
-Generate Long és a Batch munkafolyamat nem változott.
-
-- **Generate All Scenes (jelenetlánc).** A *Generate → Generate All
-  Scenes* (Ctrl+Shift+G) vagy a *▶▶ All Scenes* gomb több előkészített
-  jelenetre egymás után futtatja a Generate Long-ot. Indítás előtt egy
-  lista mutatja a jelenetek készültségét (a kész jelenetek alapból be
-  vannak jelölve); a lánc minden jelenet után ment, hibánál megáll és
-  rákérdez, és az állapotsorból leállítható.
-- **Jelenet-hangikon.** Az oldalsáv jelenetsorai jelzik, hogy minden
-  blokknak van-e hangja (a karakterhangok is számítanak); a buboréksúgó
-  megmondja, mi hiányzik.
+- **Telepítő.** A `GUINEO_P3.52_Setup.exe` rendszergazdai jog nélkül
+  telepíti a GUINEO-t, és saját Python 3.11-et hoz magával; az első
+  indítás letölti a beszédmotort és a modellt.
 - **Csak a natív beszédmotor maradt.** A generálás az audio.cpp-ben (C++)
-  fut; a PyTorch már nem települ, és nem is kell. NVIDIA GPU szükséges.
-- **Mintavételi alapértékek és határok.** Az alapértékek a modell
-  ajánlott tartományát követik (temperature 1.0, top-p 0.95, top-k 80,
-  max new tokens 2048); a csúszkák a hasznos tartományra korlátozódnak
-  (temperature ≤ 1.5, top-k ≤ 300, max new tokens ≤ 4096). Átvételükhöz:
-  *Settings → Reset to Defaults*.
-- **Munkafolyamat.** Settings → Audio → Output Device; History és
-  Assemble ikon a felső sávban; az aktív jelenet látható marad az
-  oldalsávban; figyelmeztetés, ha a jelenetnek nincs alapértelmezett
-  hangja; éles ikonok 150 % / 200 %-on és billentyűzetes navigáció az
-  oldalsávban; Settings- és Assemble-javítások.
-- **A tesztkészlet Windowson zöld** (2150+ teszt).
+  fut, kb. 6–7-szer gyorsabban, mint korábban; a PyTorch már nem települ,
+  és nem is kell. NVIDIA GPU szükséges.
+- **Hangfeldolgozás C-ben.** Egy fejezet renderelése 5–6-szor gyorsabb,
+  ugyanazzal a hangzással.
+- **`GUINEO.exe`**: konzolablak nélküli indítás, és ha semmi nem változott,
+  az app néhány másodperc alatt elindul.
+- **Mix & Master.** Egy ablak az új és a meglévő hanganyagnak, *Render
+  all*, lejátszás render nélkül, sztereó zene, saját presetek.
+- **Projektek.** Beállítási varázsló, kiejtési szótár, `.docx` és `.epub`
+  könyvek importálása, a leállított *Generate All Scenes* folytatása, és
+  zárolás arra, ami ütközne a futó generálással.
 
 Régebbi kiadási jegyzetek: minden fázis teljes implementációs
 jegyzőkönyve a `docs/design/` mappában és a dátumozott történet a
@@ -58,7 +47,7 @@ táblázat összefoglalja a közeli fázisokat.
 
 ## Tartalom
 
-1. [Újdonságok a P3.49-ben](#ujdonsagok)
+1. [Újdonságok a P3.52-ben](#ujdonsagok)
 2. [Mi a GUINEO?](#mi-a-guineo)
 3. [Telepítés](#telepítés)
 4. [Frissítés](#frissítés)
@@ -119,18 +108,31 @@ tölti le az alkalmazás, utána internet nélkül is működik.
 <a id="telepítés"></a>
 ## Telepítés
 
-**Követelmények:** Windows 10/11 (64 bites), Python 3.11 (pontosan ezt a
-verziót), NVIDIA GPU (GTX 16xx, RTX 20xx vagy újabb) 580-as vagy
-újabb driverrel, kb. 12 GB szabad lemezterület,
+**Követelmények:** Windows 10/11 (64 bites), NVIDIA GPU (GTX 16xx, RTX 20xx
+vagy újabb) 580-as vagy újabb driverrel, kb. 12 GB szabad lemezterület,
 internetkapcsolat az első futtatáshoz.
 
-1. Töltsd le a legújabb kiadás ZIP-jét
-   (`GUINEO_P3.49_current.zip`, a `.sha256`
-   ellenőrzőösszeg-fájllal együtt) a tároló
-   [Kiadások oldaláról](https://github.com/AGE-T/GUINEO/releases) vagy a
+### Telepítővel (ajánlott)
+
+1. Töltsd le a `GUINEO_P3.52_Setup.exe` fájlt a
+   [Kiadások oldaláról](https://github.com/AGE-T/GUINEO/releases), és
+   futtasd. Nincs aláírva, ezért a Windows figyelmeztethet („A Windows
+   megvédte a számítógépet”): *További információ → Futtatás mindenképpen*.
+   Rendszergazdai jog és külön Python nem kell.
+2. Indítsd el a GUINEO-t a Start menüből. A többit az első indítás letölti.
+
+Az újabb telepítő ráfuttatható a meglévő telepítésre. Az eltávolítás
+(*Windows Gépház → Alkalmazások*) a programot, a beszédmotort és a modellt
+törli; a projektjeid, hangjaid, felvételeid, presetjeid és beállításaid
+megmaradnak.
+
+### ZIP-ből
+
+1. Töltsd le a `GUINEO_P3.52_current.zip` fájlt (és a `.sha256`
+   ellenőrzőösszeg-fájlt) ugyanonnan vagy a
    [GitHub-tároló](https://github.com/AGE-T/GUINEO) `releases/` mappájából,
-   és csomagold ki a GUINEO mappát tetszőleges helyre (pl. `C:\GUINEO`).
-2. Telepítsd a **Python 3.11**-et a
+   és csomagold ki tetszőleges helyre (pl. `C:\GUINEO`).
+2. Telepítsd a **Python 3.11**-et (pontosan ezt a verziót) a
    [python.org](https://www.python.org/downloads/release/python-3119/)
    oldalról — a telepítőben jelöld be az „Add Python to PATH" opciót.
 3. Kattints duplán a **`GUINEO.exe`** fájlra (a `launch.bat` ugyanezt teszi,
@@ -150,13 +152,16 @@ de **folytatható**: ha megszakad, egyszerűen futtasd újra a `launch.bat`-ot.
 Utána minden indítás gyors, és nem kell internet: amíg semmi nem változott,
 a csomagok ellenőrzése kimarad. A `launch.bat --full` újra mindent ellenőriz.
 
-Ha a `launch.bat` nem találja a Pythont, telepítsd a 3.11-es verziót a
+Ha a `launch.bat` nem találja a Pythont (csak ZIP esetén), telepítsd a 3.11-es verziót a
 fenti linkről, és ellenőrizd, hogy a „Add Python to PATH" be van-e pipálva.
 
 <a id="frissítés"></a>
 ## Frissítés
 
 Új verzióra frissítés **adatvesztés nélkül**:
+
+Ha telepítővel raktad fel, zárd be a GUINEO-t, és futtasd az új telepítőt.
+ZIP esetén:
 
 1. Töltsd le az új verzió ZIP fájlját (`GUINEO_<verzió>_current.zip`) **és
    az ellenőrzőösszeg-fájlját** (`GUINEO_<verzió>_current.zip.sha256`) a
@@ -730,7 +735,7 @@ a Help → About ablakban látszik. Az About emellett a teljes környezetet
 mutatja (Python, Qt, GPU, modell, beszédmotor),
 és **Copy Debug Info** gombot ad.
 
-A jelenlegi fejlesztési fázis a **P3.49** (jelenetlánc, GPU-felismerés)
+A jelenlegi fejlesztési fázis a **P3.52** (telepítő, natív motor)
 — lásd [Kiadástörténet](#kiadasok).
 
 <a id="kiadasok"></a>
@@ -743,7 +748,8 @@ történet a [`DEVELOPMENT_LOG.txt`](DEVELOPMENT_LOG.txt) fájlban található,
 
 | Fázis | Téma |
 |---|---|
-| **P3.49** (aktuális) | Jelenetlánc (Generate All Scenes), jelenet-hangikon, CPU-mód figyelmeztetés, GPU-felismerés új NVIDIA drivereken (CUDA 13 csomagok), mintavételi alapértékek/határok; P3.48: kimeneti eszköz, felső sávi ikonok, Settings/Assemble-javítások; P3.47: látható aktív jelenet, alapértelmezett-hang figyelmeztetés, HiDPI ikonok + billentyűzet |
+| **P3.52** (aktuális) | Telepítő saját Pythonnal; natív beszédmotor (audio.cpp) a PyTorch helyett; hangfeldolgozás C-ben; `GUINEO.exe`, gyors indulás; P3.50–P3.51: egyetlen jobb panel, „Mire hat” sáv, zárolás generálás közben, Mix & Master egy ablakban |
+| P3.49 | Jelenetlánc (Generate All Scenes), jelenet-hangikon, CPU-mód figyelmeztetés, GPU-felismerés új NVIDIA drivereken (CUDA 13 csomagok), mintavételi alapértékek/határok; P3.48: kimeneti eszköz, felső sávi ikonok, Settings/Assemble-javítások; P3.47: látható aktív jelenet, alapértelmezett-hang figyelmeztetés, HiDPI ikonok + billentyűzet |
 | P3.46.2 | Stabilitási kör: mentés bezáráskor + valós mentési állapot, összeomlásbiztos JSON `.bak` helyreállítással, blokkhatár-szöveg tulajdonlása, hordozható tárolt útvonalak, rögzített modell-/kodekrevízió (SHA-256), új frissítő (ellenőrzőösszeg, teljes fájlkészlet, mentés + visszaállítás); 2050 tesztes készlet zöld Windowson |
 | P3.45.9 | Sikeres-ikon megjelenítési méret 48 → 80 logikai px (fókuszált korrekció; grafika verbatim, mechanizmus változatlan; 20 tesztes ikoncsomag) |
 | P3.45.8 | Narráció-integritási zárás: `content_sha` ujjelenyomatok, fail-closed Re-add Missing + Scene Combine fedett-slot validáció; `tests/test_p3_45_8_content_identity_integrity.py` (35 regresszió) |

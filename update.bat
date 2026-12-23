@@ -38,6 +38,7 @@ if not exist "%APP_ROOT%\tools\guineo_update.py" (
 REM --- Pick a Python: the app venv first, then Python 3.11 ---
 set "PYEXE="
 if exist "%APP_ROOT%\venv\Scripts\python.exe" set "PYEXE=%APP_ROOT%\venv\Scripts\python.exe"
+if not defined PYEXE if exist "%APP_ROOT%\python\python.exe" set "PYEXE=%APP_ROOT%\python\python.exe"
 if not defined PYEXE (
     py -3.11 --version >nul 2>nul && set "PYEXE=py -3.11"
 )

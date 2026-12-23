@@ -21,12 +21,17 @@ WHAT THIS IS:
 
 REQUIREMENTS:
   - Windows 10/11 (64-bit)
-  - Python 3.11 (exactly) - install from https://www.python.org/
+  - Only with the ZIP: Python 3.11 (exactly) - install from https://www.python.org/
     Make sure "Add Python to PATH" is checked during installation.
   - NVIDIA GPU, GTX 16xx / RTX 20xx or newer, driver 580 or newer
     (for speech generation, ~10 GB VRAM)
   - ~12 GB free disk space (for the model download)
   - Internet connection (for the first run only)
+
+INSTALLER OR ZIP:
+  GUINEO_<version>_Setup.exe brings its own Python: run it, then start
+  GUINEO from the Start menu. To update, run the newer installer.
+  The rest of this guide is for the ZIP.
 
 HOW TO START:
   1. Extract this folder to any location on your computer

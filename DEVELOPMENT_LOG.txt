@@ -6333,3 +6333,14 @@ GATE: 2147 sikeres, 7 hibás (régi alapértékekre épülő tesztek), 1 xfailed
   models/higgs-audio-v2-tokenizer.
 - Próba: tiszta telepítés üres mappában, valódi generálás hanggal és hang
   nélkül. Tesztek: a 45 érintett fájl, 5 verify.
+
+2026-12-23 — Telepítő (P3.52)
+- GUINEO_P3.52_Setup.exe (Inno Setup): felhasználói telepítés, rendszergazdai
+  jog nélkül, saját Python 3.11-gyel, magyar és angol felülettel. A
+  beszédmotort és a modellt továbbra is az első indítás tölti le.
+- Az eltávolítás megtartja a projekteket, hangokat, felvételeket, preseteket
+  és beállításokat; minden mást töröl.
+- A GUINEO.exe, a launch.bat és az update.bat először a python\ mappát keresi.
+- Készítés (csak commitolt fájlokból, a ZIP-pel és az ellenőrzőösszegekkel
+  együtt): venv\Scripts\python.exe tools\installer\build.py P3.52
+- Tesztek: tests/test_installer.py.

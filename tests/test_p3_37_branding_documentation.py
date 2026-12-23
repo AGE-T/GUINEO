@@ -371,15 +371,16 @@ class TestDocumentation(unittest.TestCase):
         """P3.46.2 docs round: both files document the current phase
         and the release history."""
         en, hu = _read(README_PATH), _read(README_HU_PATH)
-        self.assertIn("What's new in P3.49", en)
-        self.assertIn("Újdonságok a P3.49-ben", hu)
+        self.assertIn("What's new in P3.52", en)
+        self.assertIn("Újdonságok a P3.52-ben", hu)
         for text in (en, hu):
             # The previous round's integrity suite is still referenced
             # (P3.45.8 repository-hygiene round, kept in the history).
             self.assertIn(
                 "tests/test_p3_45_8_content_identity_integrity.py", text)
             self.assertIn("P3.46.2", text)
-            self.assertIn("GUINEO_P3.49_current.zip", text)
+            self.assertIn("GUINEO_P3.52_current.zip", text)
+            self.assertIn("GUINEO_P3.52_Setup.exe", text)
             # The genuine application screenshot is referenced from both
             # files (P3.45.8 repository-hygiene round).
             self.assertIn("docs/screenshots/guineo-main-window.png", text)

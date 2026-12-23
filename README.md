@@ -19,33 +19,23 @@ happens on your machine — no cloud, no telemetry.
 <a id="english"></a>
 
 <a id="whats-new"></a>
-## What's new in P3.49
+## What's new in P3.52
 
-P3.49 collects the P3.47 – P3.49 rounds: workflow improvements, the
-Scene chain, and GPU detection for new NVIDIA drivers. The single-Scene
-Generate Long path and the Batch workflow are unchanged.
-
-- **Generate All Scenes (Scene chain).** *Generate → Generate All
-  Scenes* (Ctrl+Shift+G) or the *▶▶ All Scenes* button runs Generate Long
-  for several set-up Scenes one after another. A pre-flight list shows
-  each Scene's readiness (complete Scenes are ticked by default); the
-  chain saves after each Scene, stops and asks on errors, and can be
-  stopped from the status bar.
-- **Scene voice icon.** Each Scene row in the sidebar shows whether
-  every block has a voice (Character voices count); the tooltip names
-  what is missing.
-- **Native speech engine only.** Generation runs in audio.cpp (C++);
-  PyTorch is no longer installed or used. An NVIDIA GPU is required.
-- **Sampling defaults and limits.** Defaults follow the model's
-  recommended range (temperature 1.0, top-p 0.95, top-k 80, max new
-  tokens 2048); the controls are limited to what is useful (temperature
-  ≤ 1.5, top-k ≤ 300, max new tokens ≤ 4096). Use *Settings → Reset to
-  Defaults* to adopt them.
-- **Workflow.** Settings → Audio → Output Device; History and Assemble
-  icons in the top bar; the active Scene stays visible in the sidebar; a
-  warning when a Scene has no default voice; sharp icons at 150 % / 200 %
-  and keyboard navigation in the sidebar; Settings and Assemble fixes.
-- **Test suite green on Windows** (2150+ tests).
+- **Installer.** `GUINEO_P3.52_Setup.exe` installs GUINEO without
+  administrator rights and brings its own Python 3.11; the first start
+  downloads the speech engine and the model.
+- **Native speech engine only.** Generation runs in audio.cpp (C++),
+  about 6–7× faster than before; PyTorch is no longer installed or used.
+  An NVIDIA GPU is required.
+- **Audio processing in C.** Chapter renders are 5–6× faster with the
+  same sound.
+- **`GUINEO.exe`** starts the app without a console window, and a start
+  takes a few seconds when nothing has changed.
+- **Mix & Master.** One window for new and existing audio, *Render all*,
+  playback without a render, stereo music, your own presets.
+- **Projects.** Setup Wizard, Pronunciation dictionary, import of `.docx`
+  and `.epub` books, continuing a stopped *Generate All Scenes*, and locks
+  on whatever would conflict with a running generation.
 
 Older release notes: every phase has its full implementation record under
 `docs/design/` and the dated history in `DEVELOPMENT_LOG.txt`; the
@@ -53,7 +43,7 @@ Older release notes: every phase has its full implementation record under
 
 ## Contents
 
-1. [What's new in P3.49](#whats-new)
+1. [What's new in P3.52](#whats-new)
 2. [What is GUINEO?](#what-is-guineo)
 3. [Installation](#installation)
 4. [Updating](#updating)
@@ -113,18 +103,30 @@ first run and works offline afterwards.
 <a id="installation"></a>
 ## Installation
 
-**Requirements:** Windows 10/11 (64-bit), Python 3.11 (exactly this
-version), an NVIDIA GPU (GTX 16xx, RTX 20xx or newer)
-with driver 580 or newer, about 12 GB of free disk space,
-and an internet connection for the first run.
+**Requirements:** Windows 10/11 (64-bit), an NVIDIA GPU (GTX 16xx, RTX 20xx
+or newer) with driver 580 or newer, about 12 GB of free disk space, and an
+internet connection for the first run.
 
-1. Download the latest release ZIP (`GUINEO_P3.49_current.zip` and its
-   `.sha256` checksum file) from the
-   repository's [Releases page](https://github.com/AGE-T/GUINEO/releases) or
-   the `releases/` folder of the
-   [GitHub repository](https://github.com/AGE-T/GUINEO) and extract the
-   GUINEO folder to any location (e.g. `C:\GUINEO`).
-2. Install **Python 3.11** from
+### With the installer (recommended)
+
+1. Download `GUINEO_P3.52_Setup.exe` from the
+   [Releases page](https://github.com/AGE-T/GUINEO/releases) and run it. It
+   is not signed, so Windows may show “Windows protected your PC”: choose
+   *More info → Run anyway*. No administrator rights and no separate Python
+   are needed.
+2. Start GUINEO from the Start menu. The first start downloads the rest.
+
+A newer installer can be run over the installed version. Uninstalling
+(*Windows Settings → Apps*) removes the program, the speech engine and the
+model, and keeps your projects, voices, recordings, presets and settings.
+
+### From the ZIP
+
+1. Download `GUINEO_P3.52_current.zip` (and its `.sha256` checksum file)
+   from the same page or the `releases/` folder of the
+   [GitHub repository](https://github.com/AGE-T/GUINEO) and extract it to any
+   location (e.g. `C:\GUINEO`).
+2. Install **Python 3.11** (exactly this version) from
    [python.org](https://www.python.org/downloads/release/python-3119/) —
    tick “Add Python to PATH” during installation.
 3. Double-click **`GUINEO.exe`** (or `launch.bat`, which does the same in a
@@ -144,13 +146,16 @@ connection) but is **resumable** — if it is interrupted, simply run
 while nothing has changed, the package checks are skipped. `launch.bat --full`
 runs them all again.
 
-If `launch.bat` reports that Python was not found, install version 3.11
+If `launch.bat` reports that Python was not found (ZIP only), install version 3.11
 from the link above and make sure “Add Python to PATH” is ticked.
 
 <a id="updating"></a>
 ## Updating
 
 To update to a new version **without losing your data**:
+
+If you used the installer, close GUINEO and run the new installer. With the
+ZIP:
 
 1. Download the new release ZIP (`GUINEO_<version>_current.zip`) **and its
    checksum file** (`GUINEO_<version>_current.zip.sha256`) from the
@@ -727,7 +732,7 @@ number increments on every launch** (`settings\build.json`), shown in the
 status bar and the Help → About dialog. About also displays the full
 environment (Python, Qt, GPU, model, speech engine) and offers a **Copy Debug Info** button.
 
-The current development phase is **P3.49** (Scene chain, GPU detection)
+The current development phase is **P3.52** (installer, native engine)
 — see [Release history](#release-history).
 
 <a id="release-history"></a>
@@ -740,7 +745,8 @@ kept in the repository's `releases/` folder on [GitHub](https://github.com/AGE-T
 
 | Phase | Focus |
 |---|---|
-| **P3.49** (current) | Scene chain (Generate All Scenes), Scene voice icon, CPU-mode warning, GPU detection for new NVIDIA drivers (CUDA 13 wheels), sampling defaults/limits; P3.48: output device, top-bar icons, Settings/Assemble fixes; P3.47: active Scene visible, default-voice warning, HiDPI icons + keyboard |
+| **P3.52** (current) | Installer with its own Python; native speech engine (audio.cpp) instead of PyTorch; audio processing in C; `GUINEO.exe`, fast start; P3.50–P3.51: one right panel, scope strip, locks during generation, Mix & Master in one window |
+| P3.49 | Scene chain (Generate All Scenes), Scene voice icon, CPU-mode warning, GPU detection for new NVIDIA drivers (CUDA 13 wheels), sampling defaults/limits; P3.48: output device, top-bar icons, Settings/Assemble fixes; P3.47: active Scene visible, default-voice warning, HiDPI icons + keyboard |
 | P3.46.2 | Stability round: save on close + honest saved state, crash-safe JSON with `.bak` recovery, block-boundary text ownership, portable stored paths, pinned model/codec revisions (SHA-256), new updater (checksum, full file set, backup + rollback); 2050-test suite green on Windows |
 | P3.45.9 | Success-icon display size 48 → 80 logical px (focused correction; artwork verbatim, mechanism unchanged; 20-test icon suite) |
 | P3.45.8 | Narration-integrity closure: `content_sha` fingerprints, fail-closed Re-add Missing + Scene Combine covered-slot validation; `tests/test_p3_45_8_content_identity_integrity.py` (35 regressions) |

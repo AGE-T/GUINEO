@@ -27,7 +27,8 @@ What this updater does:
      the files it added, so the install is exactly as before.
 
 User data is never touched: settings, voices, outputs, presets, models,
-logs, temp, projects, .cache and the venv.
+logs, temp, projects, .cache, the speech engine (native), the installer's
+Python and the venv.
 
 STDLIB ONLY. update.bat copies this file to %TEMP% and runs it from
 there with ``python -I`` so the files being replaced are never the ones
@@ -49,7 +50,7 @@ import zipfile
 # the ZIP, never modified, never deleted.
 PROTECTED_DIRS = frozenset({
     "settings", "voices", "outputs", "presets", "models", "logs", "temp",
-    "projects", ".cache", "venv", ".venv", ".git", "releases",
+    "projects", "native", "python", ".cache", "venv", ".venv", ".git", "releases",
     "_update_staging", "_update_backups",
 })
 # Never installed and never treated as an install file.
