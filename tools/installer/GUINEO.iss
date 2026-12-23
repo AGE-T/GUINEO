@@ -1,4 +1,4 @@
-; GUINEO installer (Inno Setup). Built by tools/installer/build.py, which
+﻿; GUINEO installer (Inno Setup). Built by tools/installer/build.py, which
 ; prepares the files and passes Version, Staging, OutDir and Icon.
 ;
 ; Per user, no administrator rights: GUINEO writes into its own folder.

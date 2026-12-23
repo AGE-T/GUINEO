@@ -75,3 +75,6 @@ settings/presets/*.json
 # Native engine (tools/install_native_engine.py)
 /native/
 /models/higgs-audio-v3-native/
+
+# The installer goes to the GitHub release only (14 MB per version).
+releases/*_Setup.exe*
